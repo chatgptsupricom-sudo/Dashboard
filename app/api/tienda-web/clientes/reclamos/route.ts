@@ -2,6 +2,7 @@ import { ErrorNC } from "@/lib/notas-credito/solicitudes";
 import { getPublicOrigin } from "@/lib/publicOrigin";
 import { aplicarLimites, consultarLimite, registrarUso } from "@/lib/servicio-tecnico/limites";
 import { conSesion, cuerpoJson } from "@/lib/tienda-web/clientes/http";
+import { hayCorreos } from "@/lib/tienda-web/clientes/avisosCuenta";
 import { crearReclamo, ReclamoNoDisponible, reclamosDe } from "@/lib/tienda-web/clientes/reclamos";
 import { conCors, jsonTienda, opcionesTienda } from "@/lib/tienda-web/respuesta";
 
@@ -27,7 +28,7 @@ export async function POST(request: Request) {
         facturaId: Number(b.factura_id), lineas: Array.isArray(b.lineas) ? b.lineas.slice(0, 31) : [], motivo: b.motivo, detalle: b.detalle, telefono: b.telefono,
       }, getPublicOrigin(request as any));
       registrarUso(request, "tienda-cliente-reclamo-creado", LIMITE);
-      return jsonTienda({ ok: true, ...r });
+      return jsonTienda({ ok: true, ...r, correo: hayCorreos() });
     } catch (e) {
       if (e instanceof ErrorNC) return jsonTienda({ error: e.message }, { status: e.status });
       if (e instanceof ReclamoNoDisponible) return jsonTienda({ error: e.message }, { status: 404 });

@@ -179,7 +179,13 @@
         acceso.hidden = false;
         for (const a of $$("[data-cuenta-entrar]")) a.textContent = "Entrar";
         for (const a of $$(".cabecera-cta")) a.hidden = false;
-        irPaso("entrar", false);
+        // El correo de invitación de un usuario de la empresa trae `?crear=1`: abre directo en «Crea tu contraseña».
+        const desdeInvitacion = !aviso && new URLSearchParams(location.search).get("crear") === "1";
+        if (desdeInvitacion) {
+            modo = "crear";
+            $(".acceso-codigo-titulo").textContent = "Crea tu contraseña";
+        }
+        irPaso(desdeInvitacion ? "codigo" : "entrar", false);
         if (aviso) fallo(formEntrar, aviso);
         document.title = "Mi cuenta · SUPRICOM";
     }
@@ -897,7 +903,9 @@
             const nuevo = { nombre: r.datos.nombre, correo: r.datos.correo };
             $(".perfil-usuarios-recien").replaceChildren(crear("div", { class: "usuario-recien", role: "status" }, [
                 crear("strong", { text: `Listo: ${nuevo.nombre} ya puede crear su acceso` }),
-                crear("p", { text: "Avísale con este mensaje (lleva el enlace y lo que tiene que hacer):" }),
+                crear("p", { text: r.datos.correoEnviado
+                    ? `Le mandamos un correo a ${nuevo.correo} con el enlace. Si quieres, avísale también por WhatsApp:`
+                    : "Avísale con este mensaje (lleva el enlace y lo que tiene que hacer):" }),
                 accionesInvitacion(nuevo),
             ]));
         });
@@ -2153,7 +2161,7 @@
             dialogo.close();
             reclamosCache = null;
             pintarReclamos();
-            avisoListo(`Reclamo ${r.datos.numero} enviado. Síguelo en Pedidos.`);
+            avisoListo(`Reclamo ${r.datos.numero} enviado. ${r.datos.correo ? "Te avisamos por correo cuando avance." : "Síguelo en Pedidos."}`);
             if (pedidoAbierto && pedidoAbierto.id === p.id) abrirDetalle(p.id, focoDetalle);
         });
         abrirDialogo(`Reclamo del pedido ${p.numero}`, form, { ancho: true });
