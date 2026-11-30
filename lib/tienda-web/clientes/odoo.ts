@@ -299,6 +299,31 @@ export async function resumenDe(c: ClienteOdoo) {
   return { pedidosAbiertos: Number(abiertos) || 0, ultimosPedidos: await conLineas(ultimos), estadoDeCuenta: facturas.estadoDeCuenta };
 }
 
+/* ------------------------------------------------------------------ Vendedores */
+/**
+ * Su vendedor en cada sede donde tiene ficha (`user_id` de la ficha, que es por empresa: se lee con esa sede activa),
+ * con nombre, correo y teléfono para escribirle directo desde Mi cuenta. Va en `GET clientes/yo`.
+ */
+export async function vendedoresDe(c: ClienteOdoo) {
+  const fichas = (await leer<any[]>("res.partner", [["id", "in", c.partners]], { fields: ["id", "company_id"] })) || [];
+  const porSede: { cid: number; uid: number }[] = [];
+  for (const cid of COMPANIAS_TIENDA) {
+    const ids = fichas.filter((f) => Number(f.company_id?.[0]) === cid).map((f) => f.id as number);
+    if (!ids.length) continue;
+    const filas = (await callOdooRPCEstricto<any[]>("res.partner", "read", [ids, ["user_id"]], {
+      context: { allowed_company_ids: [cid, ...COMPANIAS_TIENDA.filter((x) => x !== cid)] },
+    })) || [];
+    const uid = filas.find((f) => f.user_id)?.user_id?.[0];
+    if (uid) porSede.push({ cid, uid: Number(uid) });
+  }
+  if (!porSede.length) return [];
+  const usuarios = (await leer<any[]>("res.users", [["id", "in", [...new Set(porSede.map((x) => x.uid))]]], { fields: ["id", "name", "email", "phone", "mobile"] }).catch(() => [])) || [];
+  return porSede.map(({ cid, uid }) => {
+    const u = usuarios.find((x) => x.id === uid) || {};
+    return { sede: SEDE_DE_COMPANIA[cid], nombre: String(u.name || ""), correo: String(u.email || ""), telefono: String(u.mobile || u.phone || "") };
+  }).filter((v) => v.nombre);
+}
+
 /* ------------------------------------------------------------------ Crédito */
 /**
  * Su crédito en cada sede donde tiene ficha: cupo = `credit_limit` de su ficha (company_dependent: se lee con esa

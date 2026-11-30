@@ -221,6 +221,10 @@ body.detalle-abierto .detalle-pedido { transform: none; visibility: visible; tra
 .credito-proximo span, .credito-proximo small { color: var(--gris); font-size: 12.5px; }
 .credito-proximo strong { font-size: 15px; }
 .credito-contado { font-size: 22px; font-weight: 800; letter-spacing: -.01em; }
+/* Escribirle a su vendedor (detalle del pedido y tarjeta de crédito) */
+.detalle-contacto { display: flex; padding: 12px 0 4px; }
+.detalle-contacto .boton, .credito-contacto { width: auto; justify-self: start; }
+.boton-whatsapp::before { content: ""; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: #25D366; }
 @media (max-width: 420px) { .credito-cifras { grid-template-columns: 1fr 1fr; } .credito-cifras > div:first-child { grid-column: 1 / -1; } }
 /* Cotización en el detalle: en revisión (borrador) o lista para aceptar (su vendedor se la envió) */
 .detalle-cotizacion { display: grid; gap: 12px; margin: 4px 0 2px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--linea); background: var(--fondo); }

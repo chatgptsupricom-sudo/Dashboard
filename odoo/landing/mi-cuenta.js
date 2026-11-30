@@ -354,7 +354,8 @@
                 k.vencido > 0.009 ? ` Tienes ${dinero(k.vencido)} vencido.` : "",
             ].join("")),
             filaProximo,
-        ]);
+            botonVendedor(k.sede.id, `Hola, te escribo por mi estado de cuenta en ${k.sede.nombre}.`, "boton boton-claro credito-contacto"),
+        ].filter(Boolean));
     });
 
     // Estado de cuenta: una tarjeta por sede con el saldo, lo vencido, la antigüedad y lo próximo a vencer.
@@ -521,11 +522,22 @@
     }
 
     /* ---------------------------------------------------------------- Perfil */
-    const enlaceWhatsapp = (tel) => {
+    const enlaceWhatsapp = (tel, texto = "", sede = "") => {
         let d = String(tel || "").replace(/\D/g, "");
         if (!d) return "";
         if (d.startsWith("0")) d = `58${d.slice(1)}`;
-        return d.length >= 10 ? `https://wa.me/${d}` : "";
+        else if (sede === "panama" && d.length === 8) d = `507${d}`;
+        return d.length >= 10 ? `https://wa.me/${d}${texto ? `?text=${encodeURIComponent(texto)}` : ""}` : "";
+    };
+    // Su vendedor en una sede (de `yo`, que se pide al abrir Mi cuenta) y un botón para escribirle con un texto ya puesto.
+    const vendedorDe = (sedeId) => ((datosYo && datosYo.vendedores) || []).find((v) => v.sede && v.sede.id === sedeId) || null;
+    const botonVendedor = (sedeId, texto, clase = "boton boton-claro") => {
+        const v = vendedorDe(sedeId);
+        if (!v) return null;
+        const wa = enlaceWhatsapp(v.telefono, texto, sedeId);
+        if (wa) return crear("a", { class: `${clase} boton-whatsapp`, href: wa, target: "_blank", rel: "noopener", text: `Escribirle a ${v.nombre.split(/\s+/)[0]} por WhatsApp` });
+        if (v.correo) return crear("a", { class: clase, href: `mailto:${v.correo}?subject=${encodeURIComponent(texto.slice(0, 80))}&body=${encodeURIComponent(texto)}`, text: `Escribirle a ${v.nombre.split(/\s+/)[0]}` });
+        return null;
     };
     const filasDatos = (pares) => pares.filter(([, v]) => v).map(([k, v]) => crear("div", {}, [crear("dt", { text: k }), crear("dd", { text: v })]));
 
@@ -1783,7 +1795,8 @@
         const totales = crear("dl", { class: "detalle-totales" }, [
             ["Subtotal", dinero(p.subtotal, p.moneda)], ["Impuestos", dinero(p.total - p.subtotal, p.moneda)], ["Total", dinero(p.total, p.moneda)],
         ].map(([k, v], i, a) => crear("div", i === a.length - 1 ? { class: "total" } : {}, [crear("dt", { text: k }), crear("dd", { text: v })])));
-        const bloques = [pasos, ...cajaCotizacion(p), datos, crear("h3", { class: "detalle-sub", text: `Productos (${p.lineas.length})` }), lineas, totales];
+        const contacto = botonVendedor(p.sede.id, `Hola, te escribo por ${p.etapa === "cotizacion" ? "la cotización" : "el pedido"} ${p.numero}.`);
+        const bloques = [pasos, ...cajaCotizacion(p), datos, ...(contacto ? [crear("div", { class: "detalle-contacto" }, [contacto])] : []), crear("h3", { class: "detalle-sub", text: `Productos (${p.lineas.length})` }), lineas, totales];
         if (p.despachos.length) {
             bloques.push(crear("h3", { class: "detalle-sub", text: "Despachos" }), crear("ul", { class: "detalle-docs" }, p.despachos.map((d) => crear("li", {}, [crear("span", { text: d.numero }), crear("span", { text: `${d.estado}${d.fecha ? ` · ${fecha(d.fecha)}` : ""}` })]))));
         }
