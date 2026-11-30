@@ -281,6 +281,48 @@
         return tarjetas;
     };
 
+    // Crédito por sede: cuánto usó, cuánto le queda, su plazo y cuándo vence lo próximo (lib/tienda-web/clientes/odoo.ts,
+    // `creditoDe`). Sin cupo en la sede = compra de contado.
+    const tarjetasCredito = (credito) => (credito || []).map((k) => {
+        const proximo = k.proximo;
+        const filaProximo = proximo
+            ? crear("p", { class: "credito-proximo" }, [
+                crear("span", { text: "Tu próximo vencimiento" }),
+                crear("strong", { text: `${dinero(proximo.saldo)} el ${fecha(proximo.vence)}` }),
+                crear("small", { text: `Factura ${proximo.numero}` }),
+            ])
+            : crear("p", { class: "credito-proximo" }, [crear("span", { text: "Tu próximo vencimiento" }), crear("strong", { text: k.vencido > 0.009 ? "Lo abierto ya está vencido" : "No tienes facturas por vencer" })]);
+        if (!k.conCredito) {
+            return crear("section", { class: "credito-sede sin-credito", "aria-label": `Crédito en ${k.sede.nombre}` }, [
+                crear("p", { class: "tarjeta-titulo", text: `Crédito en ${k.sede.nombre}` }),
+                crear("p", { class: "credito-contado", text: "Compras de contado" }),
+                crear("p", { class: "tarjeta-nota", text: k.usado > 0.009 ? `Tienes ${dinero(k.usado)} por pagar. Si quieres crédito, pídeselo a tu vendedor.` : "No tienes un cupo de crédito asignado en esta sede. Si lo necesitas, pídeselo a tu vendedor." }),
+                ...(k.usado > 0.009 ? [filaProximo] : []),
+            ]);
+        }
+        const pct = Math.min(100, k.usoPct || 0);
+        const nivel = k.excedido > 0.009 ? "excedido" : pct >= 80 ? "alto" : "normal";
+        return crear("section", { class: `credito-sede credito-${nivel}`, "aria-label": `Crédito en ${k.sede.nombre}` }, [
+            crear("div", { class: "credito-cabeza" }, [
+                crear("p", { class: "tarjeta-titulo", text: `Crédito en ${k.sede.nombre}` }),
+                k.plazo ? crear("span", { class: "credito-plazo", text: `Plazo: ${k.plazo}` }) : null,
+            ].filter(Boolean)),
+            crear("div", { class: "credito-cifras" }, [
+                crear("div", {}, [crear("small", { text: "Disponible" }), crear("strong", { class: "credito-disponible", text: dinero(k.disponible) })]),
+                crear("div", {}, [crear("small", { text: "Usado" }), crear("strong", { text: dinero(k.usado) })]),
+                crear("div", {}, [crear("small", { text: "Tu cupo" }), crear("strong", { text: dinero(k.cupo) })]),
+            ]),
+            crear("div", { class: "credito-barra", role: "img", "aria-label": `Usaste el ${k.usoPct} % de tu cupo` }, [crear("span", { style: `width:${pct}%` })]),
+            crear("p", { class: "tarjeta-nota" }, [
+                k.excedido > 0.009
+                    ? `Te pasaste ${dinero(k.excedido)} de tu cupo: tus pedidos nuevos esperan a que abones.`
+                    : `Usaste el ${String(k.usoPct).replace(".", ",")} % de tu cupo.`,
+                k.vencido > 0.009 ? ` Tienes ${dinero(k.vencido)} vencido.` : "",
+            ].join("")),
+            filaProximo,
+        ]);
+    });
+
     // Estado de cuenta: una tarjeta por sede con el saldo, lo vencido, la antigüedad y lo próximo a vencer.
     const estadoCuenta = (estado) => {
         const deudas = (estado || []).filter((s) => Math.abs(s.saldo) >= 0.01);
@@ -402,11 +444,14 @@
         if (!r.ok) { if (r.status !== 401) { lista.replaceChildren(crear("p", { class: "lista-vacia", text: r.datos.error || "No pudimos leer la lista." })); } return; }
         const d = r.datos;
         const filas = tipo === "pedidos" ? d.pedidos : d.facturas;
-        if (tipo === "facturas") $(".estado-cuenta").replaceChildren(...estadoCuenta(d.estadoDeCuenta));
+        if (tipo === "facturas") {
+            const credito = tarjetasCredito(d.credito);
+            $(".estado-cuenta").replaceChildren(...(credito.length ? [crear("div", { class: "credito-grilla" }, credito)] : []), ...estadoCuenta(d.estadoDeCuenta));
+        }
         if (tipo === "pedidos") pintarChips(d.porEtapa);
         conteo.textContent = tipo === "pedidos"
             ? `${d.total.toLocaleString("es-VE")} ${d.total === 1 ? "pedido" : "pedidos"} con estos filtros. Toca uno para ver su detalle y repetirlo.`
-            : "Lo que debes en cada sede, cuánto tiene de vencido y tus facturas. Montos en dólares.";
+            : "Tu crédito disponible, lo que debes en cada sede, cuándo vence y tus facturas. Montos en dólares.";
         const contenido = [];
         let mesAnterior = "";
         for (const x of filas) {

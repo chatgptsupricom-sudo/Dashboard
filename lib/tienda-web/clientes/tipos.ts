@@ -452,3 +452,22 @@ export function avisoPendiente(ultimo: string | null | undefined, actual: HitoPe
   const rango = (h: HitoPedido) => HITOS_PEDIDO.indexOf(h as (typeof HITOS_PEDIDO)[number]);
   return rango(actual) > rango(previo) ? actual : null;
 }
+
+/* ------------------------------------------------------------------ Crédito del cliente */
+/**
+ * Su crédito en una sede: cupo (límite de Odoo), usado (lo que debe; un saldo a favor no suma cupo), disponible
+ * (lo que le queda, nunca negativo), excedido (lo que se pasó) y % de uso. Sin cupo = compra de contado.
+ */
+export function resumenCredito(cupo: number, usado: number) {
+  const c = Math.max(0, Number(cupo) || 0);
+  const u = Math.max(0, Number(usado) || 0);
+  const r = (n: number) => Math.round(n * 100) / 100;
+  return {
+    cupo: r(c),
+    usado: r(u),
+    disponible: r(Math.max(0, c - u)),
+    excedido: r(Math.max(0, u - c)),
+    usoPct: c > 0 ? Math.round((u / c) * 1000) / 10 : null,
+    conCredito: c > 0,
+  };
+}
