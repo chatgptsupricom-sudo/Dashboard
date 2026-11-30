@@ -443,4 +443,19 @@ assert.deepStrictEqual(redesEnHtml(`
   assert.strictEqual(nombreInvitado("  Ana   Pérez \n"), "Ana Pérez");
   assert.strictEqual(nombreInvitado("A"), null);
 }
+// Tienda en inglés (odoo/landing/en.js, lo carga idioma.js): cada traducción lleva los mismos huecos {n} que su clave,
+// ninguna está vacía y siguen las de siempre.
+{
+  let dic = null;
+  new Function("window", fs.readFileSync(path.join(__dirname, "../odoo/landing/en.js"), "utf8"))({ SUPRICOM_I18N: { cargar: (d) => { dic = d; } } });
+  assert.ok(dic && Object.keys(dic).length > 1000, "en.js no cargó el diccionario");
+  const huecos = (s) => (s.match(/\{\d+\}/g) || []).sort().join(",");
+  for (const [es, en] of Object.entries(dic)) {
+    assert.ok(typeof en === "string" && en.trim(), `en.js: «${es}» sin traducción`);
+    assert.strictEqual(huecos(en), huecos(es), `en.js: «${es}» → «${en}» no lleva los mismos huecos`);
+  }
+  assert.strictEqual(dic["Mi cuenta"], "My account");
+  assert.strictEqual(dic["Despachado"], "Shipped");
+  assert.strictEqual(dic["Hacer un reclamo"], "File a claim");
+}
 console.log("tienda-web: todo bien");

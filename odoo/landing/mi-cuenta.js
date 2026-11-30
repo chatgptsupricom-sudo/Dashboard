@@ -26,13 +26,15 @@
     const borrarToken = () => { tokenEnMemoria = ""; try { localStorage.removeItem(CLAVE); sessionStorage.removeItem(CLAVE); } catch (e) { /* */ } };
 
     /* ---------------------------------------------------------------- Formatos */
-    const MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+    const I18N = window.SUPRICOM_I18N || { locale: LOCALE, t: (x) => x };
+    const LOCALE = I18N.locale || "es-VE";
+    const MESES = I18N.meses || ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
     const fecha = (f) => (f && /^\d{4}-\d{2}-\d{2}/.test(f) ? `${Number(f.slice(8, 10))} ${MESES[Number(f.slice(5, 7)) - 1]} ${f.slice(0, 4)}` : "—");
     const dinero = (n, moneda = "USD") => {
         const codigo = /^[A-Z]{3}$/.test(moneda) ? (moneda === "VEF" ? "VES" : moneda) : "USD";
-        try { return new Intl.NumberFormat("es-VE", { style: "currency", currency: codigo, currencyDisplay: "narrowSymbol", minimumFractionDigits: 2 }).format(Number(n) || 0); } catch (e) { return `${(Number(n) || 0).toFixed(2)} ${moneda}`; }
+        try { return new Intl.NumberFormat(LOCALE, { style: "currency", currency: codigo, currencyDisplay: "narrowSymbol", minimumFractionDigits: 2 }).format(Number(n) || 0); } catch (e) { return `${(Number(n) || 0).toFixed(2)} ${moneda}`; }
     };
-    const cantidad = (n) => (Number(n) || 0).toLocaleString("es-VE", { maximumFractionDigits: 2 });
+    const cantidad = (n) => (Number(n) || 0).toLocaleString(LOCALE, { maximumFractionDigits: 2 });
     const iniciales = (t) => String(t || "").trim().split(/\s+/).slice(0, 2).map((p) => p.charAt(0)).join("").toUpperCase() || "S";
 
     /* ---------------------------------------------------------------- Llamadas a la API */
@@ -205,7 +207,7 @@
     // las columnas se acomodan como una tarjeta (mi-cuenta.css). Lleva las fotos de los primeros productos,
     // cuántos son y, si está confirmado, cuánto se ha despachado.
     const celda = (clase, hijos) => crear("span", { class: `celda ${clase}`, role: "cell" }, hijos);
-    const MESES_LARGOS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+    const MESES_LARGOS = I18N.mesesLargos || ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
     const mesDe = (f) => (f ? `${MESES_LARGOS[Number(f.slice(5, 7)) - 1]} ${f.slice(0, 4)}` : "");
     const pilaFotos = (ids) => crear("span", { class: "fotos-pila", "aria-hidden": "true" },
         (ids && ids.length ? ids : [0]).map((id) => (id ? crear("img", { src: P.foto(id, 128), alt: "", loading: "lazy" }) : crear("span", { class: "foto-vacia" }))));
@@ -279,7 +281,7 @@
     const TRAMOS = [["porVencer", "Por vencer"], ["d1_30", "1 a 30 días"], ["d31_60", "31 a 60 días"], ["d61_90", "61 a 90 días"], ["d90", "Más de 90 días"]];
     const barraTramos = (tramos, conLeyenda) => {
         const total = TRAMOS.reduce((a, [k]) => a + Math.max(0, Number(tramos?.[k]) || 0), 0);
-        const barra = crear("div", { class: "tramos-barra", role: "img", "aria-label": TRAMOS.filter(([k]) => tramos?.[k] > 0).map(([k, n]) => `${n}: ${dinero(tramos[k])}`).join("; ") || "Sin deuda" },
+        const barra = crear("div", { class: "tramos-barra", role: "img", "aria-label": TRAMOS.filter(([k]) => tramos?.[k] > 0).map(([k, n]) => `${I18N.t(n)}: ${dinero(tramos[k])}`).join("; ") || "Sin deuda" },
             TRAMOS.filter(([k]) => tramos?.[k] > 0).map(([k]) => crear("span", { class: `tramo-${k}`, style: `width:${(tramos[k] / total) * 100}%` })));
         if (!conLeyenda) return barra;
         return crear("div", { class: "tramos" }, [barra, crear("ul", { class: "tramos-leyenda" }, TRAMOS.map(([k, n]) => crear("li", { class: tramos?.[k] > 0 ? "" : "vacio" }, [
@@ -328,7 +330,7 @@
         const filaProximo = proximo
             ? crear("p", { class: "credito-proximo" }, [
                 crear("span", { text: "Tu próximo vencimiento" }),
-                crear("strong", { text: `${dinero(proximo.saldo)} el ${fecha(proximo.vence)}` }),
+                crear("strong", { text: `${dinero(proximo.saldo)} ${I18N.idioma === "en" ? "on" : "el"} ${fecha(proximo.vence)}` }),
                 crear("small", { text: `Factura ${proximo.numero}` }),
             ])
             : crear("p", { class: "credito-proximo" }, [crear("span", { text: "Tu próximo vencimiento" }), crear("strong", { text: k.vencido > 0.009 ? "Lo abierto ya está vencido" : "No tienes facturas por vencer" })]);
@@ -456,7 +458,7 @@
         const actual = $("#f-pedido-etapa").value;
         $(".chips-etapa").replaceChildren(...ETAPAS_FILTRO.map(([valor, nombre, clave]) => {
             const n = porEtapa ? porEtapa[clave] : null;
-            const b = crear("button", { type: "button", class: "chip-etapa", "aria-pressed": String(valor === actual) }, [crear("span", { text: nombre }), ...(n !== null && n !== undefined ? [crear("span", { class: "chip-n", text: n.toLocaleString("es-VE") })] : [])]);
+            const b = crear("button", { type: "button", class: "chip-etapa", "aria-pressed": String(valor === actual) }, [crear("span", { text: nombre }), ...(n !== null && n !== undefined ? [crear("span", { class: "chip-n", text: n.toLocaleString(LOCALE) })] : [])]);
             b.addEventListener("click", () => { $("#f-pedido-etapa").value = valor; estadoLista.pedidos.pagina = 1; cargarLista("pedidos"); });
             return b;
         }));
@@ -499,7 +501,7 @@
         }
         if (tipo === "pedidos") pintarChips(d.porEtapa);
         conteo.textContent = tipo === "pedidos"
-            ? `${d.total.toLocaleString("es-VE")} ${d.total === 1 ? "pedido" : "pedidos"} con estos filtros. Toca uno para ver su detalle y repetirlo.`
+            ? `${d.total.toLocaleString(LOCALE)} ${d.total === 1 ? "pedido" : "pedidos"} con estos filtros. Toca uno para ver su detalle y repetirlo.`
             : "Tu crédito disponible, lo que debes en cada sede, cuándo vence y tus facturas. Montos en dólares.";
         const contenido = [];
         let mesAnterior = "";
@@ -811,9 +813,9 @@
         try { await navigator.clipboard.writeText(texto); return true; } catch (e) { return false; }
     };
     const accionesInvitacion = (u) => crear("div", { class: "usuario-invitar" }, [
-        crear("a", { class: "boton boton-claro boton-whatsapp", href: `https://wa.me/?text=${encodeURIComponent(textoInvitacion(u))}`, target: "_blank", rel: "noopener", text: "Mandar la invitación por WhatsApp" }),
+        crear("a", { class: "boton boton-claro boton-whatsapp", href: `https://wa.me/?text=${encodeURIComponent(I18N.t(textoInvitacion(u)))}`, target: "_blank", rel: "noopener", text: "Mandar la invitación por WhatsApp" }),
         boton("boton boton-claro", ["Copiar la invitación"], async () => {
-            avisoListo((await copiarTexto(textoInvitacion(u))) ? "Copiamos la invitación: pégala donde quieras" : "No pudimos copiarla: escríbele el enlace de Mi cuenta");
+            avisoListo((await copiarTexto(I18N.t(textoInvitacion(u)))) ? "Copiamos la invitación: pégala donde quieras" : "No pudimos copiarla: escríbele el enlace de Mi cuenta");
         }),
     ]);
     const filaUsuario = (u) => {
@@ -1062,7 +1064,7 @@
                 d.foto ? crear("img", { src: d.foto, alt: "" }) : crear("span", { class: "perfil-logo-vacio", text: iniciales(d.nombre || d.usuario) }),
                 crear("div", {}, [
                     crear("strong", { text: d.nombre || `@${d.usuario}` }),
-                    crear("small", { text: `@${d.usuario}${d.seguidores ? ` · ${d.seguidores.toLocaleString("es-VE")} seguidores` : ""}` }),
+                    crear("small", { text: `@${d.usuario}${d.seguidores ? ` · ${d.seguidores.toLocaleString(LOCALE)} seguidores` : ""}` }),
                 ]),
                 crear("span", { class: "ig-ok" }, [iconoFijo("listo"), crear("span", { text: "Cuenta encontrada" })]),
             );

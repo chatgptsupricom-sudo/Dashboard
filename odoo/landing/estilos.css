@@ -901,7 +901,7 @@ h1, h2, h3, .ficha-nombre, .combo-titulo, .acordeon summary { text-wrap: balance
     .cabecera-acciones { gap: 4px; }
     .logo { height: 22px; }
     .menu-boton, .carrito-boton { width: 40px; height: 40px; }
-    .tema { display: none; } /* va dentro del menú */
+    .tema { display: none; } /* va dentro del menú (el de idioma se queda en la barra) */
     .menu .menu-tema { display: flex; align-items: center; min-height: 50px; padding: 0 12px; border: 0; background: none; color: var(--tinta); font-size: 17px; font-weight: 700; text-align: left; cursor: pointer; }
 }
 
@@ -964,3 +964,11 @@ h1, h2, h3, .ficha-nombre, .combo-titulo, .acordeon summary { text-wrap: balance
 /* Los <button> con estilo de borde no llevan el fondo gris del navegador. */
 button.boton-claro, button.boton-borde-blanco { background: transparent; }
 button.boton-claro:hover { background: color-mix(in srgb, var(--tinta) 5%, transparent); }
+
+/* Idioma (idioma.js): botón ES/EN junto al del tema (en el celular también, en la barra). */
+.idioma {
+    width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--borde-boton); background: transparent; color: var(--tinta);
+    display: grid; place-items: center; cursor: pointer; font: inherit; font-size: 13px; font-weight: 800; letter-spacing: .04em;
+    transition: border-color .2s;
+}
+.idioma:hover { border-color: var(--tinta); }

@@ -9,7 +9,7 @@
     const TODO = window.SUPRICOM;
     const CONTENIDO = window.SUPRICOM_FICHAS || {};
     const $ = (s, el = document) => el.querySelector(s);
-    const miles = (n) => n.toLocaleString("es-VE");
+    const miles = (n) => n.toLocaleString((window.SUPRICOM_I18N && window.SUPRICOM_I18N.locale) || "es-VE");
     const unidades = (n) => `${miles(n)} ${n === 1 ? "unidad" : "unidades"}`;
 
     const id = Number(new URLSearchParams(location.search).get("id"));

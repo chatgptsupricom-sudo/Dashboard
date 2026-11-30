@@ -8,7 +8,7 @@
     const { S, D, QUIETO, nombreCategoria, foto, ficha, crear, icono, botonAgregar } = P;
     const $ = (s, el = document) => el.querySelector(s);
     const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-    const miles = (n) => n.toLocaleString("es-VE");
+    const miles = (n) => n.toLocaleString((window.SUPRICOM_I18N && window.SUPRICOM_I18N.locale) || "es-VE");
     const normal = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
     const mqEscritorio = window.matchMedia("(min-width: 961px)");
     const POR_PAGINA = 24;

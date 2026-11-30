@@ -350,6 +350,7 @@ body.detalle-abierto .detalle-pedido { transform: none; visibility: visible; tra
     .tabla-facturas .fila { grid-template-areas: "numero monto" "fecha estado" "saldo saldo"; }
     .c-saldo { grid-area: saldo; text-align: left; font-size: 13px; }
     .c-saldo.con-saldo::before { content: "Saldo "; color: var(--gris); font-weight: 600; }
+    html[lang="en"] .c-saldo.con-saldo::before { content: "Balance "; }
     .c-saldo:not(.con-saldo) { display: none; }
     .tabla-facturas .fila { grid-template-areas: "numero monto" "fecha estado" "saldo pdf"; }
     .c-pdf { grid-area: pdf; justify-self: end; }
