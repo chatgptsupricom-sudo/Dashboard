@@ -201,6 +201,22 @@ body.detalle-abierto .detalle-pedido { transform: none; visibility: visible; tra
 .etapas li.actual { color: var(--tinta); }
 .etapas li.actual .etapa-punto { border-color: var(--acento); box-shadow: 0 0 0 5px color-mix(in srgb, var(--acento) 20%, transparent); background: var(--superficie); }
 .detalle-anulado { display: flex; }
+/* Seguimiento del despacho en el detalle del pedido */
+.detalle-docs > .despacho-seguimiento { display: grid; gap: 10px; padding: 14px; }
+.despacho-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.despacho-modo { padding: 3px 10px; border-radius: 999px; background: var(--fondo); color: var(--gris); font-size: 12.5px; font-weight: 600; }
+.despacho-pasos { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.despacho-pasos li { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; padding-bottom: 12px; color: var(--gris); font-size: 14px; }
+.despacho-pasos li:last-child { padding-bottom: 0; }
+.despacho-pasos li:not(:last-child)::before { content: ""; position: absolute; left: 8px; top: 16px; bottom: 0; width: 2px; background: var(--linea); }
+.despacho-pasos li.paso-hecho:not(:last-child)::before { background: var(--ok); }
+.despacho-punto { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--linea); background: var(--superficie); position: relative; z-index: 1; }
+.paso-hecho .despacho-punto { border-color: var(--ok); background: var(--ok); }
+.paso-actual .despacho-punto { border-color: var(--acento); box-shadow: 0 0 0 4px color-mix(in srgb, var(--acento) 18%, transparent); }
+.paso-hecho, .paso-actual { color: var(--tinta); }
+.paso-actual .despacho-paso-texto > span { font-weight: 800; }
+.despacho-paso-texto { display: grid; }
+.despacho-paso-texto small { color: var(--gris); font-size: 12px; }
 /* Crédito por sede en Estado de cuenta: disponible, usado, cupo, barra de uso y el próximo vencimiento */
 .credito-grilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 18px; }
 .credito-sede { display: grid; gap: 12px; padding: 18px; border: 1px solid var(--linea); border-radius: 18px; background: var(--superficie); }
@@ -250,9 +266,9 @@ body.detalle-abierto .detalle-pedido { transform: none; visibility: visible; tra
 .detalle-totales dd { font-variant-numeric: tabular-nums; }
 .detalle-totales .total { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--linea); color: var(--tinta); font-size: 17px; font-weight: 800; }
 .detalle-docs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.detalle-docs li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--fondo); font-size: 14px; }
-.detalle-docs li span:first-child { font-weight: 700; }
-.detalle-docs li span:last-child { color: var(--gris); text-align: right; }
+.detalle-docs > li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--fondo); font-size: 14px; }
+.detalle-docs > li > span:first-child { font-weight: 700; }
+.detalle-docs > li > span:last-child { color: var(--gris); text-align: right; }
 
 /* ------------------------------------------------------------------ Tableta y celular */
 @media (max-width: 1100px) {

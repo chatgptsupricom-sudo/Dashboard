@@ -471,3 +471,48 @@ export function resumenCredito(cupo: number, usado: number) {
     conCredito: c > 0,
   };
 }
+
+/* ------------------------------------------------------------------ Seguimiento del despacho */
+/** Lo que el panel sabe de un despacho (fila de `seguridad_mercancia`, egreso), para el cliente. */
+export interface DespachoPanel {
+  etapa: string | null;
+  tipo_entrega: string | null;
+  armado_inicio_at: string | null;
+  despacho_asignado_at: string | null;
+  despachado: number | null;
+  verificado_at: string | null;
+  decision_seguridad: string | null;
+  chofer_nombre: string | null;
+  placa_vehiculo: string | null;
+  creado: string | null;
+}
+export interface PasoDespacho { nombre: string; estado: "hecho" | "actual" | "pendiente"; fecha: string }
+
+const MODO_DESPACHO: Record<string, string> = { ruta: "Por nuestra ruta", puerta: "Retiro en la sucursal", encomienda: "Por encomienda" };
+const ETAPAS_LISTO = ["por_asignar_despacho", "por_verificar", "por_calificar", "cerrado"];
+
+/**
+ * Los pasos que ve el cliente en «Mi cuenta» para un despacho: recibido → preparando → listo para salir → salió
+ * (o «Lo retiraste» / «Entregado a la encomienda»). Sale de las etapas del egreso del panel (Almacén arma y asigna,
+ * Seguridad aprueba en el portón: lib/seguridad/egresoFlujo.ts). Un despacho que Seguridad canceló no salió.
+ */
+export function pasosDespacho(d: DespachoPanel): { modo: string; pasos: PasoDespacho[]; transporte: string } {
+  const etapa = d.etapa || "por_armar";
+  const salio = Number(d.despachado) === 1 && d.decision_seguridad !== "cancelar";
+  const listo = salio || ETAPAS_LISTO.includes(etapa);
+  const preparando = listo || Boolean(d.armado_inicio_at) || ["armando", "pre_despacho", "por_empaquetar"].includes(etapa);
+  const tipo = d.tipo_entrega || "";
+  const nombreSalida = tipo === "puerta" ? "Lo retiraste" : tipo === "encomienda" ? "Entregado a la encomienda" : "Salió a entregarse";
+  const nombreListo = tipo === "puerta" ? "Listo para retirar" : "Listo para salir";
+  const marca = (hecho: boolean, actual: boolean): PasoDespacho["estado"] => (hecho ? "hecho" : actual ? "actual" : "pendiente");
+  const dia = (t: string | null) => (t ? String(t).replace("T", " ").slice(0, 16) : "");
+  const pasos: PasoDespacho[] = [
+    { nombre: "Recibimos tu pedido", estado: "hecho", fecha: dia(d.creado) },
+    { nombre: "Preparando tu pedido", estado: marca(listo, preparando), fecha: dia(d.armado_inicio_at) },
+    { nombre: nombreListo, estado: marca(salio, listo), fecha: dia(d.despacho_asignado_at) },
+    { nombre: nombreSalida, estado: salio ? "hecho" : "pendiente", fecha: salio ? dia(d.verificado_at) : "" },
+  ];
+  // Si ya salió, el paso «listo» queda hecho; el actual es el primero que no está hecho.
+  const transporte = tipo === "ruta" ? [d.chofer_nombre ? `Chofer: ${d.chofer_nombre}` : "", d.placa_vehiculo ? `placa ${d.placa_vehiculo}` : ""].filter(Boolean).join(", ") : "";
+  return { modo: MODO_DESPACHO[tipo] || "", pasos, transporte };
+}

@@ -1798,7 +1798,24 @@
         const contacto = botonVendedor(p.sede.id, `Hola, te escribo por ${p.etapa === "cotizacion" ? "la cotización" : "el pedido"} ${p.numero}.`);
         const bloques = [pasos, ...cajaCotizacion(p), datos, ...(contacto ? [crear("div", { class: "detalle-contacto" }, [contacto])] : []), crear("h3", { class: "detalle-sub", text: `Productos (${p.lineas.length})` }), lineas, totales];
         if (p.despachos.length) {
-            bloques.push(crear("h3", { class: "detalle-sub", text: "Despachos" }), crear("ul", { class: "detalle-docs" }, p.despachos.map((d) => crear("li", {}, [crear("span", { text: d.numero }), crear("span", { text: `${d.estado}${d.fecha ? ` · ${fecha(d.fecha)}` : ""}` })]))));
+            // Con lo que anotan Almacén y Seguridad en el panel: pasos del despacho, cómo sale y quién lo lleva.
+            const hora = (t) => (t ? `${fecha(t.slice(0, 10))}${t.length > 10 ? `, ${t.slice(11, 16)}` : ""}` : "");
+            const despacho = (d) => {
+                const s = d.seguimiento;
+                if (!s) return crear("li", {}, [crear("span", { text: d.numero }), crear("span", { text: `${d.estado}${d.fecha ? ` · ${fecha(d.fecha)}` : ""}` })]);
+                return crear("li", { class: "despacho-seguimiento" }, [
+                    crear("div", { class: "despacho-cabeza" }, [
+                        crear("strong", { text: d.numero }),
+                        s.modo ? crear("span", { class: "despacho-modo", text: s.modo }) : null,
+                    ].filter(Boolean)),
+                    crear("ol", { class: "despacho-pasos" }, s.pasos.map((x) => crear("li", { class: `paso-${x.estado}`, ...(x.estado === "actual" ? { "aria-current": "step" } : {}) }, [
+                        crear("span", { class: "despacho-punto", "aria-hidden": "true" }),
+                        crear("span", { class: "despacho-paso-texto" }, [crear("span", { text: x.nombre }), x.fecha && x.estado === "hecho" ? crear("small", { text: hora(x.fecha) }) : null].filter(Boolean)),
+                    ]))),
+                    s.transporte ? crear("p", { class: "tarjeta-nota", text: s.transporte }) : null,
+                ].filter(Boolean));
+            };
+            bloques.push(crear("h3", { class: "detalle-sub", text: p.despachos.length === 1 ? "Despacho" : "Despachos" }), crear("ul", { class: "detalle-docs" }, p.despachos.map(despacho)));
         }
         if (p.facturas.length) {
             bloques.push(crear("h3", { class: "detalle-sub", text: "Facturas" }), crear("ul", { class: "detalle-docs" }, p.facturas.map((f) => crear("li", {}, [crear("span", { text: `${f.nota ? "Nota de crédito " : ""}${f.numero}` }), crear("span", { text: `${fecha(f.fecha)} · ${dinero(f.total)}` })]))));

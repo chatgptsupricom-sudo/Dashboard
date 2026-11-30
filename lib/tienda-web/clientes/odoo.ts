@@ -202,7 +202,7 @@ export async function pedidoDe(c: ClienteOdoo, id: number) {
       total: redondear(l.price_total),
     })),
     facturas: (facturas || []).map((x) => ({ id: x.id, numero: x.name, fecha: x.invoice_date || "", total: redondear(x.amount_total_signed), nota: x.move_type === "out_refund" })),
-    despachos: (despachos || []).filter((d) => d.state !== "cancel").map((d) => ({ numero: d.name, estado: ESTADO_DESPACHO[d.state] || d.state, fecha: String(d.date_done || d.scheduled_date || "").slice(0, 10) })),
+    despachos: (despachos || []).filter((d) => d.state !== "cancel").map((d) => ({ pickingId: d.id as number, numero: d.name, estado: ESTADO_DESPACHO[d.state] || d.state, fecha: String(d.date_done || d.scheduled_date || "").slice(0, 10) })),
   };
 }
 
