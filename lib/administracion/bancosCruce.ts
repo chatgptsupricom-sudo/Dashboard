@@ -618,7 +618,11 @@ export function cruzarBanco(
           (mismaReferencia(memoBase(p.ref), m.referencia) || refExtendida(p.ref, m.referencia)),
       )
       .sort((a, b) => a.ref.localeCompare(b.ref));
-    if (grupo.length < 2 || !grupo.some((p) => SUFIJO_DIVIDIDO.test(p.ref.trim()) || refExtendida(p.ref, m.referencia))) continue;
+    // Tambien con el mismo Memo sin sufijo: Caracas registra la transferencia en el cobro de la factura y el 25 % de IVA
+    // en un asiento aparte (diario «Pago 25% IVA»), los dos con la referencia del banco (PBANES/2026/00542 +
+    // IVA25/2026/10/0004, ref 62805524277). Solo si suman justo el movimiento (abajo, `coincidencia`).
+    const mismoMemo = grupo.every((p) => normalRef(memoBase(p.ref)) === normalRef(memoBase(grupo[0].ref)));
+    if (grupo.length < 2 || !(mismoMemo || grupo.some((p) => SUFIJO_DIVIDIDO.test(p.ref.trim()) || refExtendida(p.ref, m.referencia)))) continue;
     const c = coincidencia(m, grupo);
     if (!c.monto) continue;
     for (const p of grupo) usados.add(p.id);

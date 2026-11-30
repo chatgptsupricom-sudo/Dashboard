@@ -200,6 +200,30 @@ const dividido = cruzarBanco(
 ).movimientos[0];
 assert.deepStrictEqual([dividido.estado, dividido.pago.id, dividido.otrosPagos.map((p) => p.id)], ["referencia", 20, [21]]);
 assert.deepStrictEqual(dividido.coincide, { referencia: true, monto: true, fecha: true });
+// Cobro + asiento del 25 % de IVA con el mismo Memo, sin sufijo (Caracas, PBANES/2026/00542 + IVA25/2026/10/0004)
+const conIva = cruzarBanco(
+  [mov("q".repeat(64), "2026-10-07", "62805524277", 690704.48)],
+  [
+    { id: 20502, nombre: "PBANES/2026/00542", fecha: "2026-10-07", monto: 662240.36, cliente: "INTEGRAL", ref: "62805524277" },
+    { id: -653426, nombre: "IVA25/2026/10/0004", fecha: "2026-10-07", monto: 28464.12, cliente: "INTEGRAL", ref: "62805524277" },
+  ],
+  [],
+  new Map(),
+  cubierto,
+).movimientos[0];
+assert.deepStrictEqual([conIva.estado, [conIva.pago.id, ...conIva.otrosPagos.map((p) => p.id)].sort((a, b) => a - b)], ["referencia", [-653426, 20502]]);
+// Mismo Memo sin sufijo pero no suman el movimiento: no se juntan
+const noSuman = cruzarBanco(
+  [mov("w".repeat(64), "2026-10-07", "62805524277", 700000)],
+  [
+    { id: 1, nombre: "A", fecha: "2026-10-07", monto: 662240.36, cliente: "X", ref: "62805524277" },
+    { id: -2, nombre: "B", fecha: "2026-10-07", monto: 28464.12, cliente: "X", ref: "62805524277" },
+  ],
+  [],
+  new Map(),
+  cubierto,
+).movimientos[0];
+assert.ok(!noSuman.otrosPagos?.length);
 // Un cobro no se amarra con una salida del mismo monto
 assert.strictEqual(cruzarBanco([mov("h".repeat(64), "2026-10-26", "", -5000)], pagos, [], new Map(), cubierto).movimientos[0].pago, null);
 assert.deepStrictEqual(r.comprobantes.map((c) => c.estado), ["conciliado", "sin_registrar", "no_encontrado", "sin_estado"]);
