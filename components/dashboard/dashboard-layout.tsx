@@ -1,14 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { FondoMenuMovil, useMenuLateral } from "./menu-movil";
 import { Sidebar } from "./sidebar";
 import { TopBar } from "./top-bar";
 
 export function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [sidebarOpen, setSidebarOpen] = useMenuLateral();
 
   return (
     <div className="min-h-screen bg-slate-50 flex">
+      <FondoMenuMovil abierto={sidebarOpen} onCerrar={() => setSidebarOpen(false)} />
       {/* El Sidebar flota.
          No necesitamos que el Layout sepa su ancho,
          solo necesitamos que el contenido principal sepa si debe desplazarse.
@@ -37,7 +38,7 @@ export function DashboardLayout({ children }: { children: React.ReactNode }) {
         <TopBar onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} />
 
         <main className="flex-1 min-w-0 overflow-y-auto">
-          <div className="min-w-0 p-6 md:p-8">{children}</div>
+          <div className="min-w-0 p-4 md:p-8">{children}</div>
         </main>
       </div>
     </div>
