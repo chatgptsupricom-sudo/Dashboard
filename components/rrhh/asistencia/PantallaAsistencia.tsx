@@ -39,6 +39,8 @@ export default function PantallaAsistencia() {
             <p className="text-sm text-slate-500">Retardos y ausencias a partir del biométrico</p>
           </div>
         </div>
+        {/* Cargar Excel y Horas extra eligen su sucursal adentro. */}
+        {vista !== "cargar" && vista !== "extra" && (
         <select
           value={sede}
           onChange={(e) => setSede(Number(e.target.value))}
@@ -51,6 +53,7 @@ export default function PantallaAsistencia() {
             </option>
           ))}
         </select>
+        )}
       </div>
 
       <div className="flex gap-1 overflow-x-auto border-b border-slate-200">
@@ -69,7 +72,15 @@ export default function PantallaAsistencia() {
 
       {vista === "reporte" && <Reporte key={`${sede}-${version}`} sede={sede} />}
       {vista === "extra" && <HorasExtra key={`${sede}-${version}`} sede={sede} />}
-      {vista === "cargar" && <CargarExcel sede={sede} onCargado={refrescar} />}
+      {vista === "cargar" && (
+        <CargarExcel
+          onCargado={(s) => {
+            // Lo que se vea después (Reporte, Horas extra) abre en la sucursal que se acaba de cargar.
+            setSede(s);
+            refrescar();
+          }}
+        />
+      )}
       {vista === "calendario" && <Calendario sede={sede} onCambio={refrescar} />}
       {vista === "empleados" && <Empleados sede={sede} onCambio={refrescar} />}
     </div>

@@ -11,6 +11,8 @@
 export const ROLES_ASISTENCIA = ["recursos humanos"];
 
 export const SEDES_ASISTENCIA: Record<number, string> = { 9: "Valencia", 10: "Caracas", 7: "Panamá" };
+/** Sucursales que lleva RRHH: las que se eligen al cargar el Excel y las pestañas de Horas extra. */
+export const SEDES_RRHH = [9, 10];
 
 export const HORARIO = { entrada: "08:00", salida: "17:00" };
 /**
