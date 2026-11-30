@@ -1,6 +1,6 @@
 import { aplicarLimites } from "@/lib/servicio-tecnico/limites";
 import { FacturaNoDisponible, facturaPdf } from "@/lib/tienda-web/clientes/facturaPdf";
-import { conSesion } from "@/lib/tienda-web/clientes/http";
+import { conSesion, sinPermiso } from "@/lib/tienda-web/clientes/http";
 import { conCors, CORS, jsonTienda, opcionesTienda } from "@/lib/tienda-web/respuesta";
 
 /**
@@ -12,6 +12,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   if (bloqueo) return conCors(bloqueo);
   const { id } = await params;
   return conSesion(request, "factura-pdf", async (s) => {
+    const no = sinPermiso(s, "estado_cuenta");
+    if (no) return no;
     const n = Number(id);
     if (!Number.isInteger(n) || n <= 0) return jsonTienda({ error: "Factura no encontrada" }, { status: 404 });
     try {

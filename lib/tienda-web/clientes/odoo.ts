@@ -37,31 +37,60 @@ export function clientePorCorreo(correo: string): Promise<ClienteOdoo | null> {
     });
     if (!Array.isArray(contactos) || !contactos.length) return null;
     const comerciales = [...new Set(contactos.map((c) => c.commercial_partner_id?.[0]).filter(Boolean))] as number[];
-    const empresas = await leer<any[]>("res.partner", [["id", "in", comerciales], ["customer_rank", ">", 0]], {
-      fields: ["id", "name", "vat"], limit: 50,
-    });
-    if (!Array.isArray(empresas) || !empresas.length) return null;
-    const documentos = [...new Set(empresas.map((e) => claveDocumento(e.vat)).filter((d) => d.length >= 6))];
-    const ids = new Set(empresas.map((e) => e.id as number));
-    // Las mismas empresas en otras sedes (cada sede puede tener su ficha con el mismo RIF/RUC). En Odoo el
-    // RIF viene con o sin guiones: se busca por su tramo de números más largo y se compara exacto después.
-    const nucleos = [...new Set(empresas.map((e) => nucleoDocumento(e.vat)).filter(Boolean))].slice(0, 5) as string[];
-    if (documentos.length && nucleos.length) {
-      const porNucleo = nucleos.map((n) => ["vat", "ilike", n]);
-      const dominio = [["active", "=", true], ["customer_rank", ">", 0], ...Array(porNucleo.length - 1).fill("|"), ...porNucleo];
-      const mismos = await leer<any[]>("res.partner", dominio, { fields: ["id", "vat", "commercial_partner_id"], limit: 200 });
-      for (const m of Array.isArray(mismos) ? mismos : []) {
-        if (documentos.includes(claveDocumento(m.vat))) ids.add(m.commercial_partner_id?.[0] || m.id);
-      }
-    }
     const contacto = contactos.find((c) => !c.commercial_partner_id || c.commercial_partner_id[0] !== c.id) || contactos[0];
-    return {
-      partners: [...ids],
-      nombre: String(contacto.name || "").trim(),
-      empresa: String(empresas[0].name || "").trim(),
-      documento: String(empresas[0].vat || "").trim(),
-    };
+    return clienteDeEmpresas(comerciales, String(contacto.name || "").trim());
   });
+}
+
+/**
+ * El cliente que ve un usuario invitado por la empresa (lib/tienda-web/clientes/usuarios.ts): la empresa que lo
+ * invitó y sus fichas con el mismo RIF/RUC en las otras sedes, igual que quien lo invitó. 10 min en memoria.
+ */
+export function clientePorEmpresas(empresas: number[], nombre: string): Promise<ClienteOdoo | null> {
+  const ids = [...new Set(empresas.filter((x) => Number.isInteger(x) && x > 0))].sort((x, y) => x - y);
+  if (!ids.length) return Promise.resolve(null);
+  return cachear(`tienda-web|empresas|${ids.join(",")}`, () => clienteDeEmpresas(ids, "")).then((c) => (c ? { ...c, nombre } : null));
+}
+
+async function clienteDeEmpresas(comerciales: number[], nombre: string): Promise<ClienteOdoo | null> {
+  const empresas = await leer<any[]>("res.partner", [["id", "in", comerciales], ["customer_rank", ">", 0], ["active", "=", true]], {
+    fields: ["id", "name", "vat"], limit: 50,
+  });
+  if (!Array.isArray(empresas) || !empresas.length) return null;
+  const documentos = [...new Set(empresas.map((e) => claveDocumento(e.vat)).filter((d) => d.length >= 6))];
+  const ids = new Set(empresas.map((e) => e.id as number));
+  // Las mismas empresas en otras sedes (cada sede puede tener su ficha con el mismo RIF/RUC). En Odoo el
+  // RIF viene con o sin guiones: se busca por su tramo de números más largo y se compara exacto después.
+  const nucleos = [...new Set(empresas.map((e) => nucleoDocumento(e.vat)).filter(Boolean))].slice(0, 5) as string[];
+  if (documentos.length && nucleos.length) {
+    const porNucleo = nucleos.map((n) => ["vat", "ilike", n]);
+    const dominio = [["active", "=", true], ["customer_rank", ">", 0], ...Array(porNucleo.length - 1).fill("|"), ...porNucleo];
+    const mismos = await leer<any[]>("res.partner", dominio, { fields: ["id", "vat", "commercial_partner_id"], limit: 200 });
+    for (const m of Array.isArray(mismos) ? mismos : []) {
+      if (documentos.includes(claveDocumento(m.vat))) ids.add(m.commercial_partner_id?.[0] || m.id);
+    }
+  }
+  return {
+    partners: [...ids],
+    nombre,
+    empresa: String(empresas[0].name || "").trim(),
+    documento: String(empresas[0].vat || "").trim(),
+  };
+}
+
+/** Los correos de las fichas de sus empresas en Odoo (los titulares: entran sin invitación). */
+export async function contactosConCorreo(c: ClienteOdoo): Promise<{ nombre: string; correo: string }[]> {
+  const filas = (await leer<any[]>("res.partner", [["commercial_partner_id", "in", c.partners], ["email", "!=", false], ["active", "=", true]], {
+    fields: ["name", "email", "is_company"], limit: 100,
+  })) || [];
+  const vistos = new Map<string, { nombre: string; correo: string }>();
+  // Las personas primero: si el correo está en la ficha de la empresa y en un contacto, sale con el nombre de la persona.
+  for (const f of [...filas].sort((x, y) => Number(!!x.is_company) - Number(!!y.is_company))) {
+    for (const correo of String(f.email || "").toLowerCase().split(/[,;\s]+/).filter((x) => x.includes("@"))) {
+      if (!esCorreoInterno(correo) && !vistos.has(correo)) vistos.set(correo, { nombre: String(f.name || "").trim(), correo });
+    }
+  }
+  return [...vistos.values()];
 }
 
 const sede = (company: any) => SEDE_DE_COMPANIA[company?.[0]] || { id: "", nombre: company?.[1] || "" };

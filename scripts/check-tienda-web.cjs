@@ -431,4 +431,16 @@ assert.deepStrictEqual(redesEnHtml(`
   assert.ok(planearSincronizacion(datos3, padres, []).ops.every((o) => o.tipo !== "crear"));
 }
 
+// Usuarios de la empresa: el titular todo; «todo» sin manejar usuarios; «pedidos» sin estado de cuenta ni perfil
+{
+  const { puede, esPermisoInvitado, nombreInvitado } = mk.exports;
+  for (const a of ["estado_cuenta", "editar_perfil", "usuarios"]) assert.strictEqual(puede("titular", a), true);
+  assert.strictEqual(puede("todo", "estado_cuenta"), true);
+  assert.strictEqual(puede("todo", "editar_perfil"), true);
+  assert.strictEqual(puede("todo", "usuarios"), false);
+  for (const a of ["estado_cuenta", "editar_perfil", "usuarios"]) assert.strictEqual(puede("pedidos", a), false);
+  assert.ok(esPermisoInvitado("todo") && esPermisoInvitado("pedidos") && !esPermisoInvitado("titular") && !esPermisoInvitado(""));
+  assert.strictEqual(nombreInvitado("  Ana   Pérez \n"), "Ana Pérez");
+  assert.strictEqual(nombreInvitado("A"), null);
+}
 console.log("tienda-web: todo bien");

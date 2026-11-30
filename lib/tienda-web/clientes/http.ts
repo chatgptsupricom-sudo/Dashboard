@@ -2,6 +2,17 @@
 import { aplicarLimites } from "@/lib/servicio-tecnico/limites";
 import { conCors, jsonTienda } from "@/lib/tienda-web/respuesta";
 import { sesionDe, type SesionCliente } from "./cuentas";
+import { puede, type AccionCliente } from "./tipos";
+
+const SIN_PERMISO: Record<AccionCliente, string> = {
+  estado_cuenta: "Tu usuario no tiene acceso al estado de cuenta. Pídeselo a quien te invitó.",
+  editar_perfil: "Tu usuario no puede cambiar el perfil de la empresa. Pídeselo a quien te invitó.",
+  usuarios: "Solo el titular de la cuenta maneja los usuarios de la empresa.",
+};
+/** Respuesta 403 si su usuario no puede hacer esto (invitados, ver tipos.ts `puede`); null = adelante. */
+export function sinPermiso(s: SesionCliente, accion: AccionCliente): Response | null {
+  return puede(s.rol, accion) ? null : jsonTienda({ error: SIN_PERMISO[accion], permiso: false }, { status: 403 });
+}
 
 export async function cuerpoJson(request: Request): Promise<Record<string, unknown> | null> {
   try {

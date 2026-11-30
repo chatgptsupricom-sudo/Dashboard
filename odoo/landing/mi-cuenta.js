@@ -284,7 +284,7 @@
     const tarjetasCuenta = (estado, pedidosAbiertos) => {
         const tarjetas = [];
         const deudas = (estado || []).filter((s) => Math.abs(s.saldo) >= 0.01);
-        if (!deudas.length) {
+        if (!deudas.length && estado !== null) {
             tarjetas.push(crear("div", { class: "tarjeta-resumen tarjeta-ok" }, [
                 crear("p", { class: "tarjeta-titulo", text: "Estado de cuenta" }),
                 crear("p", { class: "tarjeta-cifra", text: "Al día" }),
@@ -411,6 +411,7 @@
         if (!r.ok) { if (r.status !== 401) avisar(r.datos.error || "No pudimos leer tu cuenta."); return; }
         avisar("");
         datosYo = r.datos;
+        aplicarPermisos(r.datos.permisos);
         const c = r.datos.cliente || {};
         const nombre = (c.nombre || "").split(/\s+/)[0] || "";
         const pf = r.datos.perfil;
@@ -418,7 +419,7 @@
         $(".panel-empresa").textContent = (pf && pf.nombre) || c.empresa || "";
         $(".panel-saludo").textContent = nombre ? `Hola, ${nombre.charAt(0)}${nombre.slice(1).toLowerCase()}` : "Hola";
         $(".panel-datos").replaceChildren(...[c.documento, c.correo].filter(Boolean).map((t) => crear("span", { text: t })));
-        $(".resumen-nota").textContent = `Esto es lo que pasa en la cuenta de ${c.empresa || "tu empresa"}: lo que debes, tus pedidos en curso y lo último que pediste.`;
+        $(".resumen-nota").textContent = `Esto es lo que pasa en la cuenta de ${c.empresa || "tu empresa"}: ${permisosCuenta.estadoCuenta ? "lo que debes, " : ""}los pedidos en curso y lo último que pidieron.`;
         document.title = `Mi cuenta · ${c.empresa || "SUPRICOM"}`;
         $(".tarjetas-resumen").replaceChildren(...tarjetasCuenta(r.datos.estadoDeCuenta, r.datos.pedidosAbiertos));
         const ult = r.datos.ultimosPedidos || [];
@@ -775,19 +776,166 @@
             t.tabIndex = activa ? 0 : -1;
             $(`#pp-${t.dataset.pt}`).hidden = !activa;
         }
+        if (id === "usuarios") cargarUsuarios();
     }
     for (const t of pestanasPerfil) {
         t.addEventListener("click", () => irPestanaPerfil(t.dataset.pt));
         t.addEventListener("keydown", (ev) => {
-            const i = pestanasPerfil.indexOf(t);
+            const visibles = pestanasPerfil.filter((x) => !x.hidden);
+            const i = visibles.indexOf(t);
             const n = ev.key === "ArrowRight" ? i + 1 : ev.key === "ArrowLeft" ? i - 1 : null;
             if (n === null) return;
             ev.preventDefault();
-            const sig = pestanasPerfil[(n + pestanasPerfil.length) % pestanasPerfil.length];
+            const sig = visibles[(n + visibles.length) % visibles.length];
             irPestanaPerfil(sig.dataset.pt);
             sig.focus();
         });
     }
+
+    /* ---- Usuarios de la empresa (Perfil › Usuarios): el titular —correo de la ficha en Odoo— invita a otros de su
+       empresa con un permiso (app/api/tienda-web/clientes/usuarios). Cada invitado entra con «¿Primera vez? Crea tu contraseña». */
+    const NOMBRE_ROL = { titular: "Titular", todo: "Todo", pedidos: "Pedidos y cotizaciones" };
+    let permisosInvitado = [];
+    const textoInvitacion = (u) => {
+        const empresa = (datosYo && datosYo.cliente && datosYo.cliente.empresa) || "mi empresa";
+        const enlace = location.origin + location.pathname;
+        return `Hola ${u.nombre.split(" ")[0]}, te agregué como usuario de ${empresa} en la tienda de SUPRICOM. Entra en ${enlace}, toca «¿Primera vez? Crea tu contraseña» y escribe tu correo ${u.correo}: te llega un código para ponerla.`;
+    };
+    const copiarTexto = async (texto) => {
+        try { await navigator.clipboard.writeText(texto); return true; } catch (e) { return false; }
+    };
+    const accionesInvitacion = (u) => crear("div", { class: "usuario-invitar" }, [
+        crear("a", { class: "boton boton-claro boton-whatsapp", href: `https://wa.me/?text=${encodeURIComponent(textoInvitacion(u))}`, target: "_blank", rel: "noopener", text: "Mandar la invitación por WhatsApp" }),
+        boton("boton boton-claro", ["Copiar la invitación"], async () => {
+            avisoListo((await copiarTexto(textoInvitacion(u))) ? "Copiamos la invitación: pégala donde quieras" : "No pudimos copiarla: escríbele el enlace de Mi cuenta");
+        }),
+    ]);
+    const filaUsuario = (u) => {
+        const datos = crear("div", { class: "usuario-datos" }, [
+            crear("span", { class: "vendedor-avatar", "aria-hidden": "true", text: iniciales(u.nombre || u.correo) }),
+            crear("div", {}, [
+                crear("strong", { text: u.nombre || u.correo }),
+                crear("small", { text: u.correo }),
+                crear("small", { class: "usuario-estado", text: u.activo ? `Ya entró${u.ultimoIngreso ? ` · último ingreso ${fecha(u.ultimoIngreso)}` : ""}` : "Todavía no ha creado su acceso" }),
+            ]),
+        ]);
+        if (u.rol === "titular") {
+            return crear("li", { class: "usuario" }, [datos, crear("div", { class: "usuario-rol" }, [
+                crear("span", { class: "insignia insignia-rma-listo", text: "Titular" }),
+                crear("small", { text: "Está en la ficha de tu empresa. Para cambiarlo, habla con tu vendedor." }),
+            ])]);
+        }
+        const permiso = crear("select", { class: "selector", "aria-label": `Qué puede ver ${u.nombre}` }, permisosInvitado.map((p) => crear("option", { value: p.id, text: p.nombre, selected: p.id === u.rol })));
+        permiso.addEventListener("change", async () => {
+            permiso.disabled = true;
+            const r = await llamar("usuarios", { metodo: "POST", cuerpo: { id: u.id, permiso: permiso.value } });
+            permiso.disabled = false;
+            if (r.status === 401) return;
+            if (!r.ok) { permiso.value = u.rol; avisar(r.datos.error || "No pudimos cambiar el permiso."); return; }
+            avisoListo(`${u.nombre} ahora tiene «${NOMBRE_ROL[permiso.value]}»`);
+            pintarUsuarios(r.datos.usuarios);
+        });
+        const quitar = boton("enlace-chico enlace-peligro", ["Quitar"], async () => {
+            if (!(await confirmar(`¿Quitar a ${u.nombre}? Ya no podrá entrar a la cuenta de tu empresa. Lo puedes volver a invitar cuando quieras.`, "Sí, quitarlo", "No, dejarlo"))) return;
+            const r = await llamar("usuarios", { metodo: "POST", cuerpo: { id: u.id, quitar: true } });
+            if (r.status === 401) return;
+            if (!r.ok) { avisar(r.datos.error || "No pudimos quitarlo."); return; }
+            avisoListo(`Quitamos a ${u.nombre}`);
+            pintarUsuarios(r.datos.usuarios);
+        });
+        return crear("li", { class: "usuario" }, [
+            datos,
+            crear("div", { class: "usuario-rol" }, [permiso, quitar]),
+            ...(u.activo ? [] : [accionesInvitacion(u)]),
+        ]);
+    };
+    const pintarUsuarios = (usuarios) => {
+        const titulares = usuarios.filter((u) => u.rol === "titular");
+        const invitados = usuarios.filter((u) => u.rol !== "titular");
+        $(".perfil-usuarios-lista").replaceChildren(
+            crear("h3", { class: "perfil-subtitulo", text: `Titulares (${titulares.length})` }),
+            crear("ul", { class: "usuarios" }, titulares.map(filaUsuario)),
+            crear("h3", { class: "perfil-subtitulo", text: `Invitados (${invitados.length})` }),
+            invitados.length ? crear("ul", { class: "usuarios" }, invitados.map(filaUsuario)) : crear("p", { class: "tarjeta-nota", text: "Todavía no has invitado a nadie." }),
+        );
+    };
+    const formInvitar = () => {
+        const nombre = crear("input", { id: "us-nombre", maxlength: 80, autocomplete: "off", placeholder: "Nombre y apellido" });
+        const correo = crear("input", { id: "us-correo", type: "email", maxlength: 160, autocomplete: "off", placeholder: "nombre@tuempresa.com" });
+        const opciones = crear("div", { class: "usuario-permisos", role: "radiogroup", "aria-label": "Qué puede ver" }, permisosInvitado.map((p, i) => crear("label", { class: "usuario-permiso" }, [
+            crear("input", { type: "radio", name: "us-permiso", value: p.id, defaultChecked: i === 0, checked: i === 0 }),
+            crear("span", {}, [crear("strong", { text: p.nombre }), crear("small", { text: p.detalle })]),
+        ])));
+        const fallo = crear("p", { class: "cuenta-fallo", role: "alert", hidden: true });
+        const enviar = crear("button", { type: "submit", class: "boton boton-tinta cuenta-boton", text: "Invitar" });
+        const form = crear("form", { class: "usuarios-form", novalidate: true }, [
+            crear("h3", { class: "perfil-subtitulo", text: "Invitar a alguien de tu empresa" }),
+            crear("div", { class: "usuarios-form-campos" }, [campo("us-nombre", "Nombre", nombre), campo("us-correo", "Correo", correo)]),
+            crear("p", { class: "campo-ayuda", text: "¿Qué puede ver?" }),
+            opciones,
+            fallo,
+            crear("div", { class: "form-pie" }, [enviar]),
+        ]);
+        for (const x of [nombre, correo]) x.addEventListener("input", () => limpiarError(x));
+        form.addEventListener("submit", async (ev) => {
+            ev.preventDefault();
+            fallo.hidden = true;
+            if (nombre.value.trim().length < 2) { marcarError(nombre, "Escribe el nombre de la persona."); return nombre.focus(); }
+            if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(correo.value.trim())) { marcarError(correo, "Escribe un correo válido."); return correo.focus(); }
+            const permiso = ($("input[name=us-permiso]:checked", form) || {}).value;
+            enviar.disabled = true;
+            const r = await llamar("usuarios", { metodo: "POST", cuerpo: { nombre: nombre.value.trim(), correo: correo.value.trim(), permiso } });
+            enviar.disabled = false;
+            if (r.status === 401) return;
+            if (!r.ok) {
+                const c = { nombre, correo }[r.datos.campo];
+                if (c) { marcarError(c, r.datos.error); c.focus(); } else { fallo.textContent = r.datos.error || "No pudimos invitarlo. Intenta de nuevo."; fallo.hidden = false; }
+                return;
+            }
+            pintarUsuarios(r.datos.usuarios);
+            form.reset();
+            const nuevo = { nombre: r.datos.nombre, correo: r.datos.correo };
+            $(".perfil-usuarios-recien").replaceChildren(crear("div", { class: "usuario-recien", role: "status" }, [
+                crear("strong", { text: `Listo: ${nuevo.nombre} ya puede crear su acceso` }),
+                crear("p", { text: "Avísale con este mensaje (lleva el enlace y lo que tiene que hacer):" }),
+                accionesInvitacion(nuevo),
+            ]));
+        });
+        return form;
+    };
+    let usuariosCargados = false;
+    const cargarUsuarios = async () => {
+        if (usuariosCargados) return;
+        usuariosCargados = true;
+        $(".perfil-usuarios").replaceChildren(crear("div", { class: "tarjeta-perfil esqueleto", "aria-hidden": "true" }));
+        const r = await llamar("usuarios");
+        if (!r.ok) {
+            usuariosCargados = false;
+            if (r.status !== 401) $(".perfil-usuarios").replaceChildren(crear("p", { class: "lista-vacia", text: r.datos.error || "No pudimos leer los usuarios." }));
+            return;
+        }
+        permisosInvitado = r.datos.permisos || [];
+        $(".perfil-usuarios").replaceChildren(crear("div", { class: "perfil-rejilla usuarios-rejilla" }, [
+            crear("section", { class: "tarjeta-perfil" }, [
+                crear("h2", { class: "perfil-titulo", text: "Usuarios de tu empresa" }),
+                crear("p", { class: "tarjeta-nota", text: "Invita a las personas de tu empresa que compran o pagan con nosotros. Cada una entra con su propio correo y contraseña, y tú decides qué puede ver." }),
+                crear("div", { class: "perfil-usuarios-lista" }),
+            ]),
+            crear("section", { class: "tarjeta-perfil" }, [formInvitar(), crear("div", { class: "perfil-usuarios-recien" })]),
+        ]));
+        pintarUsuarios(r.datos.usuarios || []);
+    };
+
+    // Lo que ve un invitado según su permiso (lo mismo lo frena el servidor: esto es para no mostrarle botones que no sirven).
+    let permisosCuenta = { estadoCuenta: true, editarPerfil: true, usuarios: false };
+    const aplicarPermisos = (p) => {
+        permisosCuenta = { ...permisosCuenta, ...(p || {}) };
+        $("#p-facturas").hidden = !permisosCuenta.estadoCuenta;
+        $("#pt-usuarios").hidden = !permisosCuenta.usuarios;
+        document.body.classList.toggle("perfil-solo-lectura", !permisosCuenta.editarPerfil);
+        $(".perfil-solo-lectura-nota").hidden = permisosCuenta.editarPerfil;
+        if (!permisosCuenta.estadoCuenta && !$("#vista-facturas").hidden) irVista("resumen");
+    };
 
     /* ---- Mi empresa: vista y edición en el mismo lugar */
     const pintarEmpresa = () => {
@@ -1058,12 +1206,12 @@
         ]));
         if (!dialogo.open) dialogo.showModal();
     };
-    const confirmar = (texto, si) => new Promise((ok) => {
+    const confirmar = (texto, si, no = "No, dejarla") => new Promise((ok) => {
         let respuesta = false;
         abrirDialogo("¿Seguro?", crear("div", { class: "pd-cuerpo" }, [
             crear("p", { text: texto }),
             crear("div", { class: "form-pie" }, [
-                boton("boton boton-claro", ["No, dejarla"], () => dialogo.close()),
+                boton("boton boton-claro", [no], () => dialogo.close()),
                 boton("boton boton-peligro", [si], () => { respuesta = true; dialogo.close(); }),
             ]),
         ]));
@@ -1702,6 +1850,7 @@
     const cargadas = new Set();
     function irVista(nombre, { foco = false, historial = true } = {}) {
         if (!["resumen", "pedidos", "facturas", "rma", "perfil"].includes(nombre)) nombre = "resumen";
+        if (nombre === "facturas" && !permisosCuenta.estadoCuenta) nombre = "resumen";
         for (const t of pestanas) {
             const activa = t.dataset.vista === nombre;
             t.setAttribute("aria-selected", String(activa));
@@ -1724,10 +1873,11 @@
         t.addEventListener("keydown", (ev) => {
             if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(ev.key)) return;
             ev.preventDefault();
-            const i = pestanas.indexOf(t);
+            const visibles = pestanas.filter((x) => !x.hidden);
+            const i = visibles.indexOf(t);
             const adelante = ev.key === "ArrowRight" || ev.key === "ArrowDown";
-            const j = ev.key === "Home" ? 0 : ev.key === "End" ? pestanas.length - 1 : (i + (adelante ? 1 : -1) + pestanas.length) % pestanas.length;
-            irVista(pestanas[j].dataset.vista, { foco: true });
+            const j = ev.key === "Home" ? 0 : ev.key === "End" ? visibles.length - 1 : (i + (adelante ? 1 : -1) + visibles.length) % visibles.length;
+            irVista(visibles[j].dataset.vista, { foco: true });
         });
     }
     for (const b of $$("[data-ir-vista]")) b.addEventListener("click", () => irVista(b.dataset.irVista, { foco: true }));

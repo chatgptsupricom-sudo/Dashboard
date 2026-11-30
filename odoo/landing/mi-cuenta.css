@@ -981,3 +981,38 @@ button.fila:hover .fotos-pila > * { transform: none; }
     .tabla-reclamos .fila { grid-template-areas: "numero estado" "equipos equipos" "nota nota"; }
     .tabla-reclamos .c-nota { grid-area: nota; }
 }
+
+/* Usuarios de la empresa (Perfil › Usuarios) */
+.usuarios-rejilla { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
+.usuarios { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 10px; }
+.usuario { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--linea); border-radius: 14px; background: var(--superficie); }
+.usuario-datos { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; align-items: center; }
+.usuario-datos > div { display: grid; gap: 1px; min-width: 0; }
+.usuario-datos strong { font-size: 14.5px; }
+.usuario-datos small { color: var(--gris); font-size: 12.5px; overflow-wrap: anywhere; }
+.usuario-estado { font-weight: 600; }
+.usuario-rol { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.usuario-rol small { color: var(--gris); font-size: 12.5px; }
+.usuario-rol .selector { min-width: 210px; flex: 0 1 auto; }
+.usuario-invitar { display: flex; flex-wrap: wrap; gap: 8px; }
+.usuario-invitar .boton { min-height: 38px; font-size: 13.5px; }
+.enlace-peligro { color: var(--peligro, #b91c1c); }
+.usuarios-form { display: grid; gap: 12px; }
+.usuarios-form-campos { display: grid; gap: 12px; }
+.usuario-permisos { display: grid; gap: 8px; }
+.usuario-permiso { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; padding: 12px 14px; border: 1px solid var(--linea); border-radius: 14px; cursor: pointer; }
+.usuario-permiso:has(input:checked) { border-color: var(--acento); background: color-mix(in srgb, var(--acento) 6%, transparent); }
+.usuario-permiso input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--acento); }
+.usuario-permiso span { display: grid; gap: 2px; }
+.usuario-permiso small { color: var(--gris); font-size: 12.5px; line-height: 1.45; }
+.usuario-recien { display: grid; gap: 8px; margin-top: 14px; padding: 14px; border-radius: 14px; background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.usuario-recien p { margin: 0; color: var(--gris); font-size: 13.5px; }
+.perfil-solo-lectura-nota { margin: 0; }
+.perfil-solo-lectura-nota[hidden] { display: none; }
+/* Invitado sin permiso para cambiar el perfil: se ve, pero sin botones de editar */
+body.perfil-solo-lectura .perfil-hero button,
+body.perfil-solo-lectura #pp-empresa button,
+body.perfil-solo-lectura #pp-sucursales button { display: none; }
+@media (max-width: 960px) {
+    .usuarios-rejilla { grid-template-columns: minmax(0, 1fr); }
+}

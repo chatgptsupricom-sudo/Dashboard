@@ -23,6 +23,34 @@ export function normalizarCorreo(v: unknown): string | null {
 /** Correos de la empresa: no pueden ser cuenta de cliente (verían lo de los clientes que los tienen cargados). */
 export const esCorreoInterno = (correo: string) => /@(supricom\.com\.ve|supricom\.com|supricom\.com\.pa|ofimaster\.com)$/i.test(correo);
 
+/* ------------------------------------------------------------------ Usuarios de la empresa */
+/**
+ * Quién entra a Mi cuenta: el **titular** es un correo de las fichas de la empresa en Odoo (lo carga su vendedor)
+ * y puede invitar a otros de su empresa; un **invitado** entra con el permiso que le dio el titular
+ * (lib/tienda-web/clientes/usuarios.ts): «todo» (menos manejar usuarios) o «pedidos» (pedidos, cotizaciones,
+ * reclamos y servicio técnico, sin estado de cuenta ni crédito, y sin cambiar el perfil).
+ */
+export type PermisoInvitado = "todo" | "pedidos";
+export type RolCliente = "titular" | PermisoInvitado;
+export const PERMISOS_INVITADO: { id: PermisoInvitado; nombre: string; detalle: string }[] = [
+  { id: "pedidos", nombre: "Pedidos y cotizaciones", detalle: "Cotiza, sigue los pedidos, hace reclamos y reporta equipos a servicio técnico. No ve el estado de cuenta ni el crédito." },
+  { id: "todo", nombre: "Todo", detalle: "Lo mismo, más el estado de cuenta, el crédito y el perfil de la empresa. No puede invitar a otros." },
+];
+export const esPermisoInvitado = (v: unknown): v is PermisoInvitado => v === "todo" || v === "pedidos";
+export const MAX_INVITADOS = 20;
+export type AccionCliente = "estado_cuenta" | "editar_perfil" | "usuarios";
+/** Lo que puede hacer cada uno. Lo de siempre (pedidos, cotizar, reclamos, servicio técnico) lo pueden todos. */
+export function puede(rol: RolCliente, accion: AccionCliente): boolean {
+  if (rol === "titular") return true;
+  if (accion === "usuarios") return false;
+  return rol === "todo";
+}
+/** Nombre que escribe el titular para su invitado: 2 a 80 caracteres, sin saltos de línea. */
+export function nombreInvitado(v: unknown): string | null {
+  const n = String(v ?? "").replace(/\s+/g, " ").trim();
+  return n.length >= 2 && n.length <= 80 ? n : null;
+}
+
 /** Contraseña: 8 a 72 caracteres, con al menos una letra y un número. null = sirve; si no, qué le falta. */
 export function problemaContrasena(v: unknown): string | null {
   const c = String(v ?? "");
