@@ -2,25 +2,19 @@
 
 import { Sidebar } from "@/components/dashboard/sidebar";
 import { TopBar } from "@/components/dashboard/top-bar";
-import { useEffect, useState } from "react";
+import { FondoMenuMovil, useMenuLateral } from "@/components/dashboard/menu-movil";
 
 export default function RecursosHumanosLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-
-  // En movil el sidebar se muestra como overlay sobre el contenido, asi que
-  // abrirlo por defecto tapaba toda la pantalla al entrar.
-  useEffect(() => {
-    if (window.matchMedia("(max-width: 767px)").matches) {
-      setSidebarOpen(false);
-    }
-  }, []);
+  // Cerrado en el celular, abierto en pantallas grandes (menu-movil.tsx).
+  const [sidebarOpen, setSidebarOpen] = useMenuLateral();
 
   return (
     <div className="flex min-h-screen bg-[#f8fafc]">
+      <FondoMenuMovil abierto={sidebarOpen} onCerrar={() => setSidebarOpen(false)} />
       <Sidebar open={sidebarOpen} onToggle={() => setSidebarOpen(!sidebarOpen)} />
       {/* min-w-0: sin esto el contenedor flex no se encoge por debajo del ancho
           de su contenido, y una tabla ancha estira todo el layout provocando

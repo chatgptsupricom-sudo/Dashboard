@@ -65,7 +65,7 @@ import { useEffect } from "react";
 const RUTAS_PUBLICAS = ["/servicio-tecnico", "/credito-clientes", "/mi-ruta"];
 
 export function AuthProvider({ children, publico = false }: { children: React.ReactNode; publico?: boolean }) {
-  const { isLoading, user, initializeFromToken } = useAuthStore();
+  const { isLoading, user, errorConexion, initializeFromToken } = useAuthStore();
   const pathname = usePathname();
   const router = useRouter();
   const esPublica = publico || RUTAS_PUBLICAS.some((ruta) => pathname?.includes(ruta));
@@ -85,13 +85,33 @@ export function AuthProvider({ children, publico = false }: { children: React.Re
   // middleware tampoco alcanza para el caso de un token válido cuyo
   // /api/auth/verify falla: pasa el guard y se cuelga igual.
   useEffect(() => {
-    if (esPublica || esLogin || isLoading || user) return;
+    if (esPublica || esLogin || isLoading || user || errorConexion) return;
     const locale = pathname?.split("/")[1] || "es";
     router.replace(`/${locale}/login`);
-  }, [esPublica, esLogin, isLoading, user, pathname, router]);
+  }, [esPublica, esLogin, isLoading, user, errorConexion, pathname, router]);
 
   if (esPublica) {
     return <>{children}</>;
+  }
+
+  // La verificación no respondió (sin red o muy lenta): en vez de dejar la
+  // ruedita girando para siempre, se dice qué pasa y se deja reintentar.
+  if (errorConexion && !esLogin) {
+    return (
+      <div className="flex min-h-dvh w-full flex-col items-center justify-center gap-4 p-6 text-center">
+        <p className="text-base font-semibold text-slate-800">No se pudo conectar con el panel</p>
+        <p className="max-w-xs text-sm text-slate-500">
+          Revisa tu conexión a internet e inténtalo de nuevo.
+        </p>
+        <button
+          type="button"
+          onClick={() => initializeFromToken()}
+          className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+        >
+          Reintentar
+        </button>
+      </div>
+    );
   }
 
   // El spinner cubre también el instante entre quedarse sin usuario y que

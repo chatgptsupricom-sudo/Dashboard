@@ -124,10 +124,18 @@ import type { AuthUser } from "@/lib/types";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+const LIMITE_VERIFICACION_MS = 15_000;
+
 interface AuthStore {
   user: AuthUser | null;
   isLoading: boolean;
   isAuthenticated: boolean;
+  /**
+   * La verificación de la sesión no respondió (sin red, red muy lenta o el
+   * servidor caído). No es lo mismo que "sin sesión": no se manda al login,
+   * se muestra un aviso con «Reintentar».
+   */
+  errorConexion: boolean;
   setUser: (user: AuthUser | null) => void;
   setLoading: (loading: boolean) => void;
   logout: () => void;
@@ -140,6 +148,7 @@ export const useAuthStore = create<AuthStore>()(
       user: null,
       isLoading: true, // Empezamos en true
       isAuthenticated: false,
+      errorConexion: false,
 
       setUser: (user) => set({ user, isAuthenticated: !!user }),
 
@@ -157,28 +166,41 @@ export const useAuthStore = create<AuthStore>()(
       },
 
       initializeFromToken: async () => {
-        // Solo verificamos si no estamos ya cargando
-        set({ isLoading: true });
+        set({ isLoading: true, errorConexion: false });
+        // Sin límite, con datos móviles flojos la llamada podía quedarse
+        // colgada y la pantalla se quedaba en la ruedita para siempre.
+        const control = new AbortController();
+        const limite = setTimeout(() => control.abort(), LIMITE_VERIFICACION_MS);
         try {
           const res = await fetch("/api/auth/verify", {
             method: "GET",
             headers: { "Content-Type": "application/json" },
             credentials: "include",
+            signal: control.signal,
           });
 
           if (res.ok) {
             const data = await res.json();
             set({ user: data.user, isAuthenticated: true, isLoading: false });
+          } else if (res.status >= 500) {
+            // El servidor falló: la sesión puede seguir valiendo.
+            set({ isLoading: false, errorConexion: true });
           } else {
             set({ user: null, isAuthenticated: false, isLoading: false });
           }
         } catch (error) {
-          set({ user: null, isAuthenticated: false, isLoading: false });
+          // Sin red o se pasó del límite: no es una sesión inválida, así que
+          // no se saca a la persona al login (antes caía aquí y la mandaba).
+          set({ isLoading: false, errorConexion: true });
+        } finally {
+          clearTimeout(limite);
         }
       },
     }),
     {
       name: "auth-storage",
+      // El aviso de conexión es de esta visita, no se guarda.
+      partialize: ({ errorConexion, ...resto }) => resto,
       // ESTA ES LA CLAVE PARA EL F5
       onRehydrateStorage: () => (state) => {
         // Cuando Zustand termina de leer del localStorage,
