@@ -1,0 +1,170 @@
+{
+  "name": "Tienda web - Avisos de la cuenta",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "tienda-avisos",
+        "options": {}
+      },
+      "name": "Webhook Cuenta",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Valida lo que manda el panel (lib/tienda-web/clientes/avisosCuenta.ts): { evento: 'tienda_cuenta', aviso_id }.\n// Solo eso: el correo y lo demás se leen de la MySQL en el nodo siguiente (el webhook es publico).\nconst body = $json.body || {};\nconst id = parseInt(body.aviso_id, 10);\nif (body.evento !== 'tienda_cuenta' || !(id > 0)) return null;\nreturn { json: { id } };"
+      },
+      "name": "Validar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT id, correo, aviso, numero, nombre, empresa, referencia, resumen, nota, enlace\n  FROM tienda_cuenta_avisos\n WHERE id = {{ $json.id }}\n   AND enviado_at IS NULL\n   AND creado_at > NOW() - INTERVAL 1 DAY",
+        "options": {}
+      },
+      "name": "Leer aviso",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "mySql": {
+          "id": "REEMPLAZAR",
+          "name": "MySQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Arma el correo de «Mi cuenta» de la tienda web con la fila de \"Leer aviso\" (tienda_cuenta_avisos): reclamo de\n// pedido (recibido, aprobado, resuelto, no procede) o invitación de un usuario de la empresa. Nada viene del webhook\n// (es público): el panel guardó todo (lib/tienda-web/clientes/avisosCuenta.ts). Sin fila = ya se mandó o tiene más\n// de un día. Nunca dice «nota de crédito» y nada lleva montos.\nconst a = $json;\nif (!a || !a.id) return null;\nconst para = String(a.correo || '').trim();\nif (!/^[^\\s@<>,;\"']+@[^\\s@<>,;\"']+\\.[a-z]{2,}$/i.test(para)) return null;\n\nconst esc = (v) => String(v == null ? '' : v).replace(/[&<>\"']/g, (x) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', \"'\": '&#39;' }[x]));\nconst numero = String(a.numero || '');\nconst referencia = String(a.referencia || '').trim();\nconst resumen = String(a.resumen || '').trim();\nconst nota = String(a.nota || '').trim();\nconst nombre = String(a.nombre || '').trim();\nconst empresa = String(a.empresa || '').trim();\nconst enlace = /^https:\\/\\/[^\\s\"'<>]+$/.test(String(a.enlace || '')) ? String(a.enlace) : '';\nconst del = referencia ? ' (' + referencia + ')' : '';\n\nconst TEXTOS = {\n  reclamo_recibido: {\n    sobre: numero,\n    asunto: 'Recibimos tu reclamo ' + numero,\n    titulo: 'Recibimos tu reclamo',\n    cuerpo: 'Tu reclamo ' + numero + del + ' ya está con nuestro equipo. Lo revisamos y te avisamos por correo cuando tengamos una respuesta.',\n    boton: 'Ver mi reclamo',\n    pie: 'Te escribimos porque hiciste este reclamo desde Mi cuenta en la tienda de SUPRICOM.',\n  },\n  reclamo_aprobado: {\n    sobre: numero,\n    asunto: 'Aprobamos tu reclamo ' + numero,\n    titulo: 'Tu reclamo fue aprobado',\n    cuerpo: 'Revisamos tu reclamo ' + numero + del + ' y lo aprobamos. Estamos aplicándolo a tu cuenta; te avisamos cuando esté listo.',\n    boton: 'Ver mi reclamo',\n    pie: 'Te escribimos porque hiciste este reclamo desde Mi cuenta en la tienda de SUPRICOM.',\n  },\n  reclamo_resuelto: {\n    sobre: numero,\n    asunto: 'Tu reclamo ' + numero + ' está resuelto',\n    titulo: 'Reclamo resuelto',\n    cuerpo: 'Tu reclamo ' + numero + del + ' está resuelto y ya está aplicado a tu cuenta.' + (nota ? ' ' + nota + '.' : '') + ' Lo ves en Mi cuenta, en Pedidos.',\n    boton: 'Ver mi reclamo',\n    pie: 'Te escribimos porque hiciste este reclamo desde Mi cuenta en la tienda de SUPRICOM.',\n  },\n  reclamo_rechazado: {\n    sobre: numero,\n    asunto: 'Sobre tu reclamo ' + numero,\n    titulo: 'Tu reclamo no procede',\n    cuerpo: 'Revisamos tu reclamo ' + numero + del + ' y no procede' + (nota ? ': ' + nota : '.') + (nota && !/[.!?]$/.test(nota) ? '.' : '') + ' Si tienes dudas, escríbele a tu vendedor.',\n    boton: 'Ver mi reclamo',\n    pie: 'Te escribimos porque hiciste este reclamo desde Mi cuenta en la tienda de SUPRICOM.',\n  },\n  invitacion: {\n    sobre: empresa ? empresa.toUpperCase() : 'MI CUENTA',\n    asunto: (nota || 'Tu empresa') + ' te invitó a la tienda de SUPRICOM',\n    titulo: 'Te invitaron a Mi cuenta',\n    cuerpo: 'Hola' + (nombre ? ' ' + nombre.split(' ')[0] : '') + ', ' + (nota || 'alguien de tu empresa') + ' te agregó como usuario de ' + (empresa || 'su empresa')\n      + ' en la tienda de SUPRICOM. Ahí ves los pedidos, cotizas y haces reclamos. Para entrar, crea tu contraseña con este correo (' + para + '): te llega un código para confirmarlo.',\n    boton: 'Crear mi contraseña',\n    pie: 'Si no conoces a quien te invitó, ignora este correo: sin tu contraseña nadie entra con él.',\n  },\n};\nconst t = TEXTOS[a.aviso];\nif (!t) return null;\n\nconst detalle = a.aviso.startsWith('reclamo_') && resumen\n  ? '<tr><td style=\"padding:14px 32px 0\"><p style=\"margin:0;padding:12px 14px;border-radius:12px;background:#F4F5F2;font-size:13px;line-height:1.5;color:#565C68\">' + esc(resumen) + '</p></td></tr>'\n  : '';\nconst html = '<!doctype html><html><body style=\"margin:0;background:#F4F5F2;font-family:Arial,Helvetica,sans-serif;color:#0B0D12\">'\n  + '<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" style=\"background:#F4F5F2;padding:24px 12px\"><tr><td align=\"center\">'\n  + '<table role=\"presentation\" width=\"520\" cellpadding=\"0\" cellspacing=\"0\" style=\"max-width:520px;width:100%;background:#FFFFFF;border:1px solid #E0E2DB;border-radius:16px\">'\n  + '<tr><td style=\"padding:32px 32px 8px\"><p style=\"margin:0;font-size:20px;font-weight:bold;letter-spacing:-.01em\">SUPRICOM</p>'\n  + '<p style=\"margin:18px 0 0;font-size:13px;font-weight:bold;letter-spacing:.06em;color:#1D4ED8\">' + esc(t.sobre) + '</p>'\n  + '<h1 style=\"margin:6px 0 8px;font-size:22px;line-height:1.3\">' + esc(t.titulo) + '</h1>'\n  + '<p style=\"margin:0;font-size:15px;line-height:1.55;color:#565C68\">' + esc(t.cuerpo) + '</p></td></tr>'\n  + detalle\n  + (enlace ? '<tr><td style=\"padding:22px 32px 8px\"><a href=\"' + esc(enlace) + '\" style=\"display:inline-block;padding:13px 22px;border-radius:999px;background:#0B0D12;color:#FFFFFF;font-size:15px;font-weight:bold;text-decoration:none\">' + esc(t.boton) + '</a></td></tr>' : '')\n  + '<tr><td style=\"padding:18px 32px 28px\"><p style=\"margin:0;font-size:12px;line-height:1.5;color:#565C68\">' + esc(t.pie) + '</p></td></tr>'\n  + '</table></td></tr></table></body></html>';\nconst texto = ['SUPRICOM · ' + t.titulo, '', t.cuerpo, resumen && a.aviso.startsWith('reclamo_') ? '\\n' + resumen : '', '', enlace ? t.boton + ': ' + enlace : ''].join('\\n');\n\nconst b64 = (s) => Buffer.from(s, 'utf8').toString('base64');\nconst partir = (s) => s.replace(/.{1,76}/g, (l) => l + '\\r\\n');\nconst limite = 'cuenta-' + a.id + '-' + Date.now().toString(36);\nconst mime = [\n  'From: =?UTF-8?B?' + b64('Tienda web SUPRICOM') + '?= <dmedina@supricom.com.ve>',\n  'To: ' + para,\n  'Subject: =?UTF-8?B?' + b64(t.asunto) + '?=',\n  'MIME-Version: 1.0',\n  'Content-Type: multipart/alternative; boundary=\"' + limite + '\"',\n  '',\n  '--' + limite,\n  'Content-Type: text/plain; charset=\"UTF-8\"',\n  'Content-Transfer-Encoding: base64',\n  '',\n  partir(b64(texto)),\n  '--' + limite,\n  'Content-Type: text/html; charset=\"UTF-8\"',\n  'Content-Transfer-Encoding: base64',\n  '',\n  partir(b64(html)),\n  '--' + limite + '--',\n  '',\n].join('\\r\\n');\nconst raw = Buffer.from(mime, 'utf8').toString('base64').replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');\n\nreturn { json: { aviso_id: Number(a.id), para, asunto: t.asunto, raw } };"
+      },
+      "name": "Armar correo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ raw: $json.raw }) }}",
+        "options": {}
+      },
+      "name": "Enviar correo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REEMPLAZAR",
+          "name": "Cuenta del panel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=UPDATE tienda_cuenta_avisos SET enviado_at = NOW() WHERE id = {{ $('Armar correo').item.json.aviso_id }}",
+        "options": {}
+      },
+      "name": "Marcar enviado",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "position": [
+        1100,
+        0
+      ],
+      "credentials": {
+        "mySql": {
+          "id": "REEMPLAZAR",
+          "name": "MySQL account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Cuenta": {
+      "main": [
+        [
+          {
+            "node": "Validar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar": {
+      "main": [
+        [
+          {
+            "node": "Leer aviso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer aviso": {
+      "main": [
+        [
+          {
+            "node": "Armar correo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar correo": {
+      "main": [
+        [
+          {
+            "node": "Enviar correo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar correo": {
+      "main": [
+        [
+          {
+            "node": "Marcar enviado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

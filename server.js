@@ -402,6 +402,25 @@ app.prepare().then(() => {
   );
   console.log("> Cron programado: seguimiento de cotizaciones de la tienda web, cada 10 min (America/Caracas)");
 
+  // Cada 10 min (a los 5): en qué van los reclamos de pedido hechos en Mi cuenta de la tienda web; al cliente le
+  // llega un correo cuando se aprueba, se resuelve o no procede (lib/tienda-web/clientes/avisosCuenta.ts).
+  cron.schedule(
+    "5-59/10 * * * *",
+    async () => {
+      try {
+        const response = await fetch(`http://localhost:${PORT}/api/cron/tienda-reclamos`, {
+          headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+        });
+        const data = await response.json();
+        if (!response.ok) console.error("Fallo el seguimiento de reclamos de la tienda:", data);
+      } catch (error) {
+        console.error("Error de red en el seguimiento de reclamos de la tienda:", error.message);
+      }
+    },
+    { scheduled: true, timezone: "America/Caracas" },
+  );
+  console.log("> Cron programado: reclamos de la tienda web, cada 10 min (America/Caracas)");
+
   // ==========================================
   // FOTO DE CIERRE DE LA EFECTIVIDAD DE COBRANZA (lib/cxc/cierreEfectividad.ts)
   // ==========================================

@@ -1,6 +1,7 @@
 import { aplicarLimites } from "@/lib/servicio-tecnico/limites";
 import { conSesion, cuerpoJson, sinPermiso } from "@/lib/tienda-web/clientes/http";
 import { PERMISOS_INVITADO } from "@/lib/tienda-web/clientes/tipos";
+import { avisarInvitacion, hayCorreos } from "@/lib/tienda-web/clientes/avisosCuenta";
 import type { SesionCliente } from "@/lib/tienda-web/clientes/cuentas";
 import { cambiarInvitado, ErrorUsuarios, invitar, usuariosDe } from "@/lib/tienda-web/clientes/usuarios";
 import { conCors, jsonTienda, opcionesTienda } from "@/lib/tienda-web/respuesta";
@@ -36,7 +37,10 @@ export async function POST(request: Request) {
     if (c.id !== undefined) return cambiar(s, c);
     try {
       const r = await invitar(s, { correo: c.correo, nombre: c.nombre, permiso: c.permiso });
-      return jsonTienda({ ok: true, ...r, usuarios: await usuariosDe(s.cliente) });
+      // El correo de invitación (uno cada 24 h por correo). `correo`: si le llega, para lo que dice la pantalla.
+      const anotado = await avisarInvitacion({ correo: r.correo, nombre: r.nombre, empresa: s.cliente.empresa, invitadoPor: s.cliente.nombre || s.correo })
+        .catch((e) => { console.error("[tienda-web/usuarios] invitación:", e?.message); return false; });
+      return jsonTienda({ ok: true, ...r, correoEnviado: anotado && hayCorreos(), usuarios: await usuariosDe(s.cliente) });
     } catch (e) {
       return responderError(e);
     }

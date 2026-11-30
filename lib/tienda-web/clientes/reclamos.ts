@@ -11,6 +11,7 @@ import { crearReclamoMiCuenta, productosParaReclamo } from "@/lib/notas-credito/
 import { ensureTablas } from "@/lib/notas-credito/datos";
 import { ErrorNC, obtener } from "@/lib/notas-credito/solicitudes";
 import { ETIQUETA_MOTIVO_CLIENTE, etapaCliente, MOTIVOS_CLIENTE, type MotivoCliente } from "@/lib/notas-credito/tipos";
+import { reclamoCreado } from "./avisosCuenta";
 import type { ClienteOdoo } from "./odoo";
 import { COMPANIAS_TIENDA } from "./tipos";
 
@@ -61,6 +62,9 @@ export async function crearReclamo(c: ClienteOdoo, correo: string, d: { facturaI
     companyId: f.companyId, facturaId: f.id, lineas: Array.isArray(d.lineas) ? d.lineas : [],
     motivoTipo: String(d.motivo || ""), detalle: String(d.detalle || "").slice(0, 2000), telefono: String(d.telefono || ""), email: correo, origenPeticion: origen,
   }));
+  // Le confirma por correo que lo recibimos y queda en seguimiento para avisarle cuando avance (avisosCuenta.ts).
+  // Si eso falla, el reclamo ya está hecho: no se le dice que falló.
+  await reclamoCreado(r.id, correo, c.empresa).catch((e) => console.error(`[tienda-web/reclamos] aviso de R-${r.id}:`, e?.message));
   return { id: r.id, numero: `R-${r.id}` };
 }
 
