@@ -134,8 +134,20 @@ assert.strictEqual(nucleoDocumento("J-123"), null);
 assert.strictEqual(etapaPedido({ state: "draft" }), "cotizacion");
 assert.strictEqual(etapaPedido({ state: "sent" }), "cotizacion");
 assert.strictEqual(etapaPedido({ state: "sale", delivery_status: "partial", invoice_status: "to invoice" }), "confirmado");
+// Orden de SUPRICOM: cotización → confirmado → facturado → despachado
+assert.strictEqual(etapaPedido({ state: "sale", delivery_status: "partial", invoice_status: "invoiced" }), "facturado");
+assert.strictEqual(etapaPedido({ state: "sale", delivery_status: "full", invoice_status: "invoiced" }), "despachado");
 assert.strictEqual(etapaPedido({ state: "sale", delivery_status: "full", invoice_status: "to invoice" }), "despachado");
-assert.strictEqual(etapaPedido({ state: "sale", delivery_status: "full", invoice_status: "invoiced" }), "facturado");
+// En el detalle manda el despacho del panel: Odoo lo da por despachado al mandarlo al portón, todavía no salió
+{
+  const { etapaConDespacho } = mk.exports;
+  assert.strictEqual(etapaConDespacho("despachado", true, [{ hayPanel: true, salio: false }]), "facturado");
+  assert.strictEqual(etapaConDespacho("facturado", true, [{ hayPanel: true, salio: true }]), "despachado");
+  assert.strictEqual(etapaConDespacho("confirmado", false, [{ hayPanel: true, salio: false }]), "confirmado");
+  assert.strictEqual(etapaConDespacho("despachado", true, []), "despachado");
+  assert.strictEqual(etapaConDespacho("cotizacion", false, [{ hayPanel: true, salio: true }]), "cotizacion");
+  assert.strictEqual(etapaConDespacho("facturado", true, [{ hayPanel: true, salio: true }, { hayPanel: false, salio: false }]), "facturado");
+}
 assert.strictEqual(etapaPedido({ state: "cancel", invoice_status: "invoiced" }), "anulado");
 
 // Estado de la factura
@@ -152,6 +164,21 @@ assert.strictEqual(diasDeAtraso(false, hoyF), null);
 
 // Antigüedad de la deuda y avance del despacho
 const { tramoDeuda, avanceDespacho } = mk.exports;
+// Seguimiento del despacho: pasos según la etapa del egreso del panel
+{
+  const { pasosDespacho } = mk.exports;
+  const base = { etapa: null, tipo_entrega: null, armado_inicio_at: null, despacho_asignado_at: null, despachado: null, verificado_at: null, decision_seguridad: null, chofer_nombre: null, placa_vehiculo: null, creado: "2026-11-28 09:00:00" };
+  const estados = (d) => pasosDespacho({ ...base, ...d }).pasos.map((p) => p.estado);
+  assert.deepStrictEqual(estados({ etapa: "por_armar" }), ["hecho", "pendiente", "pendiente", "pendiente"]);
+  assert.deepStrictEqual(estados({ etapa: "armando", armado_inicio_at: "2026-11-28 10:00:00" }), ["hecho", "actual", "pendiente", "pendiente"]);
+  assert.deepStrictEqual(estados({ etapa: "por_verificar", tipo_entrega: "ruta" }), ["hecho", "hecho", "actual", "pendiente"]);
+  const salio = pasosDespacho({ ...base, etapa: "por_calificar", tipo_entrega: "ruta", despachado: 1, verificado_at: "2026-11-29 08:15:00", chofer_nombre: "Pedro Demo", placa_vehiculo: "A12BC3" });
+  assert.deepStrictEqual(salio.pasos.map((p) => p.estado), ["hecho", "hecho", "hecho", "hecho"]);
+  assert.strictEqual(salio.pasos[3].fecha, "2026-11-29 08:15");
+  assert.strictEqual(salio.transporte, "Chofer: Pedro Demo, placa A12BC3");
+  assert.strictEqual(pasosDespacho({ ...base, tipo_entrega: "puerta", despachado: 1 }).pasos[3].nombre, "Lo retiraste");
+  assert.deepStrictEqual(estados({ etapa: "por_calificar", despachado: 1, decision_seguridad: "cancelar" }), ["hecho", "hecho", "actual", "pendiente"]);
+}
 // Crédito: disponible nunca negativo, lo que se pasó aparte, un saldo a favor no suma cupo, sin cupo = contado
 {
   const { resumenCredito } = mk.exports;
@@ -404,4 +431,16 @@ assert.deepStrictEqual(redesEnHtml(`
   assert.ok(planearSincronizacion(datos3, padres, []).ops.every((o) => o.tipo !== "crear"));
 }
 
+// Usuarios de la empresa: el titular todo; «todo» sin manejar usuarios; «pedidos» sin estado de cuenta ni perfil
+{
+  const { puede, esPermisoInvitado, nombreInvitado } = mk.exports;
+  for (const a of ["estado_cuenta", "editar_perfil", "usuarios"]) assert.strictEqual(puede("titular", a), true);
+  assert.strictEqual(puede("todo", "estado_cuenta"), true);
+  assert.strictEqual(puede("todo", "editar_perfil"), true);
+  assert.strictEqual(puede("todo", "usuarios"), false);
+  for (const a of ["estado_cuenta", "editar_perfil", "usuarios"]) assert.strictEqual(puede("pedidos", a), false);
+  assert.ok(esPermisoInvitado("todo") && esPermisoInvitado("pedidos") && !esPermisoInvitado("titular") && !esPermisoInvitado(""));
+  assert.strictEqual(nombreInvitado("  Ana   Pérez \n"), "Ana Pérez");
+  assert.strictEqual(nombreInvitado("A"), null);
+}
 console.log("tienda-web: todo bien");

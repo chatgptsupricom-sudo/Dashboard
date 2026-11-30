@@ -23,6 +23,34 @@ export function normalizarCorreo(v: unknown): string | null {
 /** Correos de la empresa: no pueden ser cuenta de cliente (verían lo de los clientes que los tienen cargados). */
 export const esCorreoInterno = (correo: string) => /@(supricom\.com\.ve|supricom\.com|supricom\.com\.pa|ofimaster\.com)$/i.test(correo);
 
+/* ------------------------------------------------------------------ Usuarios de la empresa */
+/**
+ * Quién entra a Mi cuenta: el **titular** es un correo de las fichas de la empresa en Odoo (lo carga su vendedor)
+ * y puede invitar a otros de su empresa; un **invitado** entra con el permiso que le dio el titular
+ * (lib/tienda-web/clientes/usuarios.ts): «todo» (menos manejar usuarios) o «pedidos» (pedidos, cotizaciones,
+ * reclamos y servicio técnico, sin estado de cuenta ni crédito, y sin cambiar el perfil).
+ */
+export type PermisoInvitado = "todo" | "pedidos";
+export type RolCliente = "titular" | PermisoInvitado;
+export const PERMISOS_INVITADO: { id: PermisoInvitado; nombre: string; detalle: string }[] = [
+  { id: "pedidos", nombre: "Pedidos y cotizaciones", detalle: "Cotiza, sigue los pedidos, hace reclamos y reporta equipos a servicio técnico. No ve el estado de cuenta ni el crédito." },
+  { id: "todo", nombre: "Todo", detalle: "Lo mismo, más el estado de cuenta, el crédito y el perfil de la empresa. No puede invitar a otros." },
+];
+export const esPermisoInvitado = (v: unknown): v is PermisoInvitado => v === "todo" || v === "pedidos";
+export const MAX_INVITADOS = 20;
+export type AccionCliente = "estado_cuenta" | "editar_perfil" | "usuarios";
+/** Lo que puede hacer cada uno. Lo de siempre (pedidos, cotizar, reclamos, servicio técnico) lo pueden todos. */
+export function puede(rol: RolCliente, accion: AccionCliente): boolean {
+  if (rol === "titular") return true;
+  if (accion === "usuarios") return false;
+  return rol === "todo";
+}
+/** Nombre que escribe el titular para su invitado: 2 a 80 caracteres, sin saltos de línea. */
+export function nombreInvitado(v: unknown): string | null {
+  const n = String(v ?? "").replace(/\s+/g, " ").trim();
+  return n.length >= 2 && n.length <= 80 ? n : null;
+}
+
 /** Contraseña: 8 a 72 caracteres, con al menos una letra y un número. null = sirve; si no, qué le falta. */
 export function problemaContrasena(v: unknown): string | null {
   const c = String(v ?? "");
@@ -55,15 +83,29 @@ export function nucleoDocumento(v: unknown): string | null {
 export type EtapaPedido = "cotizacion" | "confirmado" | "despachado" | "facturado" | "anulado";
 
 /**
- * Etapa de un pedido de Odoo para el cliente: cotización (borrador o enviada) → confirmado → despachado
- * (delivery_status = full) → facturado (invoice_status = invoiced). Lo anulado aparte.
+ * Etapa de un pedido de Odoo para el cliente, en el orden de SUPRICOM: cotización (borrador o enviada) → confirmado →
+ * facturado (invoice_status = invoiced) → despachado (delivery_status = full: lo último, sale con su factura).
+ * Lo anulado aparte. En el detalle, «despachado» lo decide el despacho del panel si lo hay (`etapaConDespacho`).
  */
 export function etapaPedido(p: { state?: string; delivery_status?: string | false; invoice_status?: string }): EtapaPedido {
   if (p.state === "cancel") return "anulado";
   if (p.state === "draft" || p.state === "sent") return "cotizacion";
-  if (p.invoice_status === "invoiced") return "facturado";
   if (p.delivery_status === "full") return "despachado";
+  if (p.invoice_status === "invoiced") return "facturado";
   return "confirmado";
+}
+
+/**
+ * La etapa del detalle de acuerdo con el seguimiento del despacho, para que arriba y abajo digan lo mismo: Almacén
+ * valida la orden en Odoo al mandarla al portón (Odoo la da por despachada antes de que salga). Con despachos del
+ * panel, «despachado» = salieron todos (Seguridad aprobó); si no, facturado o confirmado.
+ */
+export function etapaConDespacho(etapaOdoo: EtapaPedido, facturado: boolean, despachos: { hayPanel: boolean; salio: boolean }[]): EtapaPedido {
+  if (!["confirmado", "facturado", "despachado"].includes(etapaOdoo)) return etapaOdoo;
+  const delPanel = despachos.filter((d) => d.hayPanel);
+  if (!delPanel.length) return etapaOdoo;
+  if (delPanel.every((d) => d.salio) && (etapaOdoo === "despachado" || delPanel.length === despachos.length)) return "despachado";
+  return facturado ? "facturado" : "confirmado";
 }
 export const NOMBRE_ETAPA: Record<EtapaPedido, string> = {
   cotizacion: "Cotización",
@@ -470,4 +512,49 @@ export function resumenCredito(cupo: number, usado: number) {
     usoPct: c > 0 ? Math.round((u / c) * 1000) / 10 : null,
     conCredito: c > 0,
   };
+}
+
+/* ------------------------------------------------------------------ Seguimiento del despacho */
+/** Lo que el panel sabe de un despacho (fila de `seguridad_mercancia`, egreso), para el cliente. */
+export interface DespachoPanel {
+  etapa: string | null;
+  tipo_entrega: string | null;
+  armado_inicio_at: string | null;
+  despacho_asignado_at: string | null;
+  despachado: number | null;
+  verificado_at: string | null;
+  decision_seguridad: string | null;
+  chofer_nombre: string | null;
+  placa_vehiculo: string | null;
+  creado: string | null;
+}
+export interface PasoDespacho { nombre: string; estado: "hecho" | "actual" | "pendiente"; fecha: string }
+
+const MODO_DESPACHO: Record<string, string> = { ruta: "Por nuestra ruta", puerta: "Retiro en la sucursal", encomienda: "Por encomienda" };
+const ETAPAS_LISTO = ["por_asignar_despacho", "por_verificar", "por_calificar", "cerrado"];
+
+/**
+ * Los pasos que ve el cliente en «Mi cuenta» para un despacho: recibido → preparando → listo para salir → salió
+ * (o «Lo retiraste» / «Entregado a la encomienda»). Sale de las etapas del egreso del panel (Almacén arma y asigna,
+ * Seguridad aprueba en el portón: lib/seguridad/egresoFlujo.ts). Un despacho que Seguridad canceló no salió.
+ */
+export function pasosDespacho(d: DespachoPanel): { modo: string; pasos: PasoDespacho[]; transporte: string } {
+  const etapa = d.etapa || "por_armar";
+  const salio = Number(d.despachado) === 1 && d.decision_seguridad !== "cancelar";
+  const listo = salio || ETAPAS_LISTO.includes(etapa);
+  const preparando = listo || Boolean(d.armado_inicio_at) || ["armando", "pre_despacho", "por_empaquetar"].includes(etapa);
+  const tipo = d.tipo_entrega || "";
+  const nombreSalida = tipo === "puerta" ? "Lo retiraste" : tipo === "encomienda" ? "Entregado a la encomienda" : "Salió a entregarse";
+  const nombreListo = tipo === "puerta" ? "Listo para retirar" : "Listo para salir";
+  const marca = (hecho: boolean, actual: boolean): PasoDespacho["estado"] => (hecho ? "hecho" : actual ? "actual" : "pendiente");
+  const dia = (t: string | null) => (t ? String(t).replace("T", " ").slice(0, 16) : "");
+  const pasos: PasoDespacho[] = [
+    { nombre: "Recibimos tu pedido", estado: "hecho", fecha: dia(d.creado) },
+    { nombre: "Preparando tu pedido", estado: marca(listo, preparando), fecha: dia(d.armado_inicio_at) },
+    { nombre: nombreListo, estado: marca(salio, listo), fecha: dia(d.despacho_asignado_at) },
+    { nombre: nombreSalida, estado: salio ? "hecho" : "pendiente", fecha: salio ? dia(d.verificado_at) : "" },
+  ];
+  // Si ya salió, el paso «listo» queda hecho; el actual es el primero que no está hecho.
+  const transporte = tipo === "ruta" ? [d.chofer_nombre ? `Chofer: ${d.chofer_nombre}` : "", d.placa_vehiculo ? `placa ${d.placa_vehiculo}` : ""].filter(Boolean).join(", ") : "";
+  return { modo: MODO_DESPACHO[tipo] || "", pasos, transporte };
 }

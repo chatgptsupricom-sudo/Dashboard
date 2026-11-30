@@ -118,12 +118,24 @@ export async function crearDesdeCliente(datos: {
   await exigirFlujo(datos.companyId);
   const r = await resolverFactura(datos.numero, datos.rif, datos.companyId);
   if (r.estado !== "ok") throw new ErrorNC("No encontramos esa factura con ese documento.", 404);
-  const { factura, productos } = await productosParaNota(datos.companyId, r.id);
+  return crearSolicitudCliente({ ...datos, facturaId: r.id, motivoTipo, detalle, telefono, email, sufijo: "portal" });
+}
+
+/**
+ * Lo común del portal y de «Reclamo de pedido» de Mi cuenta (tienda web): valida los productos contra la factura
+ * en Odoo, calcula el monto y crea la solicitud `origen = 'cliente'` en «Por preaprobar», con su token.
+ */
+async function crearSolicitudCliente(datos: {
+  companyId: number; facturaId: number; lineas: LineaPedida[]; motivoTipo: MotivoCliente; detalle: string;
+  telefono: string; email: string; origenPeticion: string; sufijo: string;
+}): Promise<{ id: number; token: string }> {
+  const { motivoTipo, detalle, telefono, email } = datos;
+  const { factura, productos } = await productosParaNota(datos.companyId, datos.facturaId);
   const lineas = validarLineas(datos.lineas, productos);
   const monto = Math.round(lineas.reduce((s, l) => s + l.total, 0) * 100) / 100;
   const seriales = lineas.flatMap((l) => l.seriales);
   const motivo = `${ETIQUETA_MOTIVO_CLIENTE[motivoTipo]}: ${detalle}`;
-  const creadoPor = `${factura.cliente || "Cliente"} (portal)`.slice(0, 190);
+  const creadoPor = `${factura.cliente || "Cliente"} (${datos.sufijo})`.slice(0, 190);
   const token = generarTrackingToken();
 
   await ensureTablas();
@@ -145,6 +157,43 @@ export async function crearDesdeCliente(datos: {
   const sol = await obtener(id);
   if (sol) avisarNC("preaprobar", sol, datos.origenPeticion);
   return { id, token };
+}
+
+/** Validación común de lo que escribe el cliente (portal y Mi cuenta). */
+function validarDatosCliente(d: { motivoTipo: string; detalle: string; telefono: string; email: string; lineas: LineaPedida[] }) {
+  if (!MOTIVOS_CLIENTE.includes(d.motivoTipo as MotivoCliente)) throw new ErrorNC("Elige el motivo del reclamo.");
+  const detalle = d.detalle.trim();
+  if (detalle.length < 15) throw new ErrorNC("Cuéntanos con un poco más de detalle qué pasó (al menos 15 caracteres).");
+  const telefono = d.telefono.trim();
+  if (telefono.replace(/\D/g, "").length < 7) throw new ErrorNC("Escribe un teléfono de contacto.");
+  const email = d.email.trim().toLowerCase();
+  if (email && !EMAIL.test(email)) throw new ErrorNC("El correo no parece válido.");
+  if (!d.lineas.length) throw new ErrorNC("Elige al menos un producto.");
+  if (d.lineas.length > MAX_PRODUCTOS_CLIENTE) throw new ErrorNC(`Hasta ${MAX_PRODUCTOS_CLIENTE} productos por reclamo.`);
+  return { motivoTipo: d.motivoTipo as MotivoCliente, detalle, telefono, email };
+}
+
+/**
+ * «Reclamo de pedido» desde Mi cuenta de la tienda web (lib/tienda-web/clientes/reclamos.ts): la factura ya está
+ * comprobada con la sesión del cliente, así que no se pide número + RIF. Mismo flujo que el portal.
+ */
+export async function productosParaReclamo(companyId: number, facturaId: number) {
+  await exigirFlujo(companyId);
+  const { factura, productos } = await productosParaNota(companyId, facturaId);
+  return {
+    factura: { numero: factura.nombre, fecha: factura.fecha },
+    productos: productos.map((p) => ({
+      linea_id: p.linea_id, producto: p.producto, codigo: p.codigo, marca: p.marca, cantidad: p.cantidad, disponible: p.disponible,
+      con_serial: p.con_serial, seriales: p.seriales.map((s) => ({ serial: s.serial, ocupado: !!s.nc })),
+    })),
+  };
+}
+export async function crearReclamoMiCuenta(datos: {
+  companyId: number; facturaId: number; lineas: LineaPedida[]; motivoTipo: string; detalle: string; telefono: string; email: string; origenPeticion: string;
+}): Promise<{ id: number; token: string }> {
+  const v = validarDatosCliente(datos);
+  await exigirFlujo(datos.companyId);
+  return crearSolicitudCliente({ ...datos, ...v, sufijo: "Mi cuenta" });
 }
 
 const TOKEN = /^[a-f0-9]{64}$/;

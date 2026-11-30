@@ -226,6 +226,39 @@
         b.addEventListener("click", () => abrirDetalle(p.id, b));
         return b;
     };
+    // La factura en PDF, como la imprime Odoo (app/api/tienda-web/clientes/facturas/<id>/pdf). Va con el token: se
+    // baja con fetch y se abre en otra pestaña (en el teléfono, se descarga). Odoo tarda unos segundos la primera vez.
+    const botonPdf = (f) => {
+        const b = crear("button", { type: "button", class: "boton-pdf", "aria-label": `Descargar la factura ${f.numero} en PDF`, title: "Descargar en PDF" }, [
+            crear("span", { class: "boton-pdf-icono", "aria-hidden": "true", text: "PDF" }),
+        ]);
+        b.addEventListener("click", async () => {
+            if (b.classList.contains("cargando")) return;
+            b.classList.add("cargando");
+            b.setAttribute("aria-busy", "true");
+            // La pestaña se abre ya (si no, el navegador bloquea la ventana que abre después de esperar).
+            const ventana = window.matchMedia("(max-width: 640px)").matches ? null : window.open("", "_blank");
+            try {
+                const r = await fetch(`${api}/clientes/facturas/${f.id}/pdf`, { headers: { Authorization: `Bearer ${tokenEnMemoria}` }, credentials: "omit" });
+                if (r.status === 401) { if (ventana) ventana.close(); borrarToken(); mostrarAcceso("Tu sesión terminó. Vuelve a entrar."); return; }
+                if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "No pudimos generar el PDF");
+                const url = URL.createObjectURL(await r.blob());
+                if (ventana) ventana.location.href = url;
+                else {
+                    const a = crear("a", { href: url, download: `${f.numero.replace(/[^\w.-]+/g, "_")}.pdf` });
+                    document.body.append(a); a.click(); a.remove();
+                }
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
+            } catch (e) {
+                if (ventana) ventana.close();
+                avisoListo(e.message || "No pudimos generar el PDF. Intenta de nuevo.");
+            } finally {
+                b.classList.remove("cargando");
+                b.removeAttribute("aria-busy");
+            }
+        });
+        return b;
+    };
     const filaFactura = (f) => crear("div", { class: "fila fila-factura", role: "row" }, [
         celda("c-numero", [crear("span", { class: "c-numero-texto" }, [crear("strong", { text: f.numero }), crear("small", { text: [f.sede.nombre, f.pedido ? `Pedido ${f.pedido}` : ""].filter(Boolean).join(" · ") })])]),
         celda("c-fecha", [fecha(f.fecha)]),
@@ -233,6 +266,7 @@
         celda("c-estado", [insignia(f.estado, f.estado === "vencida" && f.atraso ? `Vencida · ${f.atraso} ${f.atraso === 1 ? "día" : "días"}` : f.estadoNombre)]),
         celda("c-monto", [dinero(f.total)]),
         celda(`c-saldo${f.saldo > 0.009 ? " con-saldo" : ""}`, [f.saldo > 0.009 ? dinero(f.saldo) : "—"]),
+        celda("c-pdf", [botonPdf(f)]),
     ]);
 
     // Antigüedad de la deuda: una barra con un tramo por color y su leyenda.
@@ -250,7 +284,7 @@
     const tarjetasCuenta = (estado, pedidosAbiertos) => {
         const tarjetas = [];
         const deudas = (estado || []).filter((s) => Math.abs(s.saldo) >= 0.01);
-        if (!deudas.length) {
+        if (!deudas.length && estado !== null) {
             tarjetas.push(crear("div", { class: "tarjeta-resumen tarjeta-ok" }, [
                 crear("p", { class: "tarjeta-titulo", text: "Estado de cuenta" }),
                 crear("p", { class: "tarjeta-cifra", text: "Al día" }),
@@ -320,7 +354,8 @@
                 k.vencido > 0.009 ? ` Tienes ${dinero(k.vencido)} vencido.` : "",
             ].join("")),
             filaProximo,
-        ]);
+            botonVendedor(k.sede.id, `Hola, te escribo por mi estado de cuenta en ${k.sede.nombre}.`, "boton boton-claro credito-contacto"),
+        ].filter(Boolean));
     });
 
     // Estado de cuenta: una tarjeta por sede con el saldo, lo vencido, la antigüedad y lo próximo a vencer.
@@ -358,7 +393,14 @@
             ]),
         ]));
     };
-    $(".imprimir-cuenta").addEventListener("click", () => window.print());
+    // Imprimir o guardar en PDF: el nombre del archivo sale del título de la página (empresa y fecha).
+    $(".imprimir-cuenta").addEventListener("click", () => {
+        const antes = document.title;
+        const empresa = $(".panel-empresa")?.textContent?.trim() || "SUPRICOM";
+        document.title = `Estado de cuenta - ${empresa} - ${new Date().toISOString().slice(0, 10)}`;
+        window.print();
+        setTimeout(() => { document.title = antes; }, 1000);
+    });
 
     // Resumen
     let datosYo = null;
@@ -369,6 +411,7 @@
         if (!r.ok) { if (r.status !== 401) avisar(r.datos.error || "No pudimos leer tu cuenta."); return; }
         avisar("");
         datosYo = r.datos;
+        aplicarPermisos(r.datos.permisos);
         const c = r.datos.cliente || {};
         const nombre = (c.nombre || "").split(/\s+/)[0] || "";
         const pf = r.datos.perfil;
@@ -376,7 +419,7 @@
         $(".panel-empresa").textContent = (pf && pf.nombre) || c.empresa || "";
         $(".panel-saludo").textContent = nombre ? `Hola, ${nombre.charAt(0)}${nombre.slice(1).toLowerCase()}` : "Hola";
         $(".panel-datos").replaceChildren(...[c.documento, c.correo].filter(Boolean).map((t) => crear("span", { text: t })));
-        $(".resumen-nota").textContent = `Esto es lo que pasa en la cuenta de ${c.empresa || "tu empresa"}: lo que debes, tus pedidos en curso y lo último que pediste.`;
+        $(".resumen-nota").textContent = `Esto es lo que pasa en la cuenta de ${c.empresa || "tu empresa"}: ${permisosCuenta.estadoCuenta ? "lo que debes, " : ""}los pedidos en curso y lo último que pidieron.`;
         document.title = `Mi cuenta · ${c.empresa || "SUPRICOM"}`;
         $(".tarjetas-resumen").replaceChildren(...tarjetasCuenta(r.datos.estadoDeCuenta, r.datos.pedidosAbiertos));
         const ult = r.datos.ultimosPedidos || [];
@@ -480,11 +523,22 @@
     }
 
     /* ---------------------------------------------------------------- Perfil */
-    const enlaceWhatsapp = (tel) => {
+    const enlaceWhatsapp = (tel, texto = "", sede = "") => {
         let d = String(tel || "").replace(/\D/g, "");
         if (!d) return "";
         if (d.startsWith("0")) d = `58${d.slice(1)}`;
-        return d.length >= 10 ? `https://wa.me/${d}` : "";
+        else if (sede === "panama" && d.length === 8) d = `507${d}`;
+        return d.length >= 10 ? `https://wa.me/${d}${texto ? `?text=${encodeURIComponent(texto)}` : ""}` : "";
+    };
+    // Su vendedor en una sede (de `yo`, que se pide al abrir Mi cuenta) y un botón para escribirle con un texto ya puesto.
+    const vendedorDe = (sedeId) => ((datosYo && datosYo.vendedores) || []).find((v) => v.sede && v.sede.id === sedeId) || null;
+    const botonVendedor = (sedeId, texto, clase = "boton boton-claro") => {
+        const v = vendedorDe(sedeId);
+        if (!v) return null;
+        const wa = enlaceWhatsapp(v.telefono, texto, sedeId);
+        if (wa) return crear("a", { class: `${clase} boton-whatsapp`, href: wa, target: "_blank", rel: "noopener", text: `Escribirle a ${v.nombre.split(/\s+/)[0]} por WhatsApp` });
+        if (v.correo) return crear("a", { class: clase, href: `mailto:${v.correo}?subject=${encodeURIComponent(texto.slice(0, 80))}&body=${encodeURIComponent(texto)}`, text: `Escribirle a ${v.nombre.split(/\s+/)[0]}` });
+        return null;
     };
     const filasDatos = (pares) => pares.filter(([, v]) => v).map(([k, v]) => crear("div", {}, [crear("dt", { text: k }), crear("dd", { text: v })]));
 
@@ -722,19 +776,166 @@
             t.tabIndex = activa ? 0 : -1;
             $(`#pp-${t.dataset.pt}`).hidden = !activa;
         }
+        if (id === "usuarios") cargarUsuarios();
     }
     for (const t of pestanasPerfil) {
         t.addEventListener("click", () => irPestanaPerfil(t.dataset.pt));
         t.addEventListener("keydown", (ev) => {
-            const i = pestanasPerfil.indexOf(t);
+            const visibles = pestanasPerfil.filter((x) => !x.hidden);
+            const i = visibles.indexOf(t);
             const n = ev.key === "ArrowRight" ? i + 1 : ev.key === "ArrowLeft" ? i - 1 : null;
             if (n === null) return;
             ev.preventDefault();
-            const sig = pestanasPerfil[(n + pestanasPerfil.length) % pestanasPerfil.length];
+            const sig = visibles[(n + visibles.length) % visibles.length];
             irPestanaPerfil(sig.dataset.pt);
             sig.focus();
         });
     }
+
+    /* ---- Usuarios de la empresa (Perfil › Usuarios): el titular —correo de la ficha en Odoo— invita a otros de su
+       empresa con un permiso (app/api/tienda-web/clientes/usuarios). Cada invitado entra con «¿Primera vez? Crea tu contraseña». */
+    const NOMBRE_ROL = { titular: "Titular", todo: "Todo", pedidos: "Pedidos y cotizaciones" };
+    let permisosInvitado = [];
+    const textoInvitacion = (u) => {
+        const empresa = (datosYo && datosYo.cliente && datosYo.cliente.empresa) || "mi empresa";
+        const enlace = location.origin + location.pathname;
+        return `Hola ${u.nombre.split(" ")[0]}, te agregué como usuario de ${empresa} en la tienda de SUPRICOM. Entra en ${enlace}, toca «¿Primera vez? Crea tu contraseña» y escribe tu correo ${u.correo}: te llega un código para ponerla.`;
+    };
+    const copiarTexto = async (texto) => {
+        try { await navigator.clipboard.writeText(texto); return true; } catch (e) { return false; }
+    };
+    const accionesInvitacion = (u) => crear("div", { class: "usuario-invitar" }, [
+        crear("a", { class: "boton boton-claro boton-whatsapp", href: `https://wa.me/?text=${encodeURIComponent(textoInvitacion(u))}`, target: "_blank", rel: "noopener", text: "Mandar la invitación por WhatsApp" }),
+        boton("boton boton-claro", ["Copiar la invitación"], async () => {
+            avisoListo((await copiarTexto(textoInvitacion(u))) ? "Copiamos la invitación: pégala donde quieras" : "No pudimos copiarla: escríbele el enlace de Mi cuenta");
+        }),
+    ]);
+    const filaUsuario = (u) => {
+        const datos = crear("div", { class: "usuario-datos" }, [
+            crear("span", { class: "vendedor-avatar", "aria-hidden": "true", text: iniciales(u.nombre || u.correo) }),
+            crear("div", {}, [
+                crear("strong", { text: u.nombre || u.correo }),
+                crear("small", { text: u.correo }),
+                crear("small", { class: "usuario-estado", text: u.activo ? `Ya entró${u.ultimoIngreso ? ` · último ingreso ${fecha(u.ultimoIngreso)}` : ""}` : "Todavía no ha creado su acceso" }),
+            ]),
+        ]);
+        if (u.rol === "titular") {
+            return crear("li", { class: "usuario" }, [datos, crear("div", { class: "usuario-rol" }, [
+                crear("span", { class: "insignia insignia-rma-listo", text: "Titular" }),
+                crear("small", { text: "Está en la ficha de tu empresa. Para cambiarlo, habla con tu vendedor." }),
+            ])]);
+        }
+        const permiso = crear("select", { class: "selector", "aria-label": `Qué puede ver ${u.nombre}` }, permisosInvitado.map((p) => crear("option", { value: p.id, text: p.nombre, selected: p.id === u.rol })));
+        permiso.addEventListener("change", async () => {
+            permiso.disabled = true;
+            const r = await llamar("usuarios", { metodo: "POST", cuerpo: { id: u.id, permiso: permiso.value } });
+            permiso.disabled = false;
+            if (r.status === 401) return;
+            if (!r.ok) { permiso.value = u.rol; avisar(r.datos.error || "No pudimos cambiar el permiso."); return; }
+            avisoListo(`${u.nombre} ahora tiene «${NOMBRE_ROL[permiso.value]}»`);
+            pintarUsuarios(r.datos.usuarios);
+        });
+        const quitar = boton("enlace-chico enlace-peligro", ["Quitar"], async () => {
+            if (!(await confirmar(`¿Quitar a ${u.nombre}? Ya no podrá entrar a la cuenta de tu empresa. Lo puedes volver a invitar cuando quieras.`, "Sí, quitarlo", "No, dejarlo"))) return;
+            const r = await llamar("usuarios", { metodo: "POST", cuerpo: { id: u.id, quitar: true } });
+            if (r.status === 401) return;
+            if (!r.ok) { avisar(r.datos.error || "No pudimos quitarlo."); return; }
+            avisoListo(`Quitamos a ${u.nombre}`);
+            pintarUsuarios(r.datos.usuarios);
+        });
+        return crear("li", { class: "usuario" }, [
+            datos,
+            crear("div", { class: "usuario-rol" }, [permiso, quitar]),
+            ...(u.activo ? [] : [accionesInvitacion(u)]),
+        ]);
+    };
+    const pintarUsuarios = (usuarios) => {
+        const titulares = usuarios.filter((u) => u.rol === "titular");
+        const invitados = usuarios.filter((u) => u.rol !== "titular");
+        $(".perfil-usuarios-lista").replaceChildren(
+            crear("h3", { class: "perfil-subtitulo", text: `Titulares (${titulares.length})` }),
+            crear("ul", { class: "usuarios" }, titulares.map(filaUsuario)),
+            crear("h3", { class: "perfil-subtitulo", text: `Invitados (${invitados.length})` }),
+            invitados.length ? crear("ul", { class: "usuarios" }, invitados.map(filaUsuario)) : crear("p", { class: "tarjeta-nota", text: "Todavía no has invitado a nadie." }),
+        );
+    };
+    const formInvitar = () => {
+        const nombre = crear("input", { id: "us-nombre", maxlength: 80, autocomplete: "off", placeholder: "Nombre y apellido" });
+        const correo = crear("input", { id: "us-correo", type: "email", maxlength: 160, autocomplete: "off", placeholder: "nombre@tuempresa.com" });
+        const opciones = crear("div", { class: "usuario-permisos", role: "radiogroup", "aria-label": "Qué puede ver" }, permisosInvitado.map((p, i) => crear("label", { class: "usuario-permiso" }, [
+            crear("input", { type: "radio", name: "us-permiso", value: p.id, defaultChecked: i === 0, checked: i === 0 }),
+            crear("span", {}, [crear("strong", { text: p.nombre }), crear("small", { text: p.detalle })]),
+        ])));
+        const fallo = crear("p", { class: "cuenta-fallo", role: "alert", hidden: true });
+        const enviar = crear("button", { type: "submit", class: "boton boton-tinta cuenta-boton", text: "Invitar" });
+        const form = crear("form", { class: "usuarios-form", novalidate: true }, [
+            crear("h3", { class: "perfil-subtitulo", text: "Invitar a alguien de tu empresa" }),
+            crear("div", { class: "usuarios-form-campos" }, [campo("us-nombre", "Nombre", nombre), campo("us-correo", "Correo", correo)]),
+            crear("p", { class: "campo-ayuda", text: "¿Qué puede ver?" }),
+            opciones,
+            fallo,
+            crear("div", { class: "form-pie" }, [enviar]),
+        ]);
+        for (const x of [nombre, correo]) x.addEventListener("input", () => limpiarError(x));
+        form.addEventListener("submit", async (ev) => {
+            ev.preventDefault();
+            fallo.hidden = true;
+            if (nombre.value.trim().length < 2) { marcarError(nombre, "Escribe el nombre de la persona."); return nombre.focus(); }
+            if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(correo.value.trim())) { marcarError(correo, "Escribe un correo válido."); return correo.focus(); }
+            const permiso = ($("input[name=us-permiso]:checked", form) || {}).value;
+            enviar.disabled = true;
+            const r = await llamar("usuarios", { metodo: "POST", cuerpo: { nombre: nombre.value.trim(), correo: correo.value.trim(), permiso } });
+            enviar.disabled = false;
+            if (r.status === 401) return;
+            if (!r.ok) {
+                const c = { nombre, correo }[r.datos.campo];
+                if (c) { marcarError(c, r.datos.error); c.focus(); } else { fallo.textContent = r.datos.error || "No pudimos invitarlo. Intenta de nuevo."; fallo.hidden = false; }
+                return;
+            }
+            pintarUsuarios(r.datos.usuarios);
+            form.reset();
+            const nuevo = { nombre: r.datos.nombre, correo: r.datos.correo };
+            $(".perfil-usuarios-recien").replaceChildren(crear("div", { class: "usuario-recien", role: "status" }, [
+                crear("strong", { text: `Listo: ${nuevo.nombre} ya puede crear su acceso` }),
+                crear("p", { text: "Avísale con este mensaje (lleva el enlace y lo que tiene que hacer):" }),
+                accionesInvitacion(nuevo),
+            ]));
+        });
+        return form;
+    };
+    let usuariosCargados = false;
+    const cargarUsuarios = async () => {
+        if (usuariosCargados) return;
+        usuariosCargados = true;
+        $(".perfil-usuarios").replaceChildren(crear("div", { class: "tarjeta-perfil esqueleto", "aria-hidden": "true" }));
+        const r = await llamar("usuarios");
+        if (!r.ok) {
+            usuariosCargados = false;
+            if (r.status !== 401) $(".perfil-usuarios").replaceChildren(crear("p", { class: "lista-vacia", text: r.datos.error || "No pudimos leer los usuarios." }));
+            return;
+        }
+        permisosInvitado = r.datos.permisos || [];
+        $(".perfil-usuarios").replaceChildren(crear("div", { class: "perfil-rejilla usuarios-rejilla" }, [
+            crear("section", { class: "tarjeta-perfil" }, [
+                crear("h2", { class: "perfil-titulo", text: "Usuarios de tu empresa" }),
+                crear("p", { class: "tarjeta-nota", text: "Invita a las personas de tu empresa que compran o pagan con nosotros. Cada una entra con su propio correo y contraseña, y tú decides qué puede ver." }),
+                crear("div", { class: "perfil-usuarios-lista" }),
+            ]),
+            crear("section", { class: "tarjeta-perfil" }, [formInvitar(), crear("div", { class: "perfil-usuarios-recien" })]),
+        ]));
+        pintarUsuarios(r.datos.usuarios || []);
+    };
+
+    // Lo que ve un invitado según su permiso (lo mismo lo frena el servidor: esto es para no mostrarle botones que no sirven).
+    let permisosCuenta = { estadoCuenta: true, editarPerfil: true, usuarios: false };
+    const aplicarPermisos = (p) => {
+        permisosCuenta = { ...permisosCuenta, ...(p || {}) };
+        $("#p-facturas").hidden = !permisosCuenta.estadoCuenta;
+        $("#pt-usuarios").hidden = !permisosCuenta.usuarios;
+        document.body.classList.toggle("perfil-solo-lectura", !permisosCuenta.editarPerfil);
+        $(".perfil-solo-lectura-nota").hidden = permisosCuenta.editarPerfil;
+        if (!permisosCuenta.estadoCuenta && !$("#vista-facturas").hidden) irVista("resumen");
+    };
 
     /* ---- Mi empresa: vista y edición en el mismo lugar */
     const pintarEmpresa = () => {
@@ -990,6 +1191,7 @@
 
     /* ---- Diálogo: editar una razón social o una sucursal (con mapa), o confirmar */
     const dialogo = $(".perfil-dialogo");
+    document.body.append(dialogo); // fuera de la vista Perfil: también lo abre el reclamo desde el detalle de un pedido
     let alCerrarDialogo = null;
     dialogo.addEventListener("close", () => { const f = alCerrarDialogo; alCerrarDialogo = null; if (f) f(); });
     dialogo.addEventListener("click", (ev) => { if (ev.target === dialogo) dialogo.close(); }); // tocar afuera
@@ -1004,12 +1206,12 @@
         ]));
         if (!dialogo.open) dialogo.showModal();
     };
-    const confirmar = (texto, si) => new Promise((ok) => {
+    const confirmar = (texto, si, no = "No, dejarla") => new Promise((ok) => {
         let respuesta = false;
         abrirDialogo("¿Seguro?", crear("div", { class: "pd-cuerpo" }, [
             crear("p", { text: texto }),
             crear("div", { class: "form-pie" }, [
-                boton("boton boton-claro", ["No, dejarla"], () => dialogo.close()),
+                boton("boton boton-claro", [no], () => dialogo.close()),
                 boton("boton boton-peligro", [si], () => { respuesta = true; dialogo.close(); }),
             ]),
         ]));
@@ -1648,6 +1850,7 @@
     const cargadas = new Set();
     function irVista(nombre, { foco = false, historial = true } = {}) {
         if (!["resumen", "pedidos", "facturas", "rma", "perfil"].includes(nombre)) nombre = "resumen";
+        if (nombre === "facturas" && !permisosCuenta.estadoCuenta) nombre = "resumen";
         for (const t of pestanas) {
             const activa = t.dataset.vista === nombre;
             t.setAttribute("aria-selected", String(activa));
@@ -1660,6 +1863,7 @@
         if (historial && location.hash !== `#${nombre}`) history.replaceState(null, "", nombre === "resumen" ? location.pathname + location.search : `#${nombre}`);
         if (nombre === "resumen" && !cargadas.has("resumen")) { cargadas.add("resumen"); cargarResumen(); }
         if (nombre === "pedidos" || nombre === "facturas") { cargadas.add(nombre); cargarLista(nombre); }
+        if (nombre === "pedidos") pintarReclamos();
         if (nombre === "rma" && !cargadas.has("rma")) { cargadas.add("rma"); cargarCasos(); if (!cargadas.has("perfil")) { cargadas.add("perfil"); cargarPerfil(); } }
         if (nombre === "perfil" && !cargadas.has("perfil")) { cargadas.add("perfil"); cargarPerfil(); }
         window.scrollTo({ top: 0, behavior: "auto" });
@@ -1669,10 +1873,11 @@
         t.addEventListener("keydown", (ev) => {
             if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"].includes(ev.key)) return;
             ev.preventDefault();
-            const i = pestanas.indexOf(t);
+            const visibles = pestanas.filter((x) => !x.hidden);
+            const i = visibles.indexOf(t);
             const adelante = ev.key === "ArrowRight" || ev.key === "ArrowDown";
-            const j = ev.key === "Home" ? 0 : ev.key === "End" ? pestanas.length - 1 : (i + (adelante ? 1 : -1) + pestanas.length) % pestanas.length;
-            irVista(pestanas[j].dataset.vista, { foco: true });
+            const j = ev.key === "Home" ? 0 : ev.key === "End" ? visibles.length - 1 : (i + (adelante ? 1 : -1) + visibles.length) % visibles.length;
+            irVista(visibles[j].dataset.vista, { foco: true });
         });
     }
     for (const b of $$("[data-ir-vista]")) b.addEventListener("click", () => irVista(b.dataset.irVista, { foco: true }));
@@ -1682,7 +1887,7 @@
     const fondoDetalle = $(".detalle-fondo");
     let focoDetalle = null;
     let pedidoAbierto = null;
-    const ETAPAS = [["cotizacion", "Cotización"], ["confirmado", "Confirmado"], ["despachado", "Despachado"], ["facturado", "Facturado"]];
+    const ETAPAS = [["cotizacion", "Cotización"], ["confirmado", "Confirmado"], ["facturado", "Facturado"], ["despachado", "Despachado"]];
     function cerrarDetalle(devolver = true) {
         if (!document.body.classList.contains("detalle-abierto")) return;
         document.body.classList.remove("detalle-abierto");
@@ -1693,7 +1898,7 @@
     $(".detalle-cerrar").addEventListener("click", () => cerrarDetalle());
     fondoDetalle.addEventListener("click", () => cerrarDetalle());
     document.addEventListener("keydown", (ev) => {
-        if (!document.body.classList.contains("detalle-abierto") || document.body.classList.contains("carrito-abierto")) return;
+        if (!document.body.classList.contains("detalle-abierto") || document.body.classList.contains("carrito-abierto") || dialogo.open) return;
         if (ev.key === "Escape") { ev.preventDefault(); cerrarDetalle(); return; }
         if (ev.key !== "Tab") return;
         const enfocables = $$("button, a[href]", detalle).filter((e) => !e.disabled && e.offsetParent !== null);
@@ -1742,17 +1947,219 @@
         const totales = crear("dl", { class: "detalle-totales" }, [
             ["Subtotal", dinero(p.subtotal, p.moneda)], ["Impuestos", dinero(p.total - p.subtotal, p.moneda)], ["Total", dinero(p.total, p.moneda)],
         ].map(([k, v], i, a) => crear("div", i === a.length - 1 ? { class: "total" } : {}, [crear("dt", { text: k }), crear("dd", { text: v })])));
-        const bloques = [pasos, ...cajaCotizacion(p), datos, crear("h3", { class: "detalle-sub", text: `Productos (${p.lineas.length})` }), lineas, totales];
+        const contacto = botonVendedor(p.sede.id, `Hola, te escribo por ${p.etapa === "cotizacion" ? "la cotización" : "el pedido"} ${p.numero}.`);
+        const bloques = [pasos, ...cajaCotizacion(p), datos, ...(contacto ? [crear("div", { class: "detalle-contacto" }, [contacto])] : []), crear("h3", { class: "detalle-sub", text: `Productos (${p.lineas.length})` }), lineas, totales];
         if (p.despachos.length) {
-            bloques.push(crear("h3", { class: "detalle-sub", text: "Despachos" }), crear("ul", { class: "detalle-docs" }, p.despachos.map((d) => crear("li", {}, [crear("span", { text: d.numero }), crear("span", { text: `${d.estado}${d.fecha ? ` · ${fecha(d.fecha)}` : ""}` })]))));
+            // Con lo que anotan Almacén y Seguridad en el panel: pasos del despacho, cómo sale y quién lo lleva.
+            const hora = (t) => (t ? `${fecha(t.slice(0, 10))}${t.length > 10 ? `, ${t.slice(11, 16)}` : ""}` : "");
+            const despacho = (d) => {
+                const s = d.seguimiento;
+                if (!s) return crear("li", {}, [crear("span", { text: d.numero }), crear("span", { text: `${d.estado}${d.fecha ? ` · ${fecha(d.fecha)}` : ""}` })]);
+                return crear("li", { class: "despacho-seguimiento" }, [
+                    crear("div", { class: "despacho-cabeza" }, [
+                        crear("strong", { text: d.numero }),
+                        s.modo ? crear("span", { class: "despacho-modo", text: s.modo }) : null,
+                    ].filter(Boolean)),
+                    crear("ol", { class: "despacho-pasos" }, s.pasos.map((x) => crear("li", { class: `paso-${x.estado}`, ...(x.estado === "actual" ? { "aria-current": "step" } : {}) }, [
+                        crear("span", { class: "despacho-punto", "aria-hidden": "true" }),
+                        crear("span", { class: "despacho-paso-texto" }, [crear("span", { text: x.nombre }), x.fecha && x.estado === "hecho" ? crear("small", { text: hora(x.fecha) }) : null].filter(Boolean)),
+                    ]))),
+                    s.transporte ? crear("p", { class: "tarjeta-nota", text: s.transporte }) : null,
+                ].filter(Boolean));
+            };
+            bloques.push(crear("h3", { class: "detalle-sub", text: p.despachos.length === 1 ? "Despacho" : "Despachos" }), crear("ul", { class: "detalle-docs" }, p.despachos.map(despacho)));
         }
         if (p.facturas.length) {
             bloques.push(crear("h3", { class: "detalle-sub", text: "Facturas" }), crear("ul", { class: "detalle-docs" }, p.facturas.map((f) => crear("li", {}, [crear("span", { text: `${f.nota ? "Nota de crédito " : ""}${f.numero}` }), crear("span", { text: `${fecha(f.fecha)} · ${dinero(f.total)}` })]))));
         }
+        bloques.push(...cajaReclamo(p));
         $(".detalle-cuerpo").replaceChildren(...bloques);
         const repetibles = p.lineas.filter((l) => l.codigo);
         $(".detalle-repetir").disabled = !repetibles.length;
     }
+    /* ---- Reclamo de pedido: algo salió mal con un pedido facturado (faltó mercancía, llegó otra cosa, error en el
+       precio, devolución). Para el cliente es un reclamo; por dentro entra al flujo de aprobación del panel
+       (app/api/tienda-web/clientes/reclamos). Nada de montos aquí. */
+    let reclamosCache = null;
+    const misReclamos = () => {
+        if (!reclamosCache) {
+            reclamosCache = llamar("reclamos").then((r) => {
+                if (!r.ok) { reclamosCache = null; return []; }
+                return r.datos.reclamos || [];
+            });
+        }
+        return reclamosCache;
+    };
+    const TONO_RECLAMO = { en_revision: "proceso", aprobada: "proceso", emitida: "listo", rechazada: "alerta" };
+    const resumenProductos = (x) => [x.productos[0] ? `${x.productos[0].producto} × ${cantidad(x.productos[0].cantidad)}` : "", x.productos.length > 1 ? `y ${x.productos.length - 1} más` : ""].filter(Boolean).join(" ");
+    const notaReclamo = (x) => (x.etapa === "rechazada" ? `No procede${x.motivoRechazo ? `: ${x.motivoRechazo}` : "."}`
+        : x.etapa === "emitida" ? `Resuelto${x.documento ? ` con el documento ${x.documento}` : ""}. Ya está aplicado a tu cuenta.`
+        : x.etapa === "aprobada" ? "Lo aprobamos: estamos aplicándolo a tu cuenta."
+        : "Nuestro equipo lo está revisando. Aquí ves en qué va.");
+    const insigniaReclamo = (x) => crear("span", { class: `insignia insignia-rma-${TONO_RECLAMO[x.etapa] || "espera"}`, text: x.etapaNombre });
+    const itemReclamo = (x) => crear("li", { class: "reclamo-item" }, [
+        crear("div", { class: "reclamo-cabeza" }, [crear("strong", { text: `Reclamo ${x.numero}` }), insigniaReclamo(x)]),
+        crear("small", { text: [fecha(x.fecha), x.motivo, resumenProductos(x)].filter(Boolean).join(" · ") }),
+        crear("p", { class: "reclamo-nota", text: notaReclamo(x) }),
+    ]);
+    // La lista de la vista Pedidos (solo aparece si tiene alguno).
+    const pintarReclamos = async () => {
+        const bloque = $(".reclamos-bloque");
+        if (!bloque) return;
+        const rs = await misReclamos();
+        bloque.hidden = !rs.length;
+        $(".reclamos-lista").replaceChildren(...rs.map((x) => crear("div", { class: "fila fila-reclamo", role: "row" }, [
+            celda("c-numero", [crear("span", { class: "c-numero-texto" }, [crear("strong", { text: `Reclamo ${x.numero}` }), crear("small", { text: [fecha(x.fecha), x.factura ? `Factura ${x.factura}` : ""].filter(Boolean).join(" · ") })])]),
+            celda("c-equipos", [crear("span", { class: "c-numero-texto" }, [crear("strong", { text: x.motivo || "Reclamo" }), crear("small", { text: resumenProductos(x) })])]),
+            celda("c-estado", [insigniaReclamo(x)]),
+            celda("c-nota", [notaReclamo(x)]),
+        ])));
+    };
+    // En el detalle de un pedido facturado: el botón y los reclamos que ya hizo de sus facturas.
+    function cajaReclamo(p) {
+        const facturas = p.facturas.filter((f) => !f.nota);
+        if (!facturas.length || !["facturado", "despachado"].includes(p.etapa)) return [];
+        const ids = new Set(facturas.map((f) => f.id));
+        const lista = crear("ul", { class: "reclamos-del-pedido", "aria-label": "Tus reclamos de este pedido", hidden: true });
+        misReclamos().then((rs) => {
+            const del = rs.filter((x) => ids.has(x.facturaId));
+            if (!del.length || pedidoAbierto !== p) return;
+            lista.replaceChildren(...del.map(itemReclamo));
+            lista.hidden = false;
+        });
+        return [crear("div", { class: "detalle-reclamo" }, [
+            crear("div", {}, [
+                crear("strong", { text: "¿Algo salió mal con este pedido?" }),
+                crear("p", { text: "Si te faltó mercancía, llegó un producto distinto, hay un error en el precio o necesitas devolver algo, haz un reclamo y nuestro equipo lo revisa." }),
+            ]),
+            boton("boton boton-claro detalle-reclamar", ["Hacer un reclamo"], () => abrirReclamo(p, facturas)),
+            lista,
+        ])];
+    }
+    const TEL_RECLAMO = "supricom-reclamo-telefono";
+    const leerGuardado = (k) => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
+    const guardarLocal = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento: no pasa nada */ } };
+    function abrirReclamo(p, facturas) {
+        let facturaId = facturas[0].id;
+        const zonaProductos = crear("div", { class: "reclamo-productos" });
+        const error = crear("p", { class: "cuenta-fallo", role: "alert", hidden: true });
+        const motivo = crear("select", { id: "rc-motivo", class: "selector" }, [crear("option", { value: "", text: "Elige el motivo" })]);
+        const detalleTxt = crear("textarea", { id: "rc-detalle", rows: 4, maxlength: 2000, placeholder: "Qué pasó, cuándo lo notaste y qué esperas que hagamos." });
+        const telefono = crear("input", { id: "rc-telefono", type: "tel", inputmode: "tel", maxlength: 30, autocomplete: "tel", placeholder: "0414-1234567", value: leerGuardado(TEL_RECLAMO) });
+        for (const x of [motivo, detalleTxt, telefono]) { x.addEventListener("input", () => limpiarError(x)); x.addEventListener("change", () => limpiarError(x)); }
+        const enviar = crear("button", { type: "submit", class: "boton boton-tinta cuenta-boton", text: "Enviar reclamo", disabled: true });
+        let productos = [];
+
+        const pintarProductos = (lista) => {
+            productos = lista.map((x) => ({ ...x, elegido: false, pedir: 1, serialesElegidos: new Set(), serialesTexto: "" }));
+            if (!productos.length) { zonaProductos.replaceChildren(crear("p", { class: "campo-ayuda", text: "Esta factura no tiene productos para reclamar." })); return; }
+            zonaProductos.replaceChildren(...productos.map((x, i) => {
+                const sin = x.disponible <= 0;
+                const extra = crear("div", { class: "reclamo-extra", hidden: true });
+                const marcar = crear("input", { type: "checkbox", id: `rc-p-${i}`, disabled: sin });
+                if (x.con_serial && x.seriales.length) {
+                    extra.append(crear("p", { class: "campo-ayuda", text: "Marca los seriales del reclamo:" }), crear("div", { class: "reclamo-seriales" }, x.seriales.map((s, j) => {
+                        const c = crear("input", { type: "checkbox", id: `rc-s-${i}-${j}`, disabled: s.ocupado });
+                        c.addEventListener("change", () => { if (c.checked) x.serialesElegidos.add(s.serial); else x.serialesElegidos.delete(s.serial); });
+                        return crear("label", { class: "reclamo-serial", for: `rc-s-${i}-${j}` }, [c, crear("span", { text: s.serial }), ...(s.ocupado ? [crear("small", { text: "ya en otro reclamo" })] : [])]);
+                    })));
+                } else if (x.con_serial) {
+                    const t = crear("input", { id: `rc-st-${i}`, maxlength: 400, placeholder: "Serial o seriales, separados por coma" });
+                    t.addEventListener("input", () => { x.serialesTexto = t.value; });
+                    extra.append(campo(`rc-st-${i}`, "Seriales", t));
+                } else {
+                    const n = crear("input", { id: `rc-c-${i}`, type: "number", min: 1, max: x.disponible, step: 1, value: 1, inputmode: "numeric" });
+                    n.addEventListener("input", () => { x.pedir = Number(n.value); });
+                    extra.append(campo(`rc-c-${i}`, `Cantidad (hasta ${cantidad(x.disponible)})`, n));
+                }
+                marcar.addEventListener("change", () => {
+                    x.elegido = marcar.checked;
+                    extra.hidden = !marcar.checked;
+                    error.hidden = true;
+                });
+                return crear("div", { class: `reclamo-producto${sin ? " sin-disponible" : ""}` }, [
+                    crear("label", { class: "reclamo-marca", for: `rc-p-${i}` }, [marcar, crear("span", { class: "reclamo-nombre" }, [
+                        crear("strong", { text: x.producto }),
+                        crear("small", { text: [x.codigo, `facturado ${cantidad(x.cantidad)}`, sin ? "ya está en otro reclamo" : ""].filter(Boolean).join(" · ") }),
+                    ])]),
+                    extra,
+                ]);
+            }));
+        };
+        const cargarProductos = async () => {
+            enviar.disabled = true;
+            zonaProductos.replaceChildren(crear("p", { class: "campo-ayuda", role: "status", text: "Buscando los productos de la factura…" }));
+            const r = await llamar(`reclamos/productos?factura=${facturaId}`);
+            if (r.status === 401) return;
+            if (!r.ok) {
+                zonaProductos.replaceChildren(
+                    crear("p", { class: "cuenta-fallo", role: "alert", text: r.datos.error || "No pudimos leer la factura. Intenta de nuevo." }),
+                    ...(vendedorDe(p.sede.id) ? [botonVendedor(p.sede.id, `Hola, te escribo por un reclamo del pedido ${p.numero}.`, "boton boton-claro")] : []),
+                );
+                return;
+            }
+            if (motivo.options.length === 1) motivo.append(...(r.datos.motivos || []).map((m) => crear("option", { value: m.id, text: m.nombre })));
+            pintarProductos(r.datos.productos || []);
+            enviar.disabled = !productos.some((x) => x.disponible > 0);
+        };
+
+        let cabezaFactura;
+        if (facturas.length > 1) {
+            const s = crear("select", { id: "rc-factura", class: "selector" }, facturas.map((f) => crear("option", { value: f.id, text: `${f.numero} · ${fecha(f.fecha)}` })));
+            s.addEventListener("change", () => { facturaId = Number(s.value); cargarProductos(); });
+            cabezaFactura = campo("rc-factura", "Factura", s);
+        } else {
+            cabezaFactura = crear("p", { class: "pd-sobre", text: `Factura ${facturas[0].numero} · ${fecha(facturas[0].fecha)}` });
+        }
+
+        const form = crear("form", { class: "pd-cuerpo reclamo-form", novalidate: true }, [
+            cabezaFactura,
+            crear("h3", { class: "pd-sub", text: "¿Qué productos?" }),
+            zonaProductos,
+            crear("h3", { class: "pd-sub", text: "Cuéntanos qué pasó" }),
+            campo("rc-motivo", "Motivo", motivo),
+            campo("rc-detalle", "Detalle", detalleTxt, "Al menos 15 caracteres."),
+            campo("rc-telefono", "Teléfono de contacto", telefono, "Por si necesitamos llamarte para resolverlo."),
+            error,
+            crear("div", { class: "form-pie" }, [boton("boton boton-claro", ["Cancelar"], () => dialogo.close()), enviar]),
+        ]);
+        form.addEventListener("submit", async (ev) => {
+            ev.preventDefault();
+            error.hidden = true;
+            const fallo = (texto) => { error.textContent = texto; error.hidden = false; };
+            const elegidos = productos.filter((x) => x.elegido);
+            if (!elegidos.length) return fallo("Marca al menos un producto.");
+            const lineas = [];
+            for (const x of elegidos) {
+                const seriales = !x.con_serial ? [] : x.seriales.length ? [...x.serialesElegidos] : x.serialesTexto.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+                if (x.con_serial && !seriales.length) return fallo(`Indica el serial de ${x.producto}.`);
+                const cant = x.con_serial ? seriales.length : Math.floor(x.pedir);
+                if (!(cant >= 1) || cant > x.disponible) return fallo(`La cantidad de ${x.producto} va de 1 a ${cantidad(x.disponible)}.`);
+                lineas.push({ linea_id: x.linea_id, cantidad: cant, seriales });
+            }
+            if (!motivo.value) { marcarError(motivo, "Elige el motivo."); return motivo.focus(); }
+            if (detalleTxt.value.trim().length < 15) { marcarError(detalleTxt, "Cuéntanos con un poco más de detalle (al menos 15 caracteres)."); return detalleTxt.focus(); }
+            if (telefono.value.replace(/\D/g, "").length < 7) { marcarError(telefono, "Escribe un teléfono de contacto."); return telefono.focus(); }
+            enviar.disabled = true;
+            enviar.textContent = "Enviando…";
+            const r = await llamar("reclamos", { metodo: "POST", cuerpo: { factura_id: facturaId, lineas, motivo: motivo.value, detalle: detalleTxt.value.trim(), telefono: telefono.value.trim() } });
+            if (r.status === 401) return;
+            if (!r.ok) {
+                enviar.disabled = false;
+                enviar.textContent = "Enviar reclamo";
+                return fallo(r.datos.error || "No pudimos enviar el reclamo. Intenta de nuevo.");
+            }
+            guardarLocal(TEL_RECLAMO, telefono.value.trim());
+            dialogo.close();
+            reclamosCache = null;
+            pintarReclamos();
+            avisoListo(`Reclamo ${r.datos.numero} enviado. Síguelo en Pedidos.`);
+            if (pedidoAbierto && pedidoAbierto.id === p.id) abrirDetalle(p.id, focoDetalle);
+        });
+        abrirDialogo(`Reclamo del pedido ${p.numero}`, form, { ancho: true });
+        cargarProductos();
+    }
+
     // Cotización: si su vendedor ya se la envió con los precios finales, la acepta aquí (se confirma como pedido en
     // Odoo, app/api/tienda-web/clientes/pedidos/<id>/aceptar); si está en borrador, su vendedor todavía la revisa.
     function cajaCotizacion(p) {

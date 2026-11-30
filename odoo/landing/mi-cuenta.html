@@ -24,7 +24,7 @@
 <link rel="stylesheet" href="estilos.css?v=20261126c">
 <link rel="stylesheet" href="tienda.css?v=20261125o">
 <link rel="stylesheet" href="cuenta.css?v=20261130b">
-<link rel="stylesheet" href="mi-cuenta.css?v=20261130b">
+<link rel="stylesheet" href="mi-cuenta.css?v=20261130m">
 </head>
 <body data-pagina="mi-cuenta">
 <a class="saltar" href="#contenido">Saltar al contenido</a>
@@ -92,7 +92,7 @@
                 <div class="cuenta-lado">
                     <p class="cuenta-sobre">Mi cuenta</p>
                     <h1 class="cuenta-titulo">Tus pedidos y facturas, en un solo lugar</h1>
-                    <p class="cuenta-nota">Para clientes de SUPRICOM. Entra con el correo que tenemos en la ficha de tu empresa.</p>
+                    <p class="cuenta-nota">Para clientes de SUPRICOM. Entra con el correo que tenemos en la ficha de tu empresa o con el que te invitaron.</p>
                     <ul class="cuenta-beneficios">
                         <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v10H3zM14 10h4l3 3v4h-7z"/><circle cx="7" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/></svg><span><strong>Sigue cada pedido</strong>De la cotización al despacho y la factura, con su detalle.</span></li>
                         <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span><strong>Tu estado de cuenta</strong>Lo que debes y lo vencido, por sede.</span></li>
@@ -131,7 +131,7 @@
                     <form class="acceso-paso" data-paso="codigo" novalidate hidden aria-labelledby="t-codigo">
                         <button type="button" class="acceso-volver campo-ancho" data-a-paso="entrar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Volver</button>
                         <h2 id="t-codigo" class="cuenta-form-titulo acceso-codigo-titulo">Crea tu contraseña</h2>
-                        <p class="cuenta-form-nota">Escribe el correo que tenemos en la ficha de tu empresa y te mandamos un código para confirmar que es tuyo.</p>
+                        <p class="cuenta-form-nota">Escribe el correo que tenemos en la ficha de tu empresa (o con el que te invitaron) y te mandamos un código para confirmar que es tuyo.</p>
                         <div class="campo campo-ancho">
                             <label for="c-correo2">Correo electrónico</label>
                             <input id="c-correo2" name="correo" type="email" inputmode="email" autocomplete="email" spellcheck="false" maxlength="160" required>
@@ -170,7 +170,7 @@
                         <div class="acceso-enlaces campo-ancho">
                             <button type="button" class="enlace-chico enlace-acento acceso-reenviar">Reenviar el código</button>
                         </div>
-                        <p class="campo-ayuda campo-ancho">¿No te llega? Revisa la carpeta de spam. Si tu correo no está en la ficha de tu empresa, pídele a tu vendedor que lo agregue o <a href="cuenta.html" data-ir="cuenta.html">solicita una cuenta</a>.</p>
+                        <p class="campo-ayuda campo-ancho">¿No te llega? Revisa la carpeta de spam. Si tu correo no está en la ficha de tu empresa, pídele a quien maneja la cuenta de tu empresa que te invite, a tu vendedor que lo agregue o <a href="cuenta.html" data-ir="cuenta.html">solicita una cuenta</a>.</p>
                     </form>
                 </div>
             </div>
@@ -280,6 +280,14 @@
                         </div>
                         <div class="panel-paginas" data-paginas="pedidos"></div>
                     </div>
+                    <!-- Reclamos de pedido (se hacen desde el detalle de un pedido facturado); solo aparece si tiene alguno -->
+                    <div class="tabla-caja reclamos-bloque" hidden>
+                        <div class="tabla-barra"><h2 class="tabla-titulo">Reclamos de pedido</h2></div>
+                        <div class="tabla tabla-reclamos" role="table" aria-label="Reclamos de pedido">
+                            <div class="tabla-cabeza" role="row"><span role="columnheader">Reclamo</span><span role="columnheader">Motivo y productos</span><span role="columnheader">Estado</span><span role="columnheader">En qué va</span></div>
+                            <div class="tabla-cuerpo reclamos-lista" role="rowgroup"></div>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Facturas -->
@@ -289,7 +297,7 @@
                             <h1 class="vista-titulo">Estado de cuenta</h1>
                             <p class="vista-nota panel-conteo" role="status"></p>
                         </div>
-                        <button type="button" class="boton boton-claro imprimir-cuenta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 18H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg>Imprimir</button>
+                        <button type="button" class="boton boton-claro imprimir-cuenta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 18H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg>Imprimir o guardar en PDF</button>
                     </header>
                     <div class="estado-cuenta"></div>
                     <div class="tabla-caja">
@@ -313,7 +321,7 @@
                             </div>
                         </form>
                         <div class="tabla tabla-facturas" role="table" aria-label="Facturas">
-                            <div class="tabla-cabeza" role="row"><span role="columnheader">Factura</span><span role="columnheader">Emitida</span><span role="columnheader">Vence</span><span role="columnheader">Estado</span><span role="columnheader" class="a-la-derecha">Total</span><span role="columnheader" class="a-la-derecha">Saldo</span></div>
+                            <div class="tabla-cabeza" role="row"><span role="columnheader">Factura</span><span role="columnheader">Emitida</span><span role="columnheader">Vence</span><span role="columnheader">Estado</span><span role="columnheader" class="a-la-derecha">Total</span><span role="columnheader" class="a-la-derecha">Saldo</span><span role="columnheader"><span class="solo-lectores">PDF</span></span></div>
                             <div class="tabla-cuerpo facturas-lista" role="rowgroup"></div>
                         </div>
                         <div class="panel-paginas" data-paginas="facturas"></div>
@@ -421,7 +429,9 @@
                         <button type="button" role="tab" id="pt-sucursales" data-pt="sucursales" aria-controls="pp-sucursales" aria-selected="false" tabindex="-1">Razones sociales y sucursales <span class="pt-n"></span></button>
                         <button type="button" role="tab" id="pt-vendedores" data-pt="vendedores" aria-controls="pp-vendedores" aria-selected="false" tabindex="-1">Mis vendedores</button>
                         <button type="button" role="tab" id="pt-seguridad" data-pt="seguridad" aria-controls="pp-seguridad" aria-selected="false" tabindex="-1">Acceso y seguridad</button>
+                        <button type="button" role="tab" id="pt-usuarios" data-pt="usuarios" aria-controls="pp-usuarios" aria-selected="false" tabindex="-1" hidden>Usuarios</button>
                     </div>
+                    <p class="perfil-solo-lectura-nota tarjeta-nota" hidden>Puedes ver el perfil de tu empresa; para cambiarlo, pídeselo a quien te invitó.</p>
                     <section id="pp-empresa" class="perfil-panel" role="tabpanel" aria-labelledby="pt-empresa">
                         <div class="perfil-empresa"></div>
                     </section>
@@ -455,6 +465,10 @@
                             </form>
                         </section>
                     </div>
+                    </section>
+                    <!-- Usuarios de la empresa: solo el titular (correo de la ficha en Odoo) invita y quita -->
+                    <section id="pp-usuarios" class="perfil-panel" role="tabpanel" aria-labelledby="pt-usuarios" hidden>
+                        <div class="perfil-usuarios"></div>
                     </section>
                     <!-- Editar una razón social o una sucursal (con su mapa), y confirmar al quitar -->
                     <dialog class="perfil-dialogo" aria-labelledby="pd-titulo"></dialog>
@@ -578,6 +592,6 @@
 </div>
 
 <script src="datos.js?v=20261125o"></script>
-<script src="vivo.js?v=20261125o" data-despues="app.js?v=20261130b,mi-cuenta.js?v=20261130b"></script>
+<script src="vivo.js?v=20261125o" data-despues="app.js?v=20261130b,mi-cuenta.js?v=20261130q"></script>
 </body>
 </html>

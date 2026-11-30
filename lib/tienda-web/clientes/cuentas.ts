@@ -2,7 +2,8 @@
  * Cuentas de clientes de la tienda web: correo + contraseña propios (no son usuarios de Odoo ni del panel).
  *
  * - El acceso se crea (o se recupera) con un código de 6 dígitos que llega al correo; solo se manda a
- *   correos que están en la ficha de un cliente en Odoo (`clientePorCorreo`). El código se guarda como
+ *   correos que están en la ficha de un cliente en Odoo (`clientePorCorreo`) o que su empresa invitó
+ *   (`accesoPorCorreo`, lib/tienda-web/clientes/usuarios.ts). El código se guarda como
  *   hash; el texto va en `codigo_envio` solo hasta que n8n lo manda (flujo "Tienda web - Código de
  *   acceso", `N8N_TIENDA_CODIGO_WEBHOOK_URL`, importable desde `scripts/n8n-tienda-codigo-acceso.json`).
  * - Contraseña con scrypt. 5 intentos fallidos bloquean la cuenta 15 min.
@@ -16,7 +17,9 @@ import { promisify } from "util";
 import { SignJWT, jwtVerify } from "jose";
 import { db } from "@/lib/db";
 import { jwtSecretString } from "@/lib/secretos";
-import { clientePorCorreo, type ClienteOdoo } from "./odoo";
+import type { ClienteOdoo } from "./odoo";
+import type { RolCliente } from "./tipos";
+import { accesoPorCorreo } from "./usuarios";
 
 const scrypt = promisify(crypto.scrypt) as (clave: string, sal: Buffer, largo: number, opciones: crypto.ScryptOptions) => Promise<Buffer>;
 
@@ -87,8 +90,9 @@ export type ResultadoCodigo = "enviado" | "no-es-cliente" | "muchos";
  */
 export async function pedirCodigo(correo: string, ip: string): Promise<ResultadoCodigo> {
   await asegurarTablas();
-  const cliente = await clientePorCorreo(correo);
-  if (!cliente) return "no-es-cliente";
+  const acceso = await accesoPorCorreo(correo);
+  if (!acceso) return "no-es-cliente";
+  const cliente = acceso.cliente;
   const [recientes]: any = await db.execute(
     "SELECT COUNT(*) AS n FROM tienda_codigos WHERE correo = ? AND creado_at > NOW() - INTERVAL 1 HOUR", [correo],
   );
@@ -150,7 +154,8 @@ async function firmarSesion(id: number, version: number, recordar: boolean): Pro
     .sign(claveSesion());
 }
 
-export interface SesionCliente { id: number; correo: string; cliente: ClienteOdoo }
+/** `rol`: titular (correo de su ficha en Odoo) o el permiso con que lo invitaron (tipos.ts `puede`). */
+export interface SesionCliente { id: number; correo: string; cliente: ClienteOdoo; rol: RolCliente }
 
 /**
  * La cuenta de un token (header `Authorization: Bearer`). null = sin sesión, vencida, cerrada por cambio
@@ -166,8 +171,8 @@ export async function sesionDe(request: Request): Promise<SesionCliente | null> 
     const [filas]: any = await db.execute("SELECT id, correo, version FROM tienda_clientes WHERE id = ?", [id]);
     const c = filas?.[0];
     if (!c || Number(c.version) !== Number(payload.v)) return null;
-    const cliente = await clientePorCorreo(String(c.correo));
-    return cliente ? { id, correo: String(c.correo), cliente } : null;
+    const acceso = await accesoPorCorreo(String(c.correo));
+    return acceso ? { id, correo: String(c.correo), cliente: acceso.cliente, rol: acceso.rol } : null;
   } catch {
     return null;
   }
@@ -181,7 +186,7 @@ export type ResultadoAcceso =
 export async function fijarClave(correo: string, codigo: string, clave: string, recordar: boolean): Promise<ResultadoAcceso> {
   await asegurarTablas();
   if (!(await gastarCodigo(correo, codigo))) return { ok: false, motivo: "codigo" };
-  if (!(await clientePorCorreo(correo))) return { ok: false, motivo: "no-es-cliente" };
+  if (!(await accesoPorCorreo(correo))) return { ok: false, motivo: "no-es-cliente" };
   const hash = await cifrarClave(clave);
   await db.execute(
     `INSERT INTO tienda_clientes (correo, clave_hash, clave_cambiada_at, ultimo_ingreso) VALUES (?, ?, NOW(), NOW())
@@ -213,7 +218,7 @@ export async function entrar(correo: string, clave: string, recordar: boolean): 
     );
     return fallidos >= 5 ? { ok: false, motivo: "bloqueada", minutos: 15 } : { ok: false, motivo: "datos" };
   }
-  if (!(await clientePorCorreo(correo))) return { ok: false, motivo: "no-es-cliente" };
+  if (!(await accesoPorCorreo(correo))) return { ok: false, motivo: "no-es-cliente" };
   await db.execute("UPDATE tienda_clientes SET fallidos = 0, bloqueado_hasta = NULL, ultimo_ingreso = NOW() WHERE id = ?", [c.id]);
   return { ok: true, token: await firmarSesion(Number(c.id), Number(c.version), recordar) };
 }

@@ -1,6 +1,7 @@
 import { aplicarLimites } from "@/lib/servicio-tecnico/limites";
 import { datosAcceso } from "@/lib/tienda-web/clientes/cuentas";
-import { conSesion, cuerpoJson } from "@/lib/tienda-web/clientes/http";
+import { conSesion, cuerpoJson, sinPermiso } from "@/lib/tienda-web/clientes/http";
+import { puede } from "@/lib/tienda-web/clientes/tipos";
 import { perfilDe } from "@/lib/tienda-web/clientes/odoo";
 import { guardarPerfil, perfilEditable } from "@/lib/tienda-web/clientes/perfil";
 import { conCors, jsonTienda, opcionesTienda } from "@/lib/tienda-web/respuesta";
@@ -13,7 +14,9 @@ import { conCors, jsonTienda, opcionesTienda } from "@/lib/tienda-web/respuesta"
 export async function GET(request: Request) {
   return conSesion(request, "perfil", async (s) => {
     const [perfil, acceso, editable] = await Promise.all([perfilDe(s.cliente), datosAcceso(s.id), perfilEditable(s.cliente)]);
-    return jsonTienda({ ...perfil, acceso: { correo: s.correo, ...acceso }, editable });
+    // Un invitado sin estado de cuenta no ve el cupo ni el plazo de la empresa.
+    const sedes = puede(s.rol, "estado_cuenta") ? perfil.sedes : perfil.sedes.map((x) => ({ ...x, plazo: "", cupo: 0 }));
+    return jsonTienda({ ...perfil, sedes, acceso: { correo: s.correo, rol: s.rol, ...acceso }, editable });
   });
 }
 
@@ -26,6 +29,8 @@ export async function POST(request: Request) {
   const bloqueo = aplicarLimites(request, "tienda-cliente-perfil-guardar", [{ max: 30, ventanaSegundos: 3600 }]);
   if (bloqueo) return conCors(bloqueo);
   return conSesion(request, "perfil-guardar", async (s) => {
+    const no = sinPermiso(s, "editar_perfil");
+    if (no) return no;
     const cuerpo = await cuerpoJson(request);
     if (!cuerpo) return jsonTienda({ error: "No pudimos leer los datos del perfil" }, { status: 400 });
     const r = await guardarPerfil(s.cliente, s.correo, cuerpo);

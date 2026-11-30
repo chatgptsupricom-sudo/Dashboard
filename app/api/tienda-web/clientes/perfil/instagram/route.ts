@@ -1,5 +1,5 @@
 import { aplicarLimites } from "@/lib/servicio-tecnico/limites";
-import { conSesion, cuerpoJson } from "@/lib/tienda-web/clientes/http";
+import { conSesion, cuerpoJson, sinPermiso } from "@/lib/tienda-web/clientes/http";
 import { instagramDe } from "@/lib/tienda-web/clientes/redes";
 import { conCors, jsonTienda, opcionesTienda } from "@/lib/tienda-web/respuesta";
 
@@ -10,7 +10,9 @@ import { conCors, jsonTienda, opcionesTienda } from "@/lib/tienda-web/respuesta"
 export async function POST(request: Request) {
   const bloqueo = aplicarLimites(request, "tienda-cliente-instagram", [{ max: 20, ventanaSegundos: 600 }]);
   if (bloqueo) return conCors(bloqueo);
-  return conSesion(request, "perfil-instagram", async () => {
+  return conSesion(request, "perfil-instagram", async (s) => {
+    const no = sinPermiso(s, "editar_perfil");
+    if (no) return no;
     const c = await cuerpoJson(request);
     return jsonTienda(await instagramDe(String(c?.usuario ?? "").slice(0, 200)));
   });

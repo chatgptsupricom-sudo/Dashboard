@@ -113,7 +113,12 @@
 .selector option { background: var(--superficie); color: var(--tinta); }
 
 .tabla-pedidos { --columnas: minmax(240px, 2fr) minmax(96px, .8fr) minmax(80px, .7fr) minmax(150px, 1.1fr) minmax(100px, .8fr) 28px; }
-.tabla-facturas { --columnas: minmax(150px, 1.4fr) minmax(100px, .9fr) minmax(100px, .9fr) minmax(150px, 1.1fr) minmax(100px, .8fr) minmax(100px, .8fr); }
+.tabla-facturas { --columnas: minmax(150px, 1.4fr) minmax(100px, .9fr) minmax(100px, .9fr) minmax(150px, 1.1fr) minmax(100px, .8fr) minmax(100px, .8fr) 52px; }
+/* Factura en PDF */
+.boton-pdf { display: inline-grid; place-items: center; min-width: 46px; height: 32px; padding: 0 8px; border: 1px solid var(--linea); border-radius: 999px; background: var(--superficie); color: var(--tinta); font: 800 11px/1 inherit; letter-spacing: .04em; cursor: pointer; }
+.boton-pdf:hover { border-color: var(--tinta); }
+.boton-pdf.cargando { opacity: .55; cursor: progress; }
+.boton-pdf.cargando .boton-pdf-icono::after { content: "…"; }
 .tabla-cabeza, .fila { display: grid; grid-template-columns: var(--columnas); align-items: center; gap: 16px; padding: 0 20px; }
 .tabla-cabeza {
     min-height: 42px; background: var(--fondo); border-bottom: 1px solid var(--linea);
@@ -196,6 +201,22 @@ body.detalle-abierto .detalle-pedido { transform: none; visibility: visible; tra
 .etapas li.actual { color: var(--tinta); }
 .etapas li.actual .etapa-punto { border-color: var(--acento); box-shadow: 0 0 0 5px color-mix(in srgb, var(--acento) 20%, transparent); background: var(--superficie); }
 .detalle-anulado { display: flex; }
+/* Seguimiento del despacho en el detalle del pedido */
+.detalle-docs > .despacho-seguimiento { display: grid; gap: 10px; padding: 14px; }
+.despacho-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.despacho-modo { padding: 3px 10px; border-radius: 999px; background: var(--fondo); color: var(--gris); font-size: 12.5px; font-weight: 600; }
+.despacho-pasos { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.despacho-pasos li { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; padding-bottom: 12px; color: var(--gris); font-size: 14px; }
+.despacho-pasos li:last-child { padding-bottom: 0; }
+.despacho-pasos li:not(:last-child)::before { content: ""; position: absolute; left: 8px; top: 16px; bottom: 0; width: 2px; background: var(--linea); }
+.despacho-pasos li.paso-hecho:not(:last-child)::before { background: var(--ok); }
+.despacho-punto { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--linea); background: var(--superficie); position: relative; z-index: 1; }
+.paso-hecho .despacho-punto { border-color: var(--ok); background: var(--ok); }
+.paso-actual .despacho-punto { border-color: var(--acento); box-shadow: 0 0 0 4px color-mix(in srgb, var(--acento) 18%, transparent); }
+.paso-hecho, .paso-actual { color: var(--tinta); }
+.paso-actual .despacho-paso-texto > span { font-weight: 800; }
+.despacho-paso-texto { display: grid; }
+.despacho-paso-texto small { color: var(--gris); font-size: 12px; }
 /* Crédito por sede en Estado de cuenta: disponible, usado, cupo, barra de uso y el próximo vencimiento */
 .credito-grilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 18px; }
 .credito-sede { display: grid; gap: 12px; padding: 18px; border: 1px solid var(--linea); border-radius: 18px; background: var(--superficie); }
@@ -216,6 +237,10 @@ body.detalle-abierto .detalle-pedido { transform: none; visibility: visible; tra
 .credito-proximo span, .credito-proximo small { color: var(--gris); font-size: 12.5px; }
 .credito-proximo strong { font-size: 15px; }
 .credito-contado { font-size: 22px; font-weight: 800; letter-spacing: -.01em; }
+/* Escribirle a su vendedor (detalle del pedido y tarjeta de crédito) */
+.detalle-contacto { display: flex; padding: 12px 0 4px; }
+.detalle-contacto .boton, .credito-contacto { width: auto; justify-self: start; }
+.boton-whatsapp::before { content: ""; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: #25D366; }
 @media (max-width: 420px) { .credito-cifras { grid-template-columns: 1fr 1fr; } .credito-cifras > div:first-child { grid-column: 1 / -1; } }
 /* Cotización en el detalle: en revisión (borrador) o lista para aceptar (su vendedor se la envió) */
 .detalle-cotizacion { display: grid; gap: 12px; margin: 4px 0 2px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--linea); background: var(--fondo); }
@@ -241,9 +266,9 @@ body.detalle-abierto .detalle-pedido { transform: none; visibility: visible; tra
 .detalle-totales dd { font-variant-numeric: tabular-nums; }
 .detalle-totales .total { margin-top: 4px; padding-top: 8px; border-top: 1px solid var(--linea); color: var(--tinta); font-size: 17px; font-weight: 800; }
 .detalle-docs { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.detalle-docs li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--fondo); font-size: 14px; }
-.detalle-docs li span:first-child { font-weight: 700; }
-.detalle-docs li span:last-child { color: var(--gris); text-align: right; }
+.detalle-docs > li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--fondo); font-size: 14px; }
+.detalle-docs > li > span:first-child { font-weight: 700; }
+.detalle-docs > li > span:last-child { color: var(--gris); text-align: right; }
 
 /* ------------------------------------------------------------------ Tableta y celular */
 @media (max-width: 1100px) {
@@ -326,6 +351,8 @@ body.detalle-abierto .detalle-pedido { transform: none; visibility: visible; tra
     .c-saldo { grid-area: saldo; text-align: left; font-size: 13px; }
     .c-saldo.con-saldo::before { content: "Saldo "; color: var(--gris); font-weight: 600; }
     .c-saldo:not(.con-saldo) { display: none; }
+    .tabla-facturas .fila { grid-template-areas: "numero monto" "fecha estado" "saldo pdf"; }
+    .c-pdf { grid-area: pdf; justify-self: end; }
     #vista-pedidos .chips-etapa { gap: 0; padding: 0 6px; }
     #vista-pedidos .chip-etapa { padding: 0 10px; }
     .c-estado { justify-items: end; }
@@ -691,12 +718,13 @@ button.fila:hover .fotos-pila > * { transform: none; }
 
 /* ------------------------------------------------------------------ Impresión del estado de cuenta */
 @media print {
-    .cabecera, .pie, .carrito, .panel-lado, .chips-etapa, .tabla-barra, .panel-paginas, .imprimir-cuenta,
+    .cabecera, .pie, .carrito, .panel-lado, .chips-etapa, .tabla-barra, .panel-paginas, .imprimir-cuenta, .c-pdf, .panel-barra,
     .panel-aviso, .detalle-pedido, .detalle-fondo, .migas { display: none !important; }
     body, .cuenta-fondo { background: #fff !important; color: #000 !important; }
     .panel-marco { display: block; padding: 0; }
     .panel-vista { animation: none; }
-    .cuenta-sede, .tabla-caja { break-inside: avoid; box-shadow: none; border-color: #ccc; }
+    .cuenta-sede, .tabla-caja, .credito-sede { break-inside: avoid; box-shadow: none; border-color: #ccc; }
+    .tabla-facturas { --columnas: minmax(150px, 1.4fr) minmax(100px, .9fr) minmax(100px, .9fr) minmax(150px, 1.1fr) minmax(100px, .8fr) minmax(100px, .8fr); }
     .fila { animation: none; min-height: 0; padding-top: 6px; padding-bottom: 6px; }
 }
 
@@ -918,3 +946,73 @@ button.fila:hover .fotos-pila > * { transform: none; }
 .perfil-rif .garantia { font: 800 12px Manrope, system-ui, sans-serif; }
 .perfil-nota-odoo { display: flex; align-items: center; gap: 8px; color: var(--gris); font-size: 14px; }
 .perfil-nota-odoo .icono-linea { color: var(--ok); }
+
+/* Reclamo de pedido: caja en el detalle, diálogo y lista en Pedidos */
+.detalle-reclamo { display: grid; gap: 12px; margin-top: 6px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--linea); background: var(--fondo); }
+.detalle-reclamo strong { display: block; font-size: 15px; }
+.detalle-reclamo p { margin-top: 2px; color: var(--gris); font-size: 13.5px; line-height: 1.5; }
+.detalle-reclamo > .boton { justify-self: start; }
+.reclamos-del-pedido { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.reclamos-del-pedido[hidden] { display: none; }
+.reclamo-item { display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--linea); }
+.reclamo-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.reclamo-item small { color: var(--gris); font-size: 12.5px; }
+.detalle-reclamo .reclamo-item .reclamo-nota { margin: 0; color: var(--tinta); font-size: 13.5px; }
+.reclamo-productos { display: grid; gap: 8px; }
+.reclamo-producto { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--linea); border-radius: 14px; background: var(--superficie); }
+.reclamo-producto:has(.reclamo-marca input:checked) { border-color: var(--acento); }
+.reclamo-producto.sin-disponible { opacity: .6; }
+.reclamo-marca { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; align-items: start; cursor: pointer; }
+.reclamo-marca input, .reclamo-serial input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--acento); }
+.reclamo-nombre { display: grid; gap: 2px; }
+.reclamo-nombre strong { font-size: 14.5px; }
+.reclamo-nombre small { color: var(--gris); font-size: 12.5px; font-family: "JetBrains Mono", monospace; }
+.reclamo-extra { display: grid; gap: 8px; padding-left: 30px; }
+.reclamo-extra[hidden] { display: none; }
+.reclamo-extra input[type=number] { max-width: 140px; }
+.reclamo-seriales { display: flex; flex-wrap: wrap; gap: 8px; }
+.reclamo-serial { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--linea); border-radius: 999px; font-family: "JetBrains Mono", monospace; font-size: 13px; cursor: pointer; }
+.reclamo-serial small { font-family: inherit; color: var(--gris); font-size: 11.5px; }
+.reclamo-form select, .reclamo-form textarea { width: 100%; }
+.tabla-reclamos { --columnas: minmax(190px, 1fr) minmax(220px, 1.5fr) minmax(120px, .7fr) minmax(220px, 1.4fr); }
+.tabla-reclamos .c-nota { color: var(--gris); font-size: 13.5px; line-height: 1.45; }
+.reclamos-bloque[hidden] { display: none; }
+@media (max-width: 960px) {
+    .tabla-reclamos .fila { grid-template-areas: "numero estado" "equipos equipos" "nota nota"; }
+    .tabla-reclamos .c-nota { grid-area: nota; }
+}
+
+/* Usuarios de la empresa (Perfil › Usuarios) */
+.usuarios-rejilla { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
+.usuarios { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 10px; }
+.usuario { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--linea); border-radius: 14px; background: var(--superficie); }
+.usuario-datos { display: grid; grid-template-columns: 40px minmax(0, 1fr); gap: 12px; align-items: center; }
+.usuario-datos > div { display: grid; gap: 1px; min-width: 0; }
+.usuario-datos strong { font-size: 14.5px; }
+.usuario-datos small { color: var(--gris); font-size: 12.5px; overflow-wrap: anywhere; }
+.usuario-estado { font-weight: 600; }
+.usuario-rol { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.usuario-rol small { color: var(--gris); font-size: 12.5px; }
+.usuario-rol .selector { min-width: 210px; flex: 0 1 auto; }
+.usuario-invitar { display: flex; flex-wrap: wrap; gap: 8px; }
+.usuario-invitar .boton { min-height: 38px; font-size: 13.5px; }
+.enlace-peligro { color: var(--peligro, #b91c1c); }
+.usuarios-form { display: grid; gap: 12px; }
+.usuarios-form-campos { display: grid; gap: 12px; }
+.usuario-permisos { display: grid; gap: 8px; }
+.usuario-permiso { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; padding: 12px 14px; border: 1px solid var(--linea); border-radius: 14px; cursor: pointer; }
+.usuario-permiso:has(input:checked) { border-color: var(--acento); background: color-mix(in srgb, var(--acento) 6%, transparent); }
+.usuario-permiso input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--acento); }
+.usuario-permiso span { display: grid; gap: 2px; }
+.usuario-permiso small { color: var(--gris); font-size: 12.5px; line-height: 1.45; }
+.usuario-recien { display: grid; gap: 8px; margin-top: 14px; padding: 14px; border-radius: 14px; background: color-mix(in srgb, var(--ok) 10%, transparent); }
+.usuario-recien p { margin: 0; color: var(--gris); font-size: 13.5px; }
+.perfil-solo-lectura-nota { margin: 0; }
+.perfil-solo-lectura-nota[hidden] { display: none; }
+/* Invitado sin permiso para cambiar el perfil: se ve, pero sin botones de editar */
+body.perfil-solo-lectura .perfil-hero button,
+body.perfil-solo-lectura #pp-empresa button,
+body.perfil-solo-lectura #pp-sucursales button { display: none; }
+@media (max-width: 960px) {
+    .usuarios-rejilla { grid-template-columns: minmax(0, 1fr); }
+}
