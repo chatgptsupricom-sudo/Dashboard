@@ -183,6 +183,7 @@ export async function pedidoDe(c: ClienteOdoo, id: number) {
   const ESTADO_DESPACHO: Record<string, string> = { draft: "Preparando", waiting: "Esperando mercancía", confirmed: "Esperando mercancía", assigned: "Listo para salir", done: "Despachado", cancel: "Anulado" };
   return {
     ...pedidoCorto(p),
+    facturado: p.invoice_status === "invoiced",
     // Cotización: «enRevision» = borrador (su vendedor la revisa); «aceptable» = su vendedor se la envió con los
     // precios finales y la puede aceptar desde Mi cuenta (lib/tienda-web/clientes/seguimiento.ts).
     enRevision: p.state === "draft",

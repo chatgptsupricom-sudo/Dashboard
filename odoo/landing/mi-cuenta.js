@@ -1735,7 +1735,7 @@
     const fondoDetalle = $(".detalle-fondo");
     let focoDetalle = null;
     let pedidoAbierto = null;
-    const ETAPAS = [["cotizacion", "Cotización"], ["confirmado", "Confirmado"], ["despachado", "Despachado"], ["facturado", "Facturado"]];
+    const ETAPAS = [["cotizacion", "Cotización"], ["confirmado", "Confirmado"], ["facturado", "Facturado"], ["despachado", "Despachado"]];
     function cerrarDetalle(devolver = true) {
         if (!document.body.classList.contains("detalle-abierto")) return;
         document.body.classList.remove("detalle-abierto");

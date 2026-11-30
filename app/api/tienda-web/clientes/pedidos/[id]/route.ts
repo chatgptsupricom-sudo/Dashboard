@@ -1,6 +1,7 @@
 import { conSesion } from "@/lib/tienda-web/clientes/http";
 import { seguimientoDespachos } from "@/lib/tienda-web/clientes/despachos";
 import { pedidoDe } from "@/lib/tienda-web/clientes/odoo";
+import { etapaConDespacho, NOMBRE_ETAPA } from "@/lib/tienda-web/clientes/tipos";
 import { jsonTienda, opcionesTienda } from "@/lib/tienda-web/respuesta";
 
 /** GET /api/tienda-web/clientes/pedidos/<id> — un pedido del cliente con sus líneas, facturas y despachos. */
@@ -16,10 +17,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       console.error("[tienda-web/clientes] seguimiento del despacho:", e?.message || e);
       return new Map();
     });
-    return jsonTienda({
-      ...pedido,
-      despachos: pedido.despachos.map(({ pickingId, ...d }) => ({ ...d, seguimiento: seguimiento.get(pickingId) || null })),
-    });
+    const despachos = pedido.despachos.map(({ pickingId, ...d }) => ({ ...d, seguimiento: seguimiento.get(pickingId) || null }));
+    // Arriba lo mismo que abajo: «despachado» cuando salió (Seguridad aprobó), no cuando Almacén lo validó en Odoo.
+    const etapa = etapaConDespacho(pedido.etapa, pedido.facturado, despachos.map((d) => ({
+      hayPanel: Boolean(d.seguimiento), salio: Boolean(d.seguimiento && d.seguimiento.pasos[d.seguimiento.pasos.length - 1].estado === "hecho"),
+    })));
+    return jsonTienda({ ...pedido, etapa, etapaNombre: NOMBRE_ETAPA[etapa], despachos });
   });
 }
 

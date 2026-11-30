@@ -134,8 +134,20 @@ assert.strictEqual(nucleoDocumento("J-123"), null);
 assert.strictEqual(etapaPedido({ state: "draft" }), "cotizacion");
 assert.strictEqual(etapaPedido({ state: "sent" }), "cotizacion");
 assert.strictEqual(etapaPedido({ state: "sale", delivery_status: "partial", invoice_status: "to invoice" }), "confirmado");
+// Orden de SUPRICOM: cotización → confirmado → facturado → despachado
+assert.strictEqual(etapaPedido({ state: "sale", delivery_status: "partial", invoice_status: "invoiced" }), "facturado");
+assert.strictEqual(etapaPedido({ state: "sale", delivery_status: "full", invoice_status: "invoiced" }), "despachado");
 assert.strictEqual(etapaPedido({ state: "sale", delivery_status: "full", invoice_status: "to invoice" }), "despachado");
-assert.strictEqual(etapaPedido({ state: "sale", delivery_status: "full", invoice_status: "invoiced" }), "facturado");
+// En el detalle manda el despacho del panel: Odoo lo da por despachado al mandarlo al portón, todavía no salió
+{
+  const { etapaConDespacho } = mk.exports;
+  assert.strictEqual(etapaConDespacho("despachado", true, [{ hayPanel: true, salio: false }]), "facturado");
+  assert.strictEqual(etapaConDespacho("facturado", true, [{ hayPanel: true, salio: true }]), "despachado");
+  assert.strictEqual(etapaConDespacho("confirmado", false, [{ hayPanel: true, salio: false }]), "confirmado");
+  assert.strictEqual(etapaConDespacho("despachado", true, []), "despachado");
+  assert.strictEqual(etapaConDespacho("cotizacion", false, [{ hayPanel: true, salio: true }]), "cotizacion");
+  assert.strictEqual(etapaConDespacho("facturado", true, [{ hayPanel: true, salio: true }, { hayPanel: false, salio: false }]), "facturado");
+}
 assert.strictEqual(etapaPedido({ state: "cancel", invoice_status: "invoiced" }), "anulado");
 
 // Estado de la factura

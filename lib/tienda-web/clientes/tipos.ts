@@ -55,15 +55,29 @@ export function nucleoDocumento(v: unknown): string | null {
 export type EtapaPedido = "cotizacion" | "confirmado" | "despachado" | "facturado" | "anulado";
 
 /**
- * Etapa de un pedido de Odoo para el cliente: cotización (borrador o enviada) → confirmado → despachado
- * (delivery_status = full) → facturado (invoice_status = invoiced). Lo anulado aparte.
+ * Etapa de un pedido de Odoo para el cliente, en el orden de SUPRICOM: cotización (borrador o enviada) → confirmado →
+ * facturado (invoice_status = invoiced) → despachado (delivery_status = full: lo último, sale con su factura).
+ * Lo anulado aparte. En el detalle, «despachado» lo decide el despacho del panel si lo hay (`etapaConDespacho`).
  */
 export function etapaPedido(p: { state?: string; delivery_status?: string | false; invoice_status?: string }): EtapaPedido {
   if (p.state === "cancel") return "anulado";
   if (p.state === "draft" || p.state === "sent") return "cotizacion";
-  if (p.invoice_status === "invoiced") return "facturado";
   if (p.delivery_status === "full") return "despachado";
+  if (p.invoice_status === "invoiced") return "facturado";
   return "confirmado";
+}
+
+/**
+ * La etapa del detalle de acuerdo con el seguimiento del despacho, para que arriba y abajo digan lo mismo: Almacén
+ * valida la orden en Odoo al mandarla al portón (Odoo la da por despachada antes de que salga). Con despachos del
+ * panel, «despachado» = salieron todos (Seguridad aprobó); si no, facturado o confirmado.
+ */
+export function etapaConDespacho(etapaOdoo: EtapaPedido, facturado: boolean, despachos: { hayPanel: boolean; salio: boolean }[]): EtapaPedido {
+  if (!["confirmado", "facturado", "despachado"].includes(etapaOdoo)) return etapaOdoo;
+  const delPanel = despachos.filter((d) => d.hayPanel);
+  if (!delPanel.length) return etapaOdoo;
+  if (delPanel.every((d) => d.salio) && (etapaOdoo === "despachado" || delPanel.length === despachos.length)) return "despachado";
+  return facturado ? "facturado" : "confirmado";
 }
 export const NOMBRE_ETAPA: Record<EtapaPedido, string> = {
   cotizacion: "Cotización",
