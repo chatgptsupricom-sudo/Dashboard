@@ -8,10 +8,11 @@ import { GaleriaFlyers, SOMBRA } from "@/components/banco-imagenes/GaleriaFlyers
 import { SubirFlyer, type Vinculo } from "@/components/banco-imagenes/SubirFlyer";
 import { BandejaSolicitudes } from "@/components/banco-imagenes/BandejaSolicitudes";
 import { cn } from "@/lib/utils";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 // Suben flyers y atienden solicitudes (igual que ROLES_ESCRITURA de la API). BI y
 // Marketing y Electrodomésticos usan esta pantalla solo para consultar.
-const ESCRIBEN = ["superadmin", "adminleads", "gerente de operaciones", "diseñador"];
+const ESCRIBEN = ["superadmin", "adminleads", ROL_MARKETING_CONTENIDO, "gerente de operaciones", "diseñador"];
 
 /** Banco de Flyers de AdminLeads (y Diseñador, SuperAdmin, BI): subir, revisar y atender lo que piden. */
 export default function BancoImagenesPage() {

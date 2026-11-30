@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { marcarItemsHechos, reabrirItems } from "@/lib/banco-imagenes/solicitudes";
 import { avisarAvance } from "@/lib/banco-imagenes/avisoSolicitud";
 import { getPublicOrigin } from "@/lib/publicOrigin";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 // Vendedores solo consultan (GET, desde /vendedores/banco-imagenes); subir y
 // borrar es cosa de adminleads/gerente de operaciones (y superadmin, que
@@ -18,8 +19,8 @@ import { getPublicOrigin } from "@/lib/publicOrigin";
 // lectura y escritura. Sin el en estas listas la pantalla no cargaba nada.
 // El Gerente de Marca solo consulta, y solo los flyers de sus marcas
 // (lib/gerente-marca/banco.ts).
-const ROLES_LECTURA = ["adminleads", "gerente de operaciones", "vendedor", "seller", "diseñador", ROL_BI, ROL_GERENTE_MARCA, ROL_MARKETING_ELECTRO];
-const ROLES_ESCRITURA = ["adminleads", "gerente de operaciones", "diseñador"];
+const ROLES_LECTURA = ["adminleads", ROL_MARKETING_CONTENIDO, "gerente de operaciones", "vendedor", "seller", "diseñador", ROL_BI, ROL_GERENTE_MARCA, ROL_MARKETING_ELECTRO];
+const ROLES_ESCRITURA = ["adminleads", ROL_MARKETING_CONTENIDO, "gerente de operaciones", "diseñador"];
 
 // Tamano maximo por archivo.
 const MAX_BYTES = 10 * 1024 * 1024;

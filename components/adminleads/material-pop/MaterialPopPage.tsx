@@ -28,6 +28,7 @@ import { useAuthStore } from "@/lib/stores/auth.store";
 import type { PopCategory, PopProduct, PopUom } from "@/lib/adminleads/material-pop/types";
 import { leerJson } from "@/lib/adminleads/material-pop/respuesta";
 import { cn } from "@/lib/utils";
+import { esRolContenido } from "@/lib/auth/marketingContenido";
 
 const TABS = ["catalog", "inventory", "entries", "exits", "history", "requests", "brand-clients", "alerts"];
 
@@ -51,7 +52,7 @@ export function MaterialPopPage() {
   // Inventario físico: solo el adminLeads de Valencia (y el SuperAdmin). BI y
   // Marketing y Electrodomésticos ven el módulo pero no ajustan stock.
   const rol = String(user?.role || "").toLowerCase();
-  const veInventario = rol === "superadmin" || (rol === "adminleads" && Number(user?.cids) === 9);
+  const veInventario = rol === "superadmin" || (esRolContenido(rol) && Number(user?.cids) === 9);
 
   const loadAll = useCallback(async () => {
     setLoading(true);

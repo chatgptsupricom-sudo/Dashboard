@@ -5,10 +5,12 @@ import { ROL_MARKETING_ELECTRO } from "@/lib/auth/marketingElectro";
 import { filtroBancoGerente } from "@/lib/gerente-marca/banco";
 import { ROL_GERENTE_MARCA } from "@/lib/gerente-marca/tipos";
 import { NextRequest, NextResponse } from "next/server";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 export async function GET(request: NextRequest) {
   const auth = await requireRoles(request, [
     "adminleads",
+    ROL_MARKETING_CONTENIDO,
     "gerente de operaciones",
     "vendedor",
     "seller",

@@ -222,6 +222,7 @@ const RESUMEN: Partial<Record<UserRole, string>> = {
   [UserRole.IT]: "Revisa las solicitudes de nota de crédito en el paso que le corresponde.",
   [UserRole.INTELIGENCIA_NEGOCIO]: "Consulta los tableros y reportes de las tres sedes para análisis. Su acceso es de solo lectura: no modifica datos.",
   [UserRole.GERENTE_MARCA]: "Da seguimiento al inventario, la antigüedad y las ventas de las marcas que se le asignen, en Valencia y Caracas. Su acceso es de solo lectura.",
+  [UserRole.MARKETING_CONTENIDO]: "Gestiona el contenido de marketing: plan de contenido, frecuencia CPM, banco de flyers, material POP, rotación de productos, catálogo y packing list.",
   [UserRole.MARKETING_ELECTRO]: "Consulta los tableros de ventas, marcas, inventario y marketing de las tres sedes para análisis. Su acceso es de solo lectura.",
 };
 

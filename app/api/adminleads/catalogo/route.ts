@@ -2,9 +2,10 @@ import { callOdooRPC } from "@/lib/odoo";
 import { NextRequest, NextResponse } from "next/server";
 import { requireRoles, ROLES_LEADS } from "@/lib/auth/roles";
 import { almacenSede } from "@/lib/compras/datosOdoo";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 export async function GET(request: NextRequest) {
-  const auth = await requireRoles(request, ROLES_LEADS);
+  const auth = await requireRoles(request, [...ROLES_LEADS, ROL_MARKETING_CONTENIDO]);
   if (auth.error) return auth.error;
 
   try {

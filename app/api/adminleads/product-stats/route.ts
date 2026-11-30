@@ -4,12 +4,13 @@ import { requireRoles } from "@/lib/auth/roles";
 import { ROL_BI } from "@/lib/auth/inteligenciaNegocio";
 import { conSinIntercompaniaParaBI, terminosSinIC } from "@/lib/intercompania";
 import { resolverCompanies } from "@/lib/adminleads/rotacion";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 async function leerGET(request: NextRequest) {
   // El Diseñador usa este mismo dashboard en /disenador/dashboard: ve las
   // ventas de su sucursal (cids) igual que AdminLeads. Inteligencia de
   // Negocio (y el SuperAdmin) eligen sede con `?sede=` (resolverCompanies).
-  const auth = await requireRoles(request, ["adminleads", "diseñador", ROL_BI]);
+  const auth = await requireRoles(request, ["adminleads", ROL_MARKETING_CONTENIDO, "diseñador", ROL_BI]);
   if (auth.error) return auth.error;
 
   try {

@@ -2,6 +2,7 @@ import { requireRoles, ROLES_LEADS } from "@/lib/auth/roles";
 import { payloadLeads } from "@/lib/adminleads/sucursal";
 import { agregar, cambiar, leerRotacion, quitar } from "@/lib/adminleads/rotacionEstados";
 import { NextRequest, NextResponse } from "next/server";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 export const runtime = "nodejs";
 
@@ -16,7 +17,7 @@ export const runtime = "nodejs";
 // Cada cambio queda en audit_logs (ROTACION_ESTADO): lo ve el SuperAdmin en Auditoría.
 
 async function guardia(request: NextRequest) {
-  const auth = await requireRoles(request, ROLES_LEADS);
+  const auth = await requireRoles(request, [...ROLES_LEADS, ROL_MARKETING_CONTENIDO]);
   if (auth.error) return { error: auth.error };
   auth.payload = payloadLeads(request, auth.payload);
   if (Number(auth.payload?.cids) === 7)

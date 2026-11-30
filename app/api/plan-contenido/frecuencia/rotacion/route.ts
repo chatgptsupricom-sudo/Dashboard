@@ -1,6 +1,7 @@
 import { calcularRotacion } from "@/lib/adminleads/rotacion";
 import { requireRoles } from "@/lib/auth/roles";
 import { NextRequest, NextResponse } from "next/server";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -8,6 +9,7 @@ export const maxDuration = 60;
 export async function GET(request: NextRequest) {
   const auth = await requireRoles(request, [
     "adminleads",
+    ROL_MARKETING_CONTENIDO,
     "diseñador",
     "marketing",
   ]);

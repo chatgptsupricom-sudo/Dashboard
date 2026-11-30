@@ -1,8 +1,9 @@
 import { veTodasLasSedes } from "@/lib/auth/inteligenciaNegocio";
 import { sedeElegida } from "@/lib/adminleads/sucursal";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 /** Atienden las solicitudes los mismos que suben flyers al banco (superadmin siempre entra). */
-export const ROLES_ADMIN_FLYERS = ["adminleads", "gerente de operaciones", "diseñador"];
+export const ROLES_ADMIN_FLYERS = ["adminleads", ROL_MARKETING_CONTENIDO, "gerente de operaciones", "diseñador"];
 export const ROLES_VENDEDOR_FLYERS = ["vendedor", "seller"];
 
 /**

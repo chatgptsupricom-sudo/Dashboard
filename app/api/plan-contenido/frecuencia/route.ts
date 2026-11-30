@@ -3,6 +3,7 @@ import { ROL_BI } from "@/lib/auth/inteligenciaNegocio";
 import { query } from "@/lib/db";
 import { requireRoles } from "@/lib/auth/roles";
 import { esMarcaPlan, marcaDeVista } from "@/lib/customView/marcas";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
  * llama directo a esta ruta desde el iframe, con la cookie de sesion: un plan
  * por marca+año+mes, guardado tal cual lo manda la app.
  */
-const ROLES = ["adminleads", "diseñador", ROL_BI];
+const ROLES = ["adminleads", ROL_MARKETING_CONTENIDO, "diseñador", ROL_BI];
 const MAX_BYTES = 5 * 1024 * 1024;
 
 let tablaLista = false;

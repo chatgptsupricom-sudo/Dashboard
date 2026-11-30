@@ -6,6 +6,7 @@ import { esFacturaEspecial } from "@/lib/recepcion/flujo";
 import { CARACAS, VALENCIA, claveProducto, fraccionDeRenglon } from "@/lib/recepcion/repartoSedes";
 import { asegurarTablasReparto, fraccionesCaracas } from "@/lib/recepcion/repartoSedesDatos";
 import { NextRequest, NextResponse } from "next/server";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 /**
  * GET /api/recepcion/llegadas
@@ -103,7 +104,7 @@ class Acumulador {
 }
 
 export async function GET(request: NextRequest) {
-  const auth = await requireRoles(request, ["diseñador", "adminleads"]);
+  const auth = await requireRoles(request, ["diseñador", "adminleads", ROL_MARKETING_CONTENIDO]);
   if (auth.error) return auth.error;
 
   const rol = String(auth.payload?.role || "").toLowerCase().trim();

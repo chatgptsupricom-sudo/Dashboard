@@ -102,6 +102,7 @@ import {
   Repeat,
   Warehouse,
 } from "lucide-react";
+import { esRolMarketingContenido } from "@/lib/auth/marketingContenido";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -527,6 +528,7 @@ export function Sidebar({
       case "vendedor":
         return `/${locale}/vendedores`;
       case "adminleads":
+      case "marketing y contenido":
         return `/${locale}/adminleads`;
       case "gerente_venta":
       case "gerenciaventas":
@@ -645,7 +647,7 @@ export function Sidebar({
     .filter(
       (item) =>
         allowedSections.includes(item.id) &&
-        ((item as any).adminLeadsOnly ? (userRole === "adminLeads" || userRole === "superAdmin") : true) &&
+        ((item as any).adminLeadsOnly ? (userRole === "adminLeads" || userRole === "superAdmin" || esRolMarketingContenido(userRole)) : true) &&
         // cidsOnly: el item se oculta si el rol tiene un cids asignado que no
         // coincide. superAdmin (sin cids) siempre lo ve.
         // Acepta un número o una lista de sedes (ej. [9, 10]).
@@ -705,6 +707,10 @@ export function Sidebar({
       // que él habilite entran por la ruta común /agente-ia.
       if (item.id === "agenteia" && !basePath.endsWith("/superadmin")) {
         return { ...item, href: `/${locale}/agente-ia` };
+      }
+      // Marketing y Contenido: "Dashboard" es la Rotación de productos.
+      if (item.id === "sales_dashboard" && esRolMarketingContenido(userRole)) {
+        return { ...item, label: "Rotación de productos", href: `${basePath}${item.slug}` };
       }
       if (item.id === "catalogo_disenador" && userRole?.toLowerCase().trim() === "adminleads") {
         return {

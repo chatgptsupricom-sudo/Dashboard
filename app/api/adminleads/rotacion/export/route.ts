@@ -8,6 +8,7 @@ import {
 import { NextRequest, NextResponse } from "next/server";
 import { requireRoles, ROLES_LEADS } from "@/lib/auth/roles";
 import { conSinIntercompaniaParaBI } from "@/lib/intercompania";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -27,7 +28,7 @@ const ESTADO_LABEL: Record<EstadoRotacion, string> = {
  * venta; el costo solo para SuperAdmin e Inteligencia de Negocio.
  */
 async function leerGET(request: NextRequest) {
-  const auth = await requireRoles(request, ROLES_LEADS);
+  const auth = await requireRoles(request, [...ROLES_LEADS, ROL_MARKETING_CONTENIDO]);
   if (auth.error) return auth.error;
 
   try {
