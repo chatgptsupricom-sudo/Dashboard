@@ -24,7 +24,7 @@
 <link rel="stylesheet" href="estilos.css?v=20261126c">
 <link rel="stylesheet" href="tienda.css?v=20261125o">
 <link rel="stylesheet" href="cuenta.css?v=20261130b">
-<link rel="stylesheet" href="mi-cuenta.css?v=20261130f">
+<link rel="stylesheet" href="mi-cuenta.css?v=20261130h">
 </head>
 <body data-pagina="mi-cuenta">
 <a class="saltar" href="#contenido">Saltar al contenido</a>
@@ -279,6 +279,14 @@
                             <div class="tabla-cuerpo pedidos-lista" role="rowgroup"></div>
                         </div>
                         <div class="panel-paginas" data-paginas="pedidos"></div>
+                    </div>
+                    <!-- Reclamos de pedido (se hacen desde el detalle de un pedido facturado); solo aparece si tiene alguno -->
+                    <div class="tabla-caja reclamos-bloque" hidden>
+                        <div class="tabla-barra"><h2 class="tabla-titulo">Reclamos de pedido</h2></div>
+                        <div class="tabla tabla-reclamos" role="table" aria-label="Reclamos de pedido">
+                            <div class="tabla-cabeza" role="row"><span role="columnheader">Reclamo</span><span role="columnheader">Motivo y productos</span><span role="columnheader">Estado</span><span role="columnheader">En qué va</span></div>
+                            <div class="tabla-cuerpo reclamos-lista" role="rowgroup"></div>
+                        </div>
                     </div>
                 </div>
 
@@ -578,6 +586,6 @@
 </div>
 
 <script src="datos.js?v=20261125o"></script>
-<script src="vivo.js?v=20261125o" data-despues="app.js?v=20261130b,mi-cuenta.js?v=20261130g"></script>
+<script src="vivo.js?v=20261125o" data-despues="app.js?v=20261130b,mi-cuenta.js?v=20261130k"></script>
 </body>
 </html>

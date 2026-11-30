@@ -1043,6 +1043,7 @@
 
     /* ---- Diálogo: editar una razón social o una sucursal (con mapa), o confirmar */
     const dialogo = $(".perfil-dialogo");
+    document.body.append(dialogo); // fuera de la vista Perfil: también lo abre el reclamo desde el detalle de un pedido
     let alCerrarDialogo = null;
     dialogo.addEventListener("close", () => { const f = alCerrarDialogo; alCerrarDialogo = null; if (f) f(); });
     dialogo.addEventListener("click", (ev) => { if (ev.target === dialogo) dialogo.close(); }); // tocar afuera
@@ -1713,6 +1714,7 @@
         if (historial && location.hash !== `#${nombre}`) history.replaceState(null, "", nombre === "resumen" ? location.pathname + location.search : `#${nombre}`);
         if (nombre === "resumen" && !cargadas.has("resumen")) { cargadas.add("resumen"); cargarResumen(); }
         if (nombre === "pedidos" || nombre === "facturas") { cargadas.add(nombre); cargarLista(nombre); }
+        if (nombre === "pedidos") pintarReclamos();
         if (nombre === "rma" && !cargadas.has("rma")) { cargadas.add("rma"); cargarCasos(); if (!cargadas.has("perfil")) { cargadas.add("perfil"); cargarPerfil(); } }
         if (nombre === "perfil" && !cargadas.has("perfil")) { cargadas.add("perfil"); cargarPerfil(); }
         window.scrollTo({ top: 0, behavior: "auto" });
@@ -1746,7 +1748,7 @@
     $(".detalle-cerrar").addEventListener("click", () => cerrarDetalle());
     fondoDetalle.addEventListener("click", () => cerrarDetalle());
     document.addEventListener("keydown", (ev) => {
-        if (!document.body.classList.contains("detalle-abierto") || document.body.classList.contains("carrito-abierto")) return;
+        if (!document.body.classList.contains("detalle-abierto") || document.body.classList.contains("carrito-abierto") || dialogo.open) return;
         if (ev.key === "Escape") { ev.preventDefault(); cerrarDetalle(); return; }
         if (ev.key !== "Tab") return;
         const enfocables = $$("button, a[href]", detalle).filter((e) => !e.disabled && e.offsetParent !== null);
@@ -1820,10 +1822,194 @@
         if (p.facturas.length) {
             bloques.push(crear("h3", { class: "detalle-sub", text: "Facturas" }), crear("ul", { class: "detalle-docs" }, p.facturas.map((f) => crear("li", {}, [crear("span", { text: `${f.nota ? "Nota de crédito " : ""}${f.numero}` }), crear("span", { text: `${fecha(f.fecha)} · ${dinero(f.total)}` })]))));
         }
+        bloques.push(...cajaReclamo(p));
         $(".detalle-cuerpo").replaceChildren(...bloques);
         const repetibles = p.lineas.filter((l) => l.codigo);
         $(".detalle-repetir").disabled = !repetibles.length;
     }
+    /* ---- Reclamo de pedido: algo salió mal con un pedido facturado (faltó mercancía, llegó otra cosa, error en el
+       precio, devolución). Para el cliente es un reclamo; por dentro entra al flujo de aprobación del panel
+       (app/api/tienda-web/clientes/reclamos). Nada de montos aquí. */
+    let reclamosCache = null;
+    const misReclamos = () => {
+        if (!reclamosCache) {
+            reclamosCache = llamar("reclamos").then((r) => {
+                if (!r.ok) { reclamosCache = null; return []; }
+                return r.datos.reclamos || [];
+            });
+        }
+        return reclamosCache;
+    };
+    const TONO_RECLAMO = { en_revision: "proceso", aprobada: "proceso", emitida: "listo", rechazada: "alerta" };
+    const resumenProductos = (x) => [x.productos[0] ? `${x.productos[0].producto} × ${cantidad(x.productos[0].cantidad)}` : "", x.productos.length > 1 ? `y ${x.productos.length - 1} más` : ""].filter(Boolean).join(" ");
+    const notaReclamo = (x) => (x.etapa === "rechazada" ? `No procede${x.motivoRechazo ? `: ${x.motivoRechazo}` : "."}`
+        : x.etapa === "emitida" ? `Resuelto${x.documento ? ` con el documento ${x.documento}` : ""}. Ya está aplicado a tu cuenta.`
+        : x.etapa === "aprobada" ? "Lo aprobamos: estamos aplicándolo a tu cuenta."
+        : "Nuestro equipo lo está revisando. Aquí ves en qué va.");
+    const insigniaReclamo = (x) => crear("span", { class: `insignia insignia-rma-${TONO_RECLAMO[x.etapa] || "espera"}`, text: x.etapaNombre });
+    const itemReclamo = (x) => crear("li", { class: "reclamo-item" }, [
+        crear("div", { class: "reclamo-cabeza" }, [crear("strong", { text: `Reclamo ${x.numero}` }), insigniaReclamo(x)]),
+        crear("small", { text: [fecha(x.fecha), x.motivo, resumenProductos(x)].filter(Boolean).join(" · ") }),
+        crear("p", { class: "reclamo-nota", text: notaReclamo(x) }),
+    ]);
+    // La lista de la vista Pedidos (solo aparece si tiene alguno).
+    const pintarReclamos = async () => {
+        const bloque = $(".reclamos-bloque");
+        if (!bloque) return;
+        const rs = await misReclamos();
+        bloque.hidden = !rs.length;
+        $(".reclamos-lista").replaceChildren(...rs.map((x) => crear("div", { class: "fila fila-reclamo", role: "row" }, [
+            celda("c-numero", [crear("span", { class: "c-numero-texto" }, [crear("strong", { text: `Reclamo ${x.numero}` }), crear("small", { text: [fecha(x.fecha), x.factura ? `Factura ${x.factura}` : ""].filter(Boolean).join(" · ") })])]),
+            celda("c-equipos", [crear("span", { class: "c-numero-texto" }, [crear("strong", { text: x.motivo || "Reclamo" }), crear("small", { text: resumenProductos(x) })])]),
+            celda("c-estado", [insigniaReclamo(x)]),
+            celda("c-nota", [notaReclamo(x)]),
+        ])));
+    };
+    // En el detalle de un pedido facturado: el botón y los reclamos que ya hizo de sus facturas.
+    function cajaReclamo(p) {
+        const facturas = p.facturas.filter((f) => !f.nota);
+        if (!facturas.length || !["facturado", "despachado"].includes(p.etapa)) return [];
+        const ids = new Set(facturas.map((f) => f.id));
+        const lista = crear("ul", { class: "reclamos-del-pedido", "aria-label": "Tus reclamos de este pedido", hidden: true });
+        misReclamos().then((rs) => {
+            const del = rs.filter((x) => ids.has(x.facturaId));
+            if (!del.length || pedidoAbierto !== p) return;
+            lista.replaceChildren(...del.map(itemReclamo));
+            lista.hidden = false;
+        });
+        return [crear("div", { class: "detalle-reclamo" }, [
+            crear("div", {}, [
+                crear("strong", { text: "¿Algo salió mal con este pedido?" }),
+                crear("p", { text: "Si te faltó mercancía, llegó un producto distinto, hay un error en el precio o necesitas devolver algo, haz un reclamo y nuestro equipo lo revisa." }),
+            ]),
+            boton("boton boton-claro detalle-reclamar", ["Hacer un reclamo"], () => abrirReclamo(p, facturas)),
+            lista,
+        ])];
+    }
+    const TEL_RECLAMO = "supricom-reclamo-telefono";
+    const leerGuardado = (k) => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
+    const guardarLocal = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento: no pasa nada */ } };
+    function abrirReclamo(p, facturas) {
+        let facturaId = facturas[0].id;
+        const zonaProductos = crear("div", { class: "reclamo-productos" });
+        const error = crear("p", { class: "cuenta-fallo", role: "alert", hidden: true });
+        const motivo = crear("select", { id: "rc-motivo", class: "selector" }, [crear("option", { value: "", text: "Elige el motivo" })]);
+        const detalleTxt = crear("textarea", { id: "rc-detalle", rows: 4, maxlength: 2000, placeholder: "Qué pasó, cuándo lo notaste y qué esperas que hagamos." });
+        const telefono = crear("input", { id: "rc-telefono", type: "tel", inputmode: "tel", maxlength: 30, autocomplete: "tel", placeholder: "0414-1234567", value: leerGuardado(TEL_RECLAMO) });
+        for (const x of [motivo, detalleTxt, telefono]) { x.addEventListener("input", () => limpiarError(x)); x.addEventListener("change", () => limpiarError(x)); }
+        const enviar = crear("button", { type: "submit", class: "boton boton-tinta cuenta-boton", text: "Enviar reclamo", disabled: true });
+        let productos = [];
+
+        const pintarProductos = (lista) => {
+            productos = lista.map((x) => ({ ...x, elegido: false, pedir: 1, serialesElegidos: new Set(), serialesTexto: "" }));
+            if (!productos.length) { zonaProductos.replaceChildren(crear("p", { class: "campo-ayuda", text: "Esta factura no tiene productos para reclamar." })); return; }
+            zonaProductos.replaceChildren(...productos.map((x, i) => {
+                const sin = x.disponible <= 0;
+                const extra = crear("div", { class: "reclamo-extra", hidden: true });
+                const marcar = crear("input", { type: "checkbox", id: `rc-p-${i}`, disabled: sin });
+                if (x.con_serial && x.seriales.length) {
+                    extra.append(crear("p", { class: "campo-ayuda", text: "Marca los seriales del reclamo:" }), crear("div", { class: "reclamo-seriales" }, x.seriales.map((s, j) => {
+                        const c = crear("input", { type: "checkbox", id: `rc-s-${i}-${j}`, disabled: s.ocupado });
+                        c.addEventListener("change", () => { if (c.checked) x.serialesElegidos.add(s.serial); else x.serialesElegidos.delete(s.serial); });
+                        return crear("label", { class: "reclamo-serial", for: `rc-s-${i}-${j}` }, [c, crear("span", { text: s.serial }), ...(s.ocupado ? [crear("small", { text: "ya en otro reclamo" })] : [])]);
+                    })));
+                } else if (x.con_serial) {
+                    const t = crear("input", { id: `rc-st-${i}`, maxlength: 400, placeholder: "Serial o seriales, separados por coma" });
+                    t.addEventListener("input", () => { x.serialesTexto = t.value; });
+                    extra.append(campo(`rc-st-${i}`, "Seriales", t));
+                } else {
+                    const n = crear("input", { id: `rc-c-${i}`, type: "number", min: 1, max: x.disponible, step: 1, value: 1, inputmode: "numeric" });
+                    n.addEventListener("input", () => { x.pedir = Number(n.value); });
+                    extra.append(campo(`rc-c-${i}`, `Cantidad (hasta ${cantidad(x.disponible)})`, n));
+                }
+                marcar.addEventListener("change", () => {
+                    x.elegido = marcar.checked;
+                    extra.hidden = !marcar.checked;
+                    error.hidden = true;
+                });
+                return crear("div", { class: `reclamo-producto${sin ? " sin-disponible" : ""}` }, [
+                    crear("label", { class: "reclamo-marca", for: `rc-p-${i}` }, [marcar, crear("span", { class: "reclamo-nombre" }, [
+                        crear("strong", { text: x.producto }),
+                        crear("small", { text: [x.codigo, `facturado ${cantidad(x.cantidad)}`, sin ? "ya está en otro reclamo" : ""].filter(Boolean).join(" · ") }),
+                    ])]),
+                    extra,
+                ]);
+            }));
+        };
+        const cargarProductos = async () => {
+            enviar.disabled = true;
+            zonaProductos.replaceChildren(crear("p", { class: "campo-ayuda", role: "status", text: "Buscando los productos de la factura…" }));
+            const r = await llamar(`reclamos/productos?factura=${facturaId}`);
+            if (r.status === 401) return;
+            if (!r.ok) {
+                zonaProductos.replaceChildren(
+                    crear("p", { class: "cuenta-fallo", role: "alert", text: r.datos.error || "No pudimos leer la factura. Intenta de nuevo." }),
+                    ...(vendedorDe(p.sede.id) ? [botonVendedor(p.sede.id, `Hola, te escribo por un reclamo del pedido ${p.numero}.`, "boton boton-claro")] : []),
+                );
+                return;
+            }
+            if (motivo.options.length === 1) motivo.append(...(r.datos.motivos || []).map((m) => crear("option", { value: m.id, text: m.nombre })));
+            pintarProductos(r.datos.productos || []);
+            enviar.disabled = !productos.some((x) => x.disponible > 0);
+        };
+
+        let cabezaFactura;
+        if (facturas.length > 1) {
+            const s = crear("select", { id: "rc-factura", class: "selector" }, facturas.map((f) => crear("option", { value: f.id, text: `${f.numero} · ${fecha(f.fecha)}` })));
+            s.addEventListener("change", () => { facturaId = Number(s.value); cargarProductos(); });
+            cabezaFactura = campo("rc-factura", "Factura", s);
+        } else {
+            cabezaFactura = crear("p", { class: "pd-sobre", text: `Factura ${facturas[0].numero} · ${fecha(facturas[0].fecha)}` });
+        }
+
+        const form = crear("form", { class: "pd-cuerpo reclamo-form", novalidate: true }, [
+            cabezaFactura,
+            crear("h3", { class: "pd-sub", text: "¿Qué productos?" }),
+            zonaProductos,
+            crear("h3", { class: "pd-sub", text: "Cuéntanos qué pasó" }),
+            campo("rc-motivo", "Motivo", motivo),
+            campo("rc-detalle", "Detalle", detalleTxt, "Al menos 15 caracteres."),
+            campo("rc-telefono", "Teléfono de contacto", telefono, "Por si necesitamos llamarte para resolverlo."),
+            error,
+            crear("div", { class: "form-pie" }, [boton("boton boton-claro", ["Cancelar"], () => dialogo.close()), enviar]),
+        ]);
+        form.addEventListener("submit", async (ev) => {
+            ev.preventDefault();
+            error.hidden = true;
+            const fallo = (texto) => { error.textContent = texto; error.hidden = false; };
+            const elegidos = productos.filter((x) => x.elegido);
+            if (!elegidos.length) return fallo("Marca al menos un producto.");
+            const lineas = [];
+            for (const x of elegidos) {
+                const seriales = !x.con_serial ? [] : x.seriales.length ? [...x.serialesElegidos] : x.serialesTexto.split(/[,;\n]+/).map((s) => s.trim()).filter(Boolean);
+                if (x.con_serial && !seriales.length) return fallo(`Indica el serial de ${x.producto}.`);
+                const cant = x.con_serial ? seriales.length : Math.floor(x.pedir);
+                if (!(cant >= 1) || cant > x.disponible) return fallo(`La cantidad de ${x.producto} va de 1 a ${cantidad(x.disponible)}.`);
+                lineas.push({ linea_id: x.linea_id, cantidad: cant, seriales });
+            }
+            if (!motivo.value) { marcarError(motivo, "Elige el motivo."); return motivo.focus(); }
+            if (detalleTxt.value.trim().length < 15) { marcarError(detalleTxt, "Cuéntanos con un poco más de detalle (al menos 15 caracteres)."); return detalleTxt.focus(); }
+            if (telefono.value.replace(/\D/g, "").length < 7) { marcarError(telefono, "Escribe un teléfono de contacto."); return telefono.focus(); }
+            enviar.disabled = true;
+            enviar.textContent = "Enviando…";
+            const r = await llamar("reclamos", { metodo: "POST", cuerpo: { factura_id: facturaId, lineas, motivo: motivo.value, detalle: detalleTxt.value.trim(), telefono: telefono.value.trim() } });
+            if (r.status === 401) return;
+            if (!r.ok) {
+                enviar.disabled = false;
+                enviar.textContent = "Enviar reclamo";
+                return fallo(r.datos.error || "No pudimos enviar el reclamo. Intenta de nuevo.");
+            }
+            guardarLocal(TEL_RECLAMO, telefono.value.trim());
+            dialogo.close();
+            reclamosCache = null;
+            pintarReclamos();
+            avisoListo(`Reclamo ${r.datos.numero} enviado. Síguelo en Pedidos.`);
+            if (pedidoAbierto && pedidoAbierto.id === p.id) abrirDetalle(p.id, focoDetalle);
+        });
+        abrirDialogo(`Reclamo del pedido ${p.numero}`, form, { ancho: true });
+        cargarProductos();
+    }
+
     // Cotización: si su vendedor ya se la envió con los precios finales, la acepta aquí (se confirma como pedido en
     // Odoo, app/api/tienda-web/clientes/pedidos/<id>/aceptar); si está en borrador, su vendedor todavía la revisa.
     function cajaCotizacion(p) {

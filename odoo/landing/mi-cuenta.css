@@ -946,3 +946,38 @@ button.fila:hover .fotos-pila > * { transform: none; }
 .perfil-rif .garantia { font: 800 12px Manrope, system-ui, sans-serif; }
 .perfil-nota-odoo { display: flex; align-items: center; gap: 8px; color: var(--gris); font-size: 14px; }
 .perfil-nota-odoo .icono-linea { color: var(--ok); }
+
+/* Reclamo de pedido: caja en el detalle, diálogo y lista en Pedidos */
+.detalle-reclamo { display: grid; gap: 12px; margin-top: 6px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--linea); background: var(--fondo); }
+.detalle-reclamo strong { display: block; font-size: 15px; }
+.detalle-reclamo p { margin-top: 2px; color: var(--gris); font-size: 13.5px; line-height: 1.5; }
+.detalle-reclamo > .boton { justify-self: start; }
+.reclamos-del-pedido { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.reclamos-del-pedido[hidden] { display: none; }
+.reclamo-item { display: grid; gap: 4px; padding-top: 10px; border-top: 1px solid var(--linea); }
+.reclamo-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.reclamo-item small { color: var(--gris); font-size: 12.5px; }
+.detalle-reclamo .reclamo-item .reclamo-nota { margin: 0; color: var(--tinta); font-size: 13.5px; }
+.reclamo-productos { display: grid; gap: 8px; }
+.reclamo-producto { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--linea); border-radius: 14px; background: var(--superficie); }
+.reclamo-producto:has(.reclamo-marca input:checked) { border-color: var(--acento); }
+.reclamo-producto.sin-disponible { opacity: .6; }
+.reclamo-marca { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 10px; align-items: start; cursor: pointer; }
+.reclamo-marca input, .reclamo-serial input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--acento); }
+.reclamo-nombre { display: grid; gap: 2px; }
+.reclamo-nombre strong { font-size: 14.5px; }
+.reclamo-nombre small { color: var(--gris); font-size: 12.5px; font-family: "JetBrains Mono", monospace; }
+.reclamo-extra { display: grid; gap: 8px; padding-left: 30px; }
+.reclamo-extra[hidden] { display: none; }
+.reclamo-extra input[type=number] { max-width: 140px; }
+.reclamo-seriales { display: flex; flex-wrap: wrap; gap: 8px; }
+.reclamo-serial { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--linea); border-radius: 999px; font-family: "JetBrains Mono", monospace; font-size: 13px; cursor: pointer; }
+.reclamo-serial small { font-family: inherit; color: var(--gris); font-size: 11.5px; }
+.reclamo-form select, .reclamo-form textarea { width: 100%; }
+.tabla-reclamos { --columnas: minmax(190px, 1fr) minmax(220px, 1.5fr) minmax(120px, .7fr) minmax(220px, 1.4fr); }
+.tabla-reclamos .c-nota { color: var(--gris); font-size: 13.5px; line-height: 1.45; }
+.reclamos-bloque[hidden] { display: none; }
+@media (max-width: 960px) {
+    .tabla-reclamos .fila { grid-template-areas: "numero estado" "equipos equipos" "nota nota"; }
+    .tabla-reclamos .c-nota { grid-area: nota; }
+}
