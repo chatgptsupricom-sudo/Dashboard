@@ -152,6 +152,14 @@ assert.strictEqual(diasDeAtraso(false, hoyF), null);
 
 // Antigüedad de la deuda y avance del despacho
 const { tramoDeuda, avanceDespacho } = mk.exports;
+// Crédito: disponible nunca negativo, lo que se pasó aparte, un saldo a favor no suma cupo, sin cupo = contado
+{
+  const { resumenCredito } = mk.exports;
+  assert.deepStrictEqual(resumenCredito(5000, 1250.456), { cupo: 5000, usado: 1250.46, disponible: 3749.54, excedido: 0, usoPct: 25, conCredito: true });
+  assert.deepStrictEqual(resumenCredito(1000, 1300), { cupo: 1000, usado: 1300, disponible: 0, excedido: 300, usoPct: 130, conCredito: true });
+  assert.strictEqual(resumenCredito(1000, -200).disponible, 1000);
+  assert.deepStrictEqual(resumenCredito(0, 500), { cupo: 0, usado: 500, disponible: 0, excedido: 500, usoPct: null, conCredito: false });
+}
 // Seguimiento de cotizaciones: en qué va y qué aviso toca (solo hacia adelante; anulada una vez; nada al final)
 {
   const { hitoPedido, avisoPendiente } = mk.exports;

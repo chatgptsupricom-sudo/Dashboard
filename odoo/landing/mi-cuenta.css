@@ -196,6 +196,27 @@ body.detalle-abierto .detalle-pedido { transform: none; visibility: visible; tra
 .etapas li.actual { color: var(--tinta); }
 .etapas li.actual .etapa-punto { border-color: var(--acento); box-shadow: 0 0 0 5px color-mix(in srgb, var(--acento) 20%, transparent); background: var(--superficie); }
 .detalle-anulado { display: flex; }
+/* Crédito por sede en Estado de cuenta: disponible, usado, cupo, barra de uso y el próximo vencimiento */
+.credito-grilla { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-bottom: 18px; }
+.credito-sede { display: grid; gap: 12px; padding: 18px; border: 1px solid var(--linea); border-radius: 18px; background: var(--superficie); }
+.credito-cabeza { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.credito-plazo { padding: 3px 10px; border-radius: 999px; background: var(--fondo); color: var(--gris); font-size: 12.5px; font-weight: 600; }
+.credito-cifras { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 10px; }
+.credito-cifras small { display: block; color: var(--gris); font-size: 12px; }
+.credito-cifras strong { display: block; font-size: 16px; font-variant-numeric: tabular-nums; }
+.credito-cifras .credito-disponible { font-size: 26px; letter-spacing: -.02em; color: var(--ok); }
+.credito-barra { height: 10px; border-radius: 999px; background: var(--fondo); overflow: hidden; }
+.credito-barra span { display: block; height: 100%; border-radius: inherit; background: var(--acento); }
+.credito-alto .credito-barra span { background: var(--aviso); }
+.credito-alto .credito-disponible { color: var(--aviso); }
+.credito-excedido { border-color: color-mix(in srgb, #B42318 40%, var(--linea)); }
+.credito-excedido .credito-barra span { background: #B42318; }
+.credito-excedido .credito-disponible { color: #B42318; }
+.credito-proximo { display: grid; gap: 2px; padding-top: 10px; border-top: 1px solid var(--linea); }
+.credito-proximo span, .credito-proximo small { color: var(--gris); font-size: 12.5px; }
+.credito-proximo strong { font-size: 15px; }
+.credito-contado { font-size: 22px; font-weight: 800; letter-spacing: -.01em; }
+@media (max-width: 420px) { .credito-cifras { grid-template-columns: 1fr 1fr; } .credito-cifras > div:first-child { grid-column: 1 / -1; } }
 /* Cotización en el detalle: en revisión (borrador) o lista para aceptar (su vendedor se la envió) */
 .detalle-cotizacion { display: grid; gap: 12px; margin: 4px 0 2px; padding: 14px 16px; border-radius: 14px; border: 1px solid var(--linea); background: var(--fondo); }
 .detalle-cotizacion strong { display: block; font-size: 15px; }

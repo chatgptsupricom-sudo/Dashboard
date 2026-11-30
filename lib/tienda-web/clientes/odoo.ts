@@ -7,7 +7,7 @@ import { cachear, hoyCaracas } from "@/lib/compras/datosOdoo";
 import { nombreBonito } from "@/lib/tienda-web/tipos";
 import {
   claveDocumento, COMPANIAS_TIENDA, nucleoDocumento, diasDeAtraso, esCorreoInterno, estadoFactura, etapaPedido, NOMBRE_ESTADO_FACTURA,
-  NOMBRE_ETAPA, redondear, SEDE_DE_COMPANIA, TRAMOS_DEUDA, tramoDeuda, avanceDespacho, type TramoDeuda,
+  NOMBRE_ETAPA, redondear, resumenCredito, SEDE_DE_COMPANIA, TRAMOS_DEUDA, tramoDeuda, avanceDespacho, type TramoDeuda,
 } from "./tipos";
 
 const CONTEXTO = { allowed_company_ids: COMPANIAS_TIENDA };
@@ -219,9 +219,11 @@ export async function facturasDe(c: ClienteOdoo, f: FiltroFacturas) {
   const base: any[] = [["partner_id", "child_of", c.partners], ["move_type", "in", ["out_invoice", "out_refund"]], ["state", "=", "posted"], ["company_id", "in", COMPANIAS_TIENDA]];
   const campos = ["id", "name", "move_type", "invoice_date", "invoice_date_due", "amount_total_signed", "amount_residual_signed", "payment_state", "company_id", "invoice_origin", "ref"];
   // Lo abierto entero (para el estado de cuenta) y lo pagado del último año.
-  const [abiertas, pagadas] = await Promise.all([
+  const [abiertas, pagadas, credito] = await Promise.all([
     leer<any[]>("account.move", [...base, ["amount_residual", "!=", 0]], { fields: campos, order: "invoice_date desc, id desc", limit: 2000 }),
     leer<any[]>("account.move", [...base, ["amount_residual", "=", 0], ["invoice_date", ">=", haceUnAno]], { fields: campos, order: "invoice_date desc, id desc", limit: 1000 }),
+    // Si el crédito no se puede leer, el estado de cuenta sale igual (sin la tarjeta de crédito).
+    creditoDe(c).catch((e) => { console.error("[tienda-web/clientes] crédito:", e?.message || e); return []; }),
   ]);
   const todas = [...(abiertas || []), ...(pagadas || [])].map((x) => {
     const estado = estadoFactura({ move_type: x.move_type, payment_state: x.payment_state, amount_residual: x.amount_residual_signed, invoice_date_due: x.invoice_date_due }, hoy);
@@ -269,7 +271,10 @@ export async function facturasDe(c: ClienteOdoo, f: FiltroFacturas) {
     && (!f.estado || (f.estado === "abiertas" ? x.saldo > 0 : x.estado === f.estado))
     && (!q || x.numero.toLowerCase().includes(q) || x.pedido.toLowerCase().includes(q)));
   const pagina = Math.max(1, Math.min(500, Number(f.pagina) || 1));
+  // Al crédito de cada sede se le suma su próximo vencimiento (lo más pronto que no está vencido).
+  const proximoDe = (sid: string) => (cuenta.get(sid)?.proximos || []).slice().sort((a, b) => a.vence.localeCompare(b.vence))[0] || null;
   return {
+    credito: credito.map((x) => ({ ...x, proximo: proximoDe(x.sede.id) })),
     estadoDeCuenta: [...cuenta.values()].map((s) => ({
       ...s,
       saldo: redondear(s.saldo),
@@ -292,6 +297,36 @@ export async function resumenDe(c: ClienteOdoo) {
     facturasDe(c, { estado: "abiertas" }),
   ]);
   return { pedidosAbiertos: Number(abiertos) || 0, ultimosPedidos: await conLineas(ultimos), estadoDeCuenta: facturas.estadoDeCuenta };
+}
+
+/* ------------------------------------------------------------------ Crédito */
+/**
+ * Su crédito en cada sede donde tiene ficha: cupo = `credit_limit` de su ficha (company_dependent: se lee con esa
+ * sede activa; con varias fichas, el mayor), plazo de pago, y usado = lo que debe en esa sede, la misma cuenta que
+ * hace Odoo para «Total por cobrar» y la sección Sobregiro de CxC (lib/cxc/sobregiro.ts): `amount_residual` de sus
+ * apuntes por cobrar publicados y sin conciliar (un anticipo sin aplicar resta). Disponible y excedido con
+ * `resumenCredito`. Vencido = lo que pasó su vencimiento.
+ */
+export async function creditoDe(c: ClienteOdoo) {
+  const hoy = hoyCaracas();
+  const fichas = (await leer<any[]>("res.partner", [["id", "in", c.partners]], { fields: ["id", "company_id"] })) || [];
+  const salida = [];
+  for (const cid of COMPANIAS_TIENDA) {
+    const ids = fichas.filter((f) => Number(f.company_id?.[0]) === cid).map((f) => f.id as number);
+    if (!ids.length) continue;
+    const ctx = { allowed_company_ids: [cid, ...COMPANIAS_TIENDA.filter((x) => x !== cid)] };
+    const abiertos = [["partner_id", "child_of", ids], ["company_id", "=", cid], ["account_id.account_type", "=", "asset_receivable"], ["parent_state", "=", "posted"], ["reconciled", "=", false]];
+    const [datos, usado, vencido] = await Promise.all([
+      callOdooRPCEstricto<any[]>("res.partner", "read", [ids, ["credit_limit", "property_payment_term_id"]], { context: ctx }),
+      callOdooRPCEstricto<any[]>("account.move.line", "read_group", [abiertos, ["amount_residual:sum"], ["company_id"]], { lazy: false, context: ctx }),
+      callOdooRPCEstricto<any[]>("account.move.line", "read_group", [[...abiertos, ["amount_residual", ">", 0], ["date_maturity", "<", hoy]], ["amount_residual:sum"], ["company_id"]], { lazy: false, context: ctx }),
+    ]);
+    const cupo = Math.max(0, ...(datos || []).map((d) => Number(d.credit_limit) || 0));
+    const plazo = (datos || []).find((d) => d.property_payment_term_id)?.property_payment_term_id?.[1] || "";
+    const suma = (g: any[] | null) => (g || []).reduce((t, x) => t + (Number(x.amount_residual) || 0), 0);
+    salida.push({ sede: SEDE_DE_COMPANIA[cid], plazo: String(plazo), vencido: redondear(suma(vencido)), ...resumenCredito(cupo, suma(usado)) });
+  }
+  return salida;
 }
 
 /* ------------------------------------------------------------------ Perfil */
