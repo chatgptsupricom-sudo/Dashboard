@@ -24,7 +24,7 @@
 <link rel="stylesheet" href="estilos.css?v=20261126c">
 <link rel="stylesheet" href="tienda.css?v=20261125o">
 <link rel="stylesheet" href="cuenta.css?v=20261130b">
-<link rel="stylesheet" href="mi-cuenta.css?v=20261130b">
+<link rel="stylesheet" href="mi-cuenta.css?v=20261130c">
 </head>
 <body data-pagina="mi-cuenta">
 <a class="saltar" href="#contenido">Saltar al contenido</a>
@@ -289,7 +289,7 @@
                             <h1 class="vista-titulo">Estado de cuenta</h1>
                             <p class="vista-nota panel-conteo" role="status"></p>
                         </div>
-                        <button type="button" class="boton boton-claro imprimir-cuenta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 18H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg>Imprimir</button>
+                        <button type="button" class="boton boton-claro imprimir-cuenta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 18H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg>Imprimir o guardar en PDF</button>
                     </header>
                     <div class="estado-cuenta"></div>
                     <div class="tabla-caja">
@@ -313,7 +313,7 @@
                             </div>
                         </form>
                         <div class="tabla tabla-facturas" role="table" aria-label="Facturas">
-                            <div class="tabla-cabeza" role="row"><span role="columnheader">Factura</span><span role="columnheader">Emitida</span><span role="columnheader">Vence</span><span role="columnheader">Estado</span><span role="columnheader" class="a-la-derecha">Total</span><span role="columnheader" class="a-la-derecha">Saldo</span></div>
+                            <div class="tabla-cabeza" role="row"><span role="columnheader">Factura</span><span role="columnheader">Emitida</span><span role="columnheader">Vence</span><span role="columnheader">Estado</span><span role="columnheader" class="a-la-derecha">Total</span><span role="columnheader" class="a-la-derecha">Saldo</span><span role="columnheader"><span class="solo-lectores">PDF</span></span></div>
                             <div class="tabla-cuerpo facturas-lista" role="rowgroup"></div>
                         </div>
                         <div class="panel-paginas" data-paginas="facturas"></div>
@@ -578,6 +578,6 @@
 </div>
 
 <script src="datos.js?v=20261125o"></script>
-<script src="vivo.js?v=20261125o" data-despues="app.js?v=20261130b,mi-cuenta.js?v=20261130b"></script>
+<script src="vivo.js?v=20261125o" data-despues="app.js?v=20261130b,mi-cuenta.js?v=20261130c"></script>
 </body>
 </html>

@@ -226,6 +226,39 @@
         b.addEventListener("click", () => abrirDetalle(p.id, b));
         return b;
     };
+    // La factura en PDF, como la imprime Odoo (app/api/tienda-web/clientes/facturas/<id>/pdf). Va con el token: se
+    // baja con fetch y se abre en otra pestaña (en el teléfono, se descarga). Odoo tarda unos segundos la primera vez.
+    const botonPdf = (f) => {
+        const b = crear("button", { type: "button", class: "boton-pdf", "aria-label": `Descargar la factura ${f.numero} en PDF`, title: "Descargar en PDF" }, [
+            crear("span", { class: "boton-pdf-icono", "aria-hidden": "true", text: "PDF" }),
+        ]);
+        b.addEventListener("click", async () => {
+            if (b.classList.contains("cargando")) return;
+            b.classList.add("cargando");
+            b.setAttribute("aria-busy", "true");
+            // La pestaña se abre ya (si no, el navegador bloquea la ventana que abre después de esperar).
+            const ventana = window.matchMedia("(max-width: 640px)").matches ? null : window.open("", "_blank");
+            try {
+                const r = await fetch(`${api}/clientes/facturas/${f.id}/pdf`, { headers: { Authorization: `Bearer ${tokenEnMemoria}` }, credentials: "omit" });
+                if (r.status === 401) { if (ventana) ventana.close(); borrarToken(); mostrarAcceso("Tu sesión terminó. Vuelve a entrar."); return; }
+                if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "No pudimos generar el PDF");
+                const url = URL.createObjectURL(await r.blob());
+                if (ventana) ventana.location.href = url;
+                else {
+                    const a = crear("a", { href: url, download: `${f.numero.replace(/[^\w.-]+/g, "_")}.pdf` });
+                    document.body.append(a); a.click(); a.remove();
+                }
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
+            } catch (e) {
+                if (ventana) ventana.close();
+                avisoListo(e.message || "No pudimos generar el PDF. Intenta de nuevo.");
+            } finally {
+                b.classList.remove("cargando");
+                b.removeAttribute("aria-busy");
+            }
+        });
+        return b;
+    };
     const filaFactura = (f) => crear("div", { class: "fila fila-factura", role: "row" }, [
         celda("c-numero", [crear("span", { class: "c-numero-texto" }, [crear("strong", { text: f.numero }), crear("small", { text: [f.sede.nombre, f.pedido ? `Pedido ${f.pedido}` : ""].filter(Boolean).join(" · ") })])]),
         celda("c-fecha", [fecha(f.fecha)]),
@@ -233,6 +266,7 @@
         celda("c-estado", [insignia(f.estado, f.estado === "vencida" && f.atraso ? `Vencida · ${f.atraso} ${f.atraso === 1 ? "día" : "días"}` : f.estadoNombre)]),
         celda("c-monto", [dinero(f.total)]),
         celda(`c-saldo${f.saldo > 0.009 ? " con-saldo" : ""}`, [f.saldo > 0.009 ? dinero(f.saldo) : "—"]),
+        celda("c-pdf", [botonPdf(f)]),
     ]);
 
     // Antigüedad de la deuda: una barra con un tramo por color y su leyenda.
@@ -358,7 +392,14 @@
             ]),
         ]));
     };
-    $(".imprimir-cuenta").addEventListener("click", () => window.print());
+    // Imprimir o guardar en PDF: el nombre del archivo sale del título de la página (empresa y fecha).
+    $(".imprimir-cuenta").addEventListener("click", () => {
+        const antes = document.title;
+        const empresa = $(".panel-empresa")?.textContent?.trim() || "SUPRICOM";
+        document.title = `Estado de cuenta - ${empresa} - ${new Date().toISOString().slice(0, 10)}`;
+        window.print();
+        setTimeout(() => { document.title = antes; }, 1000);
+    });
 
     // Resumen
     let datosYo = null;

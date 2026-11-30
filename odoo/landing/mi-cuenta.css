@@ -113,7 +113,12 @@
 .selector option { background: var(--superficie); color: var(--tinta); }
 
 .tabla-pedidos { --columnas: minmax(240px, 2fr) minmax(96px, .8fr) minmax(80px, .7fr) minmax(150px, 1.1fr) minmax(100px, .8fr) 28px; }
-.tabla-facturas { --columnas: minmax(150px, 1.4fr) minmax(100px, .9fr) minmax(100px, .9fr) minmax(150px, 1.1fr) minmax(100px, .8fr) minmax(100px, .8fr); }
+.tabla-facturas { --columnas: minmax(150px, 1.4fr) minmax(100px, .9fr) minmax(100px, .9fr) minmax(150px, 1.1fr) minmax(100px, .8fr) minmax(100px, .8fr) 52px; }
+/* Factura en PDF */
+.boton-pdf { display: inline-grid; place-items: center; min-width: 46px; height: 32px; padding: 0 8px; border: 1px solid var(--linea); border-radius: 999px; background: var(--superficie); color: var(--tinta); font: 800 11px/1 inherit; letter-spacing: .04em; cursor: pointer; }
+.boton-pdf:hover { border-color: var(--tinta); }
+.boton-pdf.cargando { opacity: .55; cursor: progress; }
+.boton-pdf.cargando .boton-pdf-icono::after { content: "…"; }
 .tabla-cabeza, .fila { display: grid; grid-template-columns: var(--columnas); align-items: center; gap: 16px; padding: 0 20px; }
 .tabla-cabeza {
     min-height: 42px; background: var(--fondo); border-bottom: 1px solid var(--linea);
@@ -326,6 +331,8 @@ body.detalle-abierto .detalle-pedido { transform: none; visibility: visible; tra
     .c-saldo { grid-area: saldo; text-align: left; font-size: 13px; }
     .c-saldo.con-saldo::before { content: "Saldo "; color: var(--gris); font-weight: 600; }
     .c-saldo:not(.con-saldo) { display: none; }
+    .tabla-facturas .fila { grid-template-areas: "numero monto" "fecha estado" "saldo pdf"; }
+    .c-pdf { grid-area: pdf; justify-self: end; }
     #vista-pedidos .chips-etapa { gap: 0; padding: 0 6px; }
     #vista-pedidos .chip-etapa { padding: 0 10px; }
     .c-estado { justify-items: end; }
@@ -691,12 +698,13 @@ button.fila:hover .fotos-pila > * { transform: none; }
 
 /* ------------------------------------------------------------------ Impresión del estado de cuenta */
 @media print {
-    .cabecera, .pie, .carrito, .panel-lado, .chips-etapa, .tabla-barra, .panel-paginas, .imprimir-cuenta,
+    .cabecera, .pie, .carrito, .panel-lado, .chips-etapa, .tabla-barra, .panel-paginas, .imprimir-cuenta, .c-pdf, .panel-barra,
     .panel-aviso, .detalle-pedido, .detalle-fondo, .migas { display: none !important; }
     body, .cuenta-fondo { background: #fff !important; color: #000 !important; }
     .panel-marco { display: block; padding: 0; }
     .panel-vista { animation: none; }
-    .cuenta-sede, .tabla-caja { break-inside: avoid; box-shadow: none; border-color: #ccc; }
+    .cuenta-sede, .tabla-caja, .credito-sede { break-inside: avoid; box-shadow: none; border-color: #ccc; }
+    .tabla-facturas { --columnas: minmax(150px, 1.4fr) minmax(100px, .9fr) minmax(100px, .9fr) minmax(150px, 1.1fr) minmax(100px, .8fr) minmax(100px, .8fr); }
     .fila { animation: none; min-height: 0; padding-top: 6px; padding-bottom: 6px; }
 }
 
