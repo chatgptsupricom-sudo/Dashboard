@@ -40,7 +40,8 @@
     // La ficha es la página propia (producto.html), para las tres sedes; la de Odoo diría «Agotado» fuera de Valencia.
     const ficha = (id) => conSede(`producto.html?id=${id}`);
     const buscar = (q) => `${D.odoo}/shop${q ? `?search=${encodeURIComponent(q)}` : ""}`;
-    const miles = (n) => n.toLocaleString("es-VE");
+    const LOCALE = (window.SUPRICOM_I18N && window.SUPRICOM_I18N.locale) || "es-VE";
+    const miles = (n) => n.toLocaleString(LOCALE);
     const crear = (tag, props = {}, hijos = []) => {
         const el = document.createElement(tag);
         for (const [k, v] of Object.entries(props)) {
@@ -132,7 +133,7 @@
         const pedida = new URLSearchParams(location.search).get("api");
         return (pedida === "no" ? "" : pedida || TODO.api || "").replace(/\/+$/, "");
     })();
-    const dinero = (n, moneda) => `${moneda === "USD" || !moneda ? "$" : `${moneda} `}${Number(n).toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    const dinero = (n, moneda) => `${moneda === "USD" || !moneda ? "$" : `${moneda} `}${Number(n).toLocaleString(LOCALE, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
     const pintarUnPrecio = (el) => {
         const id = Number(el.dataset.precio);
         const d = precios.datos;
@@ -256,6 +257,19 @@
     botonTema.addEventListener("click", () => ponerTema(raiz.getAttribute("data-tema") === "oscuro" ? "claro" : "oscuro", true));
     const temaDelEnlace = ["claro", "oscuro"].includes(new URLSearchParams(location.search).get("tema"));
     sistemaOscuro.addEventListener("change", (e) => { if (!guardado() && !temaDelEnlace) ponerTema(e.matches ? "oscuro" : "claro", false); });
+
+    /* ---------------------------------------------------------------- Idioma (idioma.js): ES / EN */
+    const I18N = window.SUPRICOM_I18N;
+    if (I18N) {
+        const otro = I18N.idioma === "en" ? "es" : "en";
+        // Los dos botones dicen el otro idioma en ese idioma, y no se traducen (data-no-traducir).
+        const botonIdioma = crear("button", {
+            type: "button", class: "idioma", lang: otro, "data-no-traducir": "",
+            "aria-label": otro === "en" ? "View in English" : "Ver en español", text: otro.toUpperCase(),
+        });
+        botonIdioma.addEventListener("click", () => I18N.cambiar(otro));
+        if (botonTema) botonTema.before(botonIdioma);
+    }
 
     /* ---------------------------------------------------------------- Selector de sede y ubicación */
     const selectorSede = $("#sede");
