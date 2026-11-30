@@ -106,6 +106,8 @@
             if (con) el.textContent = el.dataset.conSesion; else el.innerHTML = el.dataset.sinSesionTexto;
         }
         for (const el of $$("[data-sin-sesion]")) el.hidden = con;
+        // Ya tiene cuenta: ningún «Solicitar cuenta» (cabecera, menú, pie). En cuenta.html misma, cuenta.js lo resuelve.
+        for (const a of $$('a[data-ir="cuenta.html"]')) a.hidden = con;
     };
     if (haySesionCliente) {
         for (const a of $$("[data-cuenta-entrar]")) a.textContent = "Mi cuenta";

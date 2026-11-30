@@ -124,3 +124,9 @@
 @media (prefers-reduced-motion: reduce) {
     .cuenta-listo-check svg { stroke-dashoffset: 0; }
 }
+
+/* Con sesión: «Ya tienes tu cuenta» en lugar del formulario (cuenta.js) */
+.cuenta-ya-tienes { display: grid; gap: 14px; align-content: start; }
+.cuenta-ya-tienes-acciones { display: flex; flex-wrap: wrap; gap: 10px; }
+.cuenta-ya-tienes-acciones .boton { width: auto; }
+.cuenta-otra-empresa { justify-self: start; }

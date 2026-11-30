@@ -34,6 +34,22 @@
     // En esta página «Solicitar cuenta» de la cabecera es la página actual.
     for (const a of $$('a[data-ir="cuenta.html"]')) a.setAttribute("aria-current", "page");
 
+    // Ya entró con su cuenta: no se le ofrece pedir otra. Solo si es para otra empresa, a pedido.
+    if (P.haySesionCliente && form) {
+        const aviso = crear("div", { class: "cuenta-ya-tienes" }, [
+            crear("h2", { class: "cuenta-form-titulo", text: "Ya tienes tu cuenta" }),
+            crear("p", { class: "cuenta-form-nota", text: "Entraste con tu cuenta de distribuidor: ves tus precios, tus pedidos y tu estado de cuenta." }),
+            crear("div", { class: "cuenta-ya-tienes-acciones" }, [
+                crear("a", { class: "boton boton-tinta", href: P.urlTienda ? P.urlTienda({}) : "tienda.html", text: "Ir a la tienda" }),
+                crear("a", { class: "boton boton-claro", href: `mi-cuenta.html?sede=${P.sede.id}`, text: "Ir a Mi cuenta" }),
+            ]),
+            crear("button", { type: "button", class: "enlace-chico cuenta-otra-empresa", text: "¿Necesitas una cuenta para otra empresa?" }),
+        ]);
+        form.hidden = true;
+        form.before(aviso);
+        $(".cuenta-otra-empresa", aviso).addEventListener("click", () => { aviso.remove(); form.hidden = false; form.querySelector("input, select, textarea")?.focus(); });
+    }
+
     /* ---------------------------------------------------------------- Sede: a quién le llega y qué se pide */
     let sede = P.sede.id;
     const grupoSede = $('[data-grupo="sede"]');
