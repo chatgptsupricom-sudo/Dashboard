@@ -13,6 +13,7 @@ import {
   DIAS_SEMANA,
   EXTRA,
   SEDES_ASISTENCIA,
+  SEDES_RRHH,
   diaSemana,
   hoyCaracas,
   type Reporte as DatosReporte,
@@ -80,7 +81,9 @@ function Panel({ titulo, children, accion }: { titulo: string; children: React.R
 const tooltipHoras = (v: number, n: string) => [formatoExtra(Math.round(v * 60)), n];
 
 /** Pestaña «Horas extra» de Asistencia (lib/asistencia/horasExtra.ts). */
-export function HorasExtra({ sede }: { sede: number }) {
+export function HorasExtra({ sede: sedeInicial }: { sede: number }) {
+  // Pestañas Valencia | Caracas; abre en la sucursal de arriba si es una de las dos.
+  const [sede, setSede] = useState(SEDES_RRHH.includes(sedeInicial) ? sedeInicial : SEDES_RRHH[0]);
   const [desde, setDesde] = useState(inicioMes);
   const [hasta, setHasta] = useState(hoyCaracas);
   const [datos, setDatos] = useState<DatosReporte | null>(null);
@@ -193,6 +196,24 @@ export function HorasExtra({ sede }: { sede: number }) {
 
   return (
     <div className="space-y-4">
+      <div className="flex w-fit rounded-xl border border-slate-200 bg-white p-1" role="tablist" aria-label="Sucursal">
+        {SEDES_RRHH.map((s) => (
+          <button
+            key={s}
+            role="tab"
+            aria-selected={sede === s}
+            onClick={() => {
+              setSede(s);
+              setAbierto(null);
+              setDepartamento("");
+            }}
+            className={`rounded-lg px-5 py-1.5 text-sm font-semibold ${sede === s ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}
+          >
+            {SEDES_ASISTENCIA[s]}
+          </button>
+        ))}
+      </div>
+
       <div className="flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1.5 text-sm text-slate-600">
           Desde

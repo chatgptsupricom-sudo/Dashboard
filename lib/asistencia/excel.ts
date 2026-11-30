@@ -20,7 +20,7 @@ export type Hoja = {
   encabezados: string[];
   filas: unknown[][];
   /** Solo en el reporte del ZKTeco: ya viene ordenada, no hay columnas que elegir. */
-  zkteco?: { desde: string; hasta: string; empleados: EmpleadoLeido[] };
+  zkteco?: { desde: string; hasta: string; empleados: EmpleadoLeido[]; empresa?: string };
 };
 export type Mapeo = { codigo: number; nombre: number; departamento: number; fecha: number; horas: number[] };
 export type OrdenFecha = "dmy" | "mdy";
@@ -47,7 +47,11 @@ export function leerLibro(libro: XLSX.WorkBook): Hoja[] {
   }));
   for (const h of hojas) {
     const zk = hojaZkteco(h.nombre, h.filas);
-    if (zk) return [zk];
+    if (zk) {
+      // La compañía que tiene configurada el equipo sale en otra hoja ("Detalle de formulario": "compañía:OFFICE SOLUTIONS CENTER").
+      const empresa = empresaDelLibro(hojas);
+      return [empresa && zk.zkteco ? { ...zk, zkteco: { ...zk.zkteco, empresa } } : zk];
+    }
   }
   return hojas.flatMap((h) => {
     const hoja = armarHoja(h.nombre, h.filas);
@@ -85,6 +89,28 @@ export function adivinarMapeo(encabezados: string[]): Mapeo {
   }
   if (fecha >= 0 && !horas.length) fecha = -1;
   return { codigo, nombre, departamento, fecha, horas };
+}
+
+const RE_COMPANIA = /^compa(ñ|n)[ií]a\s*:\s*(.+)$/i;
+
+function empresaDelLibro(hojas: { filas: unknown[][] }[]): string | null {
+  for (const h of hojas) for (const f of h.filas.slice(0, 12)) for (const v of f) {
+    const m = texto(v).match(RE_COMPANIA);
+    if (m) return m[2].trim();
+  }
+  return null;
+}
+
+/**
+ * Sucursal según la compañía que trae el reporte del equipo, para avisar si
+ * se eligió otra al cargar (no decide sola: el nombre lo pone quien configura
+ * el biométrico). Valencia = OFFICE SOLUTIONS CENTER, Caracas = SUPRICOM CCS.
+ */
+export function sedeDeEmpresa(empresa: string | undefined | null): number | null {
+  if (!empresa) return null;
+  if (/office\s*solutions?|valencia/i.test(empresa)) return 9;
+  if (/supricom\s*(c\.?\s*c\.?\s*s|caracas)|caracas/i.test(empresa)) return 10;
+  return null;
 }
 
 /* ------------------------------------------------------------ fechas/horas */

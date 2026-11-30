@@ -6,12 +6,13 @@ import {
   detectarOrden,
   extraerMarcas,
   leerArchivo,
+  sedeDeEmpresa,
   type Hoja,
   type Mapeo,
   type OrdenFecha,
 } from "@/lib/asistencia/excel";
-import { SEDES_ASISTENCIA } from "@/lib/asistencia/tipos";
-import { CheckCircle2, FileSpreadsheet, Loader2, Trash2, Upload } from "lucide-react";
+import { SEDES_ASISTENCIA, SEDES_RRHH } from "@/lib/asistencia/tipos";
+import { AlertTriangle, CheckCircle2, FileSpreadsheet, Loader2, MapPin, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { fechaCorta } from "../seleccion/comunes";
 
@@ -29,7 +30,13 @@ type Carga = {
 
 const selCls = "rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-700";
 
-export function CargarExcel({ sede, onCargado }: { sede: number; onCargado: () => void }) {
+/**
+ * Carga del Excel del biométrico. La sucursal se elige en cada carga (RRHH
+ * lleva Valencia y Caracas): no se toma del selector de arriba, para que un
+ * Excel de una sede no termine cargado en la otra.
+ */
+export function CargarExcel({ onCargado }: { onCargado: (sede: number) => void }) {
+  const [sede, setSede] = useState<number | null>(null);
   const [archivo, setArchivo] = useState<File | null>(null);
   const [hojas, setHojas] = useState<Hoja[]>([]);
   const [hojaIdx, setHojaIdx] = useState(0);
@@ -63,6 +70,7 @@ export function CargarExcel({ sede, onCargado }: { sede: number; onCargado: () =
   const abrir = async (f: File | undefined) => {
     if (!f) return;
     setArchivo(f);
+    setSede(null);
     setError(null);
     setResultado(null);
     setLeyendo(true);
@@ -84,6 +92,7 @@ export function CargarExcel({ sede, onCargado }: { sede: number; onCargado: () =
   const listo = mapeo && mapeo.codigo >= 0 && mapeo.horas.length > 0;
   const lectura = useMemo(() => (hoja && listo ? extraerMarcas(hoja, mapeo!, orden) : null), [hoja, mapeo, orden, listo]);
   const zk = hoja?.zkteco;
+  const sedeDelArchivo = sedeDeEmpresa(zk?.empresa);
   const resumen = useMemo(() => {
     if (!lectura) return null;
     const conMarcas = new Set(lectura.marcas.map((m) => m.codigo));
@@ -97,7 +106,7 @@ export function CargarExcel({ sede, onCargado }: { sede: number; onCargado: () =
   }, [lectura, zk]);
 
   const subir = async () => {
-    if (!lectura || !resumen || !archivo) return;
+    if (!lectura || !resumen || !archivo || !sede) return;
     setSubiendo(true);
     setError(null);
     try {
@@ -114,13 +123,14 @@ export function CargarExcel({ sede, onCargado }: { sede: number; onCargado: () =
       const j = await r.json();
       if (!r.ok) throw new Error(j?.error || "No se pudo cargar");
       setResultado(
-        `Listo: ${j.nuevas} marcas nuevas de ${j.empleados} empleados${j.repetidas ? ` (${j.repetidas} ya estaban cargadas)` : ""}.`,
+        `Listo: ${j.nuevas} marcas nuevas de ${j.empleados} empleados cargadas en ${SEDES_ASISTENCIA[sede]}${j.repetidas ? ` (${j.repetidas} ya estaban cargadas)` : ""}.`,
       );
       setArchivo(null);
       setHojas([]);
       setMapeo(null);
+      setSede(null);
       cargarHistorial();
-      onCargado();
+      onCargado(sede);
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -133,7 +143,7 @@ export function CargarExcel({ sede, onCargado }: { sede: number; onCargado: () =
     const r = await fetch(`/api/rrhh/asistencia/cargas?id=${c.id}`, { method: "DELETE" });
     if (!r.ok) setError("No se pudo deshacer la carga.");
     cargarHistorial();
-    onCargado();
+    onCargado(c.sede);
   };
 
   const columna = (clave: "codigo" | "nombre" | "fecha", etiqueta: string, opcional: boolean) => (
@@ -157,7 +167,7 @@ export function CargarExcel({ sede, onCargado }: { sede: number; onCargado: () =
   return (
     <div className="space-y-5">
       <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-        <h3 className="text-sm font-bold text-slate-800">Subir el Excel del biométrico de {SEDES_ASISTENCIA[sede]}</h3>
+        <h3 className="text-sm font-bold text-slate-800">Subir el Excel del biométrico</h3>
         <p className="mt-1 text-xs text-slate-500">
           Sirve el registro de marcas tal como lo exporta el equipo (Excel o CSV). Se puede subir el mismo período otra vez: las marcas
           repetidas no se duplican.
@@ -270,6 +280,40 @@ export function CargarExcel({ sede, onCargado }: { sede: number; onCargado: () =
               </table>
             </div>
 
+            <div className="rounded-xl border border-slate-200 p-3">
+              <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-800">
+                <MapPin className="h-4 w-4 text-blue-600" />
+                ¿De qué sucursal es este Excel?
+              </p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {SEDES_RRHH.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => setSede(s)}
+                    aria-pressed={sede === s}
+                    className={`rounded-xl border px-4 py-2 text-sm font-semibold ${
+                      sede === s ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:border-blue-300"
+                    }`}
+                  >
+                    {SEDES_ASISTENCIA[s]}
+                  </button>
+                ))}
+              </div>
+              {zk?.empresa && (
+                <p className="mt-2 text-xs text-slate-500">
+                  El reporte del biométrico dice «{zk.empresa}»
+                  {sedeDelArchivo ? ` (${SEDES_ASISTENCIA[sedeDelArchivo]})` : ""}.
+                </p>
+              )}
+              {sede && sedeDelArchivo && sedeDelArchivo !== sede && (
+                <p className="mt-2 flex items-center gap-2 rounded-lg bg-amber-50 p-2 text-sm text-amber-800">
+                  <AlertTriangle className="h-4 w-4 shrink-0" />
+                  Elegiste {SEDES_ASISTENCIA[sede]}, pero el archivo parece de {SEDES_ASISTENCIA[sedeDelArchivo]}. Revisa antes de cargar.
+                </p>
+              )}
+            </div>
+
             {!listo ? (
               <p className="text-sm text-amber-700">Elige la columna del código y al menos una columna con la hora.</p>
             ) : resumen ? (
@@ -285,9 +329,9 @@ export function CargarExcel({ sede, onCargado }: { sede: number; onCargado: () =
                   )}
                   {lectura!.omitidas > 0 && <span className="text-slate-500"> · {lectura!.omitidas} filas sin código o sin hora no se toman</span>}
                 </span>
-                <Button onClick={subir} disabled={subiendo}>
+                <Button onClick={subir} disabled={subiendo || !sede}>
                   {subiendo ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <Upload className="mr-1.5 h-4 w-4" />}
-                  Cargar en {SEDES_ASISTENCIA[sede]}
+                  {sede ? `Cargar en ${SEDES_ASISTENCIA[sede]}` : "Elige la sucursal"}
                 </Button>
               </div>
             ) : (
