@@ -3,6 +3,8 @@
    con el valor de la pantalla (y se traducen si también están aquí). Para corregir una traducción, se cambia aquí;
    para un texto nuevo de la tienda, se agrega su línea. No van nombres de productos ni lo que se le manda al vendedor. */
 window.SUPRICOM_I18N && window.SUPRICOM_I18N.cargar({
+    "{0} productos de {1}": "{0} of {1} products",
+    "{0} producto de {1}": "{0} of {1} products",
     ": \"\"}{0} {1}. Llevas {2}.": ": \"\"}{0} {1}. You have {2}.",
     ": \"Tu vendedor la revisa\"} y te confirma precios, existencia y entrega. La ves en Mi cuenta › Pedidos.": ": \"Tu vendedor la revisa\"} and will confirm prices, stock and delivery. You can see it in My account › Orders.",
     "¡Listo! Tu cotización llegó a tu vendedor": "Done! Your quote has reached your sales rep",

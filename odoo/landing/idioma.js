@@ -14,7 +14,7 @@
    Los números y fechas usan `SUPRICOM_I18N.locale` y `meses` en los scripts de la tienda. */
 (function () {
     "use strict";
-    var VERSION = "20261201a";
+    var VERSION = "20261201b";
     var CLAVE = "supricom-idioma";
     var raiz = document.documentElement;
     var pedido = null;
