@@ -38,10 +38,16 @@ assert.deepStrictEqual(
 // Comprobante leído como Caracas cuando decía UTC (4 h corrido): también por revisar.
 assert.deepStrictEqual(estados([base(1, "2026-11-02T18:56:21Z", 40000)], [pago(1, "2026-11-02T13:56:00Z", 40000)]), [["por_monto_hora", "e1"]]);
 
-// Monto repetido en la semana con la hora distinta: no se adivina.
+// Monto repetido dentro de las 13 h con la hora distinta: no se adivina.
 assert.deepStrictEqual(
-  estados([base(1, "2026-11-02T14:56:21Z", 100)], [pago(1, "2026-11-02T13:56:00Z", 100), pago(2, "2026-11-04T13:00:00Z", 100)]),
+  estados([base(1, "2026-11-02T14:56:21Z", 100)], [pago(1, "2026-11-02T13:56:00Z", 100), pago(2, "2026-11-02T20:00:00Z", 100)]),
   [["no_encontrado", null]],
+);
+
+// Repetido en otro dia (mas de 13 h): no compite, por revisar (dic-2026, 2500 USDT de Caracas).
+assert.deepStrictEqual(
+  estados([base(1, "2026-11-24T20:34:52Z", 2500)], [pago(1, "2026-11-24T19:34:00Z", 2500), pago(2, "2026-11-30T15:00:00Z", 2500)]),
+  [["por_monto_hora", "e1"]],
 );
 
 // Más de 13 h de diferencia: no es ese pago.
