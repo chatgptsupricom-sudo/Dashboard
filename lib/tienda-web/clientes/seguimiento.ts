@@ -17,6 +17,7 @@ import { db } from "@/lib/db";
 import { callOdooRPCEstricto } from "@/lib/odoo";
 import { hoyCaracas } from "@/lib/compras/datosOdoo";
 import { asegurarTabla } from "./cotizacion";
+import { idiomaDeCorreo } from "./cuentas";
 import type { ClienteOdoo } from "./odoo";
 import { avisoPendiente, COMPANIAS_TIENDA, hitoPedido, SEDE_DE_COMPANIA, type HitoPedido } from "./tipos";
 
@@ -47,6 +48,9 @@ function asegurarTablas(): Promise<void> {
           KEY idx_orden (sale_order_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
+      // Idioma del correo (el del cliente en Mi cuenta): columna agregada después.
+      const [cols]: any = await db.query("SHOW COLUMNS FROM tienda_pedido_avisos LIKE 'idioma'");
+      if (!cols?.length) await db.execute("ALTER TABLE tienda_pedido_avisos ADD COLUMN idioma VARCHAR(5) NULL");
     })().catch((e) => { tablaAvisos = null; throw e; });
   }
   return tablaAvisos;
@@ -84,9 +88,10 @@ async function registrarAviso(fila: { clave: string; correo: string; ultimo_avis
   const cid = Number(orden.company_id?.[0]);
   const sede = SEDE_DE_COMPANIA[cid] || { id: "valencia", nombre: "" };
   const [ins]: any = await db.execute(
-    "INSERT INTO tienda_pedido_avisos (clave, correo, sale_order_id, numero, aviso, sede, vendedor, total, moneda, enlace) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO tienda_pedido_avisos (clave, correo, sale_order_id, numero, aviso, sede, vendedor, total, moneda, enlace, idioma) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     [fila.clave, fila.correo, orden.id, String(orden.name || ""), hito, sede.nombre, orden.user_id ? String(orden.user_id[1]) : null,
-      redondear(orden.amount_total), orden.currency_id ? String(orden.currency_id[1]) : "USD", enlaceMiCuenta(sede.id) || null],
+      redondear(orden.amount_total), orden.currency_id ? String(orden.currency_id[1]) : "USD", enlaceMiCuenta(sede.id) || null,
+      await idiomaDeCorreo(fila.correo).catch(() => "es")],
   );
   avisarN8n(Number(ins?.insertId));
   return true;

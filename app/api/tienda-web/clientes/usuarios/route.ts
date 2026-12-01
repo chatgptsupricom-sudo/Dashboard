@@ -38,7 +38,7 @@ export async function POST(request: Request) {
     try {
       const r = await invitar(s, { correo: c.correo, nombre: c.nombre, permiso: c.permiso });
       // El correo de invitación (uno cada 24 h por correo). `correo`: si le llega, para lo que dice la pantalla.
-      const anotado = await avisarInvitacion({ correo: r.correo, nombre: r.nombre, empresa: s.cliente.empresa, invitadoPor: s.cliente.nombre || s.correo })
+      const anotado = await avisarInvitacion({ correo: r.correo, nombre: r.nombre, empresa: s.cliente.empresa, invitadoPor: s.cliente.nombre || s.correo, idioma: s.idioma })
         .catch((e) => { console.error("[tienda-web/usuarios] invitación:", e?.message); return false; });
       return jsonTienda({ ok: true, ...r, correoEnviado: anotado && hayCorreos(), usuarios: await usuariosDe(s.cliente) });
     } catch (e) {

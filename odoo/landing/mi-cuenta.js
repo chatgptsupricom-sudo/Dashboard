@@ -26,7 +26,7 @@
     const borrarToken = () => { tokenEnMemoria = ""; try { localStorage.removeItem(CLAVE); sessionStorage.removeItem(CLAVE); } catch (e) { /* */ } };
 
     /* ---------------------------------------------------------------- Formatos */
-    const I18N = window.SUPRICOM_I18N || { locale: LOCALE, t: (x) => x };
+    const I18N = window.SUPRICOM_I18N || { idioma: "es", locale: "es-VE", t: (x) => x };
     const LOCALE = I18N.locale || "es-VE";
     const MESES = I18N.meses || ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
     const fecha = (f) => (f && /^\d{4}-\d{2}-\d{2}/.test(f) ? `${Number(f.slice(8, 10))} ${MESES[Number(f.slice(5, 7)) - 1]} ${f.slice(0, 4)}` : "—");
@@ -40,7 +40,8 @@
     /* ---------------------------------------------------------------- Llamadas a la API */
     const llamar = async (ruta, { metodo = "GET", cuerpo, sesion = true } = {}) => {
         if (!api) return { ok: false, status: 0, datos: { error: "La cuenta no está disponible en este momento." } };
-        const headers = {};
+        // El idioma de la página: con él salen sus correos (código, avisos, reclamos).
+        const headers = { "X-Idioma": I18N.idioma === "en" ? "en" : "es" };
         if (cuerpo) headers["Content-Type"] = "application/json";
         if (sesion && tokenEnMemoria) headers.Authorization = `Bearer ${tokenEnMemoria}`;
         try {
