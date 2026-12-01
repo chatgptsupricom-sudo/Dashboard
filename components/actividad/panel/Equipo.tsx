@@ -141,7 +141,7 @@ export default function Equipo({
       </p>
 
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-        <table className="w-full min-w-[720px] text-sm">
+        <table className="w-full min-w-[880px] text-sm">
           <thead className="whitespace-nowrap bg-slate-50 text-left text-xs font-semibold text-slate-500">
             <tr>
               <th className="px-4 py-2.5">Persona</th>
@@ -149,6 +149,8 @@ export default function Equipo({
               <th className="px-3 py-2.5 text-right">Vencidas</th>
               <th className="px-3 py-2.5 text-right">Para hoy</th>
               <th className="px-3 py-2.5 text-right">En curso</th>
+              <th className="px-3 py-2.5 text-right">En revisión</th>
+              <th className="px-3 py-2.5 text-right">Bloqueadas</th>
               <th className="px-3 py-2.5 text-right">Abiertas</th>
               <th className="px-3 py-2.5 text-right" title="Culminadas en los últimos 7 días">
                 Culminadas 7 días
@@ -183,6 +185,12 @@ export default function Equipo({
                   <Numero n={p.en_curso} tono="azul" />
                 </td>
                 <td className="px-3 py-2.5 text-right tabular-nums">
+                  <Numero n={p.en_revision} />
+                </td>
+                <td className="px-3 py-2.5 text-right tabular-nums">
+                  <Numero n={p.bloqueadas} tono="rojo" />
+                </td>
+                <td className="px-3 py-2.5 text-right tabular-nums">
                   <Numero n={p.pendientes} />
                 </td>
                 <td className="px-3 py-2.5 text-right tabular-nums">
@@ -195,7 +203,7 @@ export default function Equipo({
             ))}
             {!isLoading && filas.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-4 py-10 text-center text-sm text-slate-400">
+                <td colSpan={10} className="px-4 py-10 text-center text-sm text-slate-400">
                   No hay personas con estos filtros.
                 </td>
               </tr>
