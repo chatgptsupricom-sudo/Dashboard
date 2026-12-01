@@ -8,6 +8,8 @@ import { generateSku } from "@/lib/adminleads/material-pop/sku";
 import { reservadoPorProducto } from "@/lib/adminleads/material-pop/requests";
 import { NextRequest, NextResponse } from "next/server";
 import { validateNonNegativeQuantity } from "@/lib/adminleads/material-pop/validation";
+import { asegurarColumnaMinimo } from "@/lib/adminleads/material-pop/columnas";
+import { nivelMinimo, SEMANAS_CONSUMO } from "@/lib/adminleads/material-pop/minimo";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +19,22 @@ const MAX = {
   brand: 100,
   description: 2000,
 };
+
+/** `minStock` del cuerpo: número ≥ 0, null = volver al automático, undefined = no tocar. */
+function minimoDelCuerpo(body: any): number | null | undefined {
+  if (!body || !("minStock" in body)) return undefined;
+  if (body.minStock === null || body.minStock === "") return null;
+  const n = Number(body.minStock);
+  if (!Number.isFinite(n) || n < 0) throw new Error("El stock mínimo tiene que ser un número mayor o igual a 0");
+  return Math.round(n * 100) / 100;
+}
+
+/** Guarda el mínimo si vino en el cuerpo y la columna existe. */
+async function guardarMinimo(conn: any, productId: number, body: any) {
+  const minimo = minimoDelCuerpo(body);
+  if (minimo === undefined || !(await asegurarColumnaMinimo())) return;
+  await conn.execute("UPDATE pop_products SET min_stock = ? WHERE id = ?", [minimo, productId]);
+}
 
 function truncar(v: any, max: number): string | null {
   if (v === undefined || v === null) return null;
@@ -79,7 +97,28 @@ export async function GET(request: NextRequest) {
     // guarda en ninguna columna, se calcula (ver lib/.../requests.ts).
     const reservado = await reservadoPorProducto(cids);
 
-    const products = res.rows.map((row: any) => ({
+    // Salidas de las últimas 12 semanas, para el consumo semanal y el mínimo
+    // (lib/adminleads/material-pop/minimo.ts). La columna min_stock se agrega sola.
+    await asegurarColumnaMinimo();
+    const salidas = new Map<number, number>();
+    const sal = await query(
+      `SELECT product_id, SUM(quantity) AS q FROM pop_movements
+        WHERE type = 'exit' AND movement_date >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
+        ${cids !== null ? "AND cids = ?" : ""}
+        GROUP BY product_id`,
+      cids !== null ? [SEMANAS_CONSUMO * 7, cids] : [SEMANAS_CONSUMO * 7],
+    );
+    for (const r of sal.rows as any[]) salidas.set(Number(r.product_id), Number(r.q) || 0);
+
+    const products = res.rows.map((row: any) => {
+      const libre = Number(row.stock_total) - (reservado.get(Number(row.id)) || 0);
+      const nivel = nivelMinimo({
+        stockTotal: Number(row.stock_total),
+        stockLibre: libre,
+        salidas12Semanas: salidas.get(Number(row.id)) || 0,
+        minimoGuardado: row.min_stock == null ? null : Number(row.min_stock),
+      });
+      return {
       ...row,
       stock_office: Number(row.stock_office),
       stock_warehouse: Number(row.stock_warehouse),
@@ -89,12 +128,18 @@ export async function GET(request: NextRequest) {
       // el caso normal: casi todo el material POP se guarda en almacen y se
       // pasa a oficina cuando hace falta.
       stock_reserved: reservado.get(Number(row.id)) || 0,
-      stock_available: Number(row.stock_total) - (reservado.get(Number(row.id)) || 0),
-      has_alert: Number(row.stock_total) <= 0,
+      stock_available: libre,
+      // Agotado, stock libre bajo el mínimo o alcanza para 4 semanas o menos.
+      has_alert: nivel.alerta,
+      min_stock: row.min_stock == null ? null : Number(row.min_stock),
+      min_stock_efectivo: nivel.minimo,
+      consumo_semanal: nivel.consumoSemanal,
+      alcanza_semanas: nivel.alcanzaSemanas,
       image_url: row.image_id
         ? `/api/adminleads/material-pop/images/${row.image_id}`
         : null,
-    }));
+    };
+    });
 
     const filtered = onlyAlerts
       ? products.filter((p: any) => p.has_alert)
@@ -213,6 +258,7 @@ export async function POST(request: NextRequest) {
     );
 
     const productId = (productRes as any)?.[0]?.insertId;
+    await guardarMinimo(conn, productId, body);
 
     // Stock inicial
     if (initialOffice > 0) {
@@ -378,6 +424,7 @@ export async function PUT(request: NextRequest) {
         productId,
       ],
     );
+    await guardarMinimo(conn, productId, body);
 
     await conn.commit();
 

@@ -9,10 +9,14 @@ import {
   Loader2,
   Search,
 } from "lucide-react";
+import { EstadoFlyerChip, PedirFlyerRapido, usePuedePedirFlyer } from "@/components/banco-imagenes/PedirFlyerRapido";
+
+const usd = (n: number) => `$${n.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 type Estado = "alta" | "media" | "baja";
 
 type Fila = {
+  pid: number;
   sku: string;
   nombre: string;
   marca: string;
@@ -31,6 +35,10 @@ type Fila = {
   antiguedadAntesDeOdoo: boolean;
   ultimoIngreso: string | null;
   estado: Estado;
+  /** Existencia × precio de venta. */
+  dineroParado: number;
+  /** null = no se pudo leer el Banco de Flyers. */
+  flyer: "listo" | "pedido" | "sin" | null;
   rankingCategoria: number;
 };
 
@@ -79,6 +87,7 @@ type SortCol =
   | "antiguedadDias"
   | "ultimoIngreso"
   | "diasSinVenta"
+  | "dineroParado"
   | "rankingCategoria";
 
 const MAX_FILAS = 200;
@@ -92,11 +101,21 @@ export function RotacionSkus({ sede }: { sede?: string } = {}) {
   const [q, setQ] = useState("");
   const [categoria, setCategoria] = useState("");
   const [marca, setMarca] = useState("");
-  const [estado, setEstado] = useState<"" | Estado>("");
+  const [estado, setEstadoBase] = useState<"" | Estado>("");
+  const [sinFlyer, setSinFlyer] = useState(false);
+  const [pidiendo, setPidiendo] = useState<Fila | null>(null);
+  const puedePedir = usePuedePedirFlyer();
   const [sort, setSort] = useState<{ col: SortCol; dir: "asc" | "desc" }>({
     col: "vendidas30",
     dir: "desc",
   });
+  // "Baja o estancado" ordena por dinero parado: lo que más plata tiene quieta primero.
+  const setEstado = (e: "" | Estado) => {
+    setEstadoBase(e);
+    setSort(e === "baja" ? { col: "dineroParado", dir: "desc" } : { col: "vendidas30", dir: "desc" });
+  };
+  const marcarPedido = (pid: number) =>
+    setData((d) => (d ? { ...d, filas: d.filas.map((f) => (f.pid === pid ? { ...f, flyer: "pedido" } : f)) } : d));
 
   useEffect(() => {
     let cancel = false;
@@ -131,11 +150,12 @@ export function RotacionSkus({ sede }: { sede?: string } = {}) {
     return data.filas.filter((f) => {
       if (categoria && f.categoria !== categoria) return false;
       if (marca && f.marca !== marca) return false;
+      if (sinFlyer && (f.flyer === null || f.flyer === "listo")) return false;
       if (term && !`${f.sku} ${f.nombre} ${f.marca}`.toLowerCase().includes(term))
         return false;
       return true;
     });
-  }, [data, q, categoria, marca]);
+  }, [data, q, categoria, marca, sinFlyer]);
 
   const filtradas = useMemo(() => {
     const rows = delFiltro.filter((f) => !estado || f.estado === estado);
@@ -159,7 +179,9 @@ export function RotacionSkus({ sede }: { sede?: string } = {}) {
     alta: delFiltro.filter((f) => f.estado === "alta").length,
     media: delFiltro.filter((f) => f.estado === "media").length,
     baja: delFiltro.filter((f) => f.estado === "baja").length,
+    paradoBaja: delFiltro.filter((f) => f.estado === "baja").reduce((s, f) => s + f.dineroParado, 0),
   }), [delFiltro]);
+  const hayFlyer = !!data?.filas.some((f) => f.flyer !== null);
 
   const exportUrl = (formato: "xlsx" | "csv") => {
     const p = new URLSearchParams({ formato });
@@ -167,6 +189,7 @@ export function RotacionSkus({ sede }: { sede?: string } = {}) {
     if (categoria) p.set("categoria", categoria);
     if (marca) p.set("marca", marca);
     if (estado) p.set("estado", estado);
+    if (sinFlyer) p.set("sinFlyer", "1");
     if (q.trim()) p.set("q", q.trim());
     return `/api/adminleads/rotacion/export?${p.toString()}`;
   };
@@ -258,6 +281,7 @@ export function RotacionSkus({ sede }: { sede?: string } = {}) {
             clase="text-red-700"
             onClick={() => setEstado(estado === "baja" ? "" : "baja")}
             activo={estado === "baja"}
+            nota={conteos.paradoBaja > 0 ? `${usd(conteos.paradoBaja)} parados` : undefined}
           />
         </div>
       )}
@@ -307,6 +331,12 @@ export function RotacionSkus({ sede }: { sede?: string } = {}) {
           <option value="media">Rotación media</option>
           <option value="baja">Baja / estancado</option>
         </select>
+        {hayFlyer && (
+          <label className="inline-flex h-9 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm text-slate-700">
+            <input type="checkbox" checked={sinFlyer} onChange={(e) => setSinFlyer(e.target.checked)} />
+            Sin flyer
+          </label>
+        )}
       </div>
 
       {/* Tabla */}
@@ -336,10 +366,14 @@ export function RotacionSkus({ sede }: { sede?: string } = {}) {
                 {th("antiguedadDias", "Antigüedad", true)}
                 {th("ultimoIngreso", "Último ingreso", true)}
                 {th("diasSinVenta", "Última venta", true)}
+                {th("dineroParado", "Dinero parado", true)}
                 {th("rankingCategoria", "Rank cat.", true)}
                 <th className="px-3 py-2 text-left font-semibold text-slate-500">
                   Estado
                 </th>
+                {hayFlyer && (
+                  <th className="px-3 py-2 text-left font-semibold text-slate-500">Flyer</th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -422,6 +456,9 @@ export function RotacionSkus({ sede }: { sede?: string } = {}) {
                       </>
                     )}
                   </td>
+                  <td className="px-3 py-2 text-right tabular-nums text-slate-700">
+                    {f.dineroParado > 0 ? usd(f.dineroParado) : <span className="text-slate-400">—</span>}
+                  </td>
                   <td className="px-3 py-2 text-right tabular-nums text-slate-500">
                     #{f.rankingCategoria}
                   </td>
@@ -433,12 +470,20 @@ export function RotacionSkus({ sede }: { sede?: string } = {}) {
                       {ESTADO_META[f.estado].label}
                     </span>
                   </td>
+                  {hayFlyer && (
+                    <td className="px-3 py-2">
+                      <EstadoFlyerChip
+                        estado={f.flyer}
+                        onPedir={puedePedir && f.pid > 0 ? () => setPidiendo(f) : undefined}
+                      />
+                    </td>
+                  )}
                 </tr>
               ))}
               {filtradas.length === 0 && (
                 <tr>
                   <td
-                    colSpan={data?.verCosto ? 16 : 15}
+                    colSpan={(data?.verCosto ? 17 : 16) + (hayFlyer ? 1 : 0)}
                     className="py-12 text-center text-sm text-slate-400"
                   >
                     Ningún SKU coincide con los filtros.
@@ -456,9 +501,16 @@ export function RotacionSkus({ sede }: { sede?: string } = {}) {
             ? `Mostrando los primeros ${MAX_FILAS} de ${filtradas.length}. Afiná los filtros o exportá para verlos todos.`
             : `${filtradas.length} SKU${filtradas.length === 1 ? "" : "s"}.`}
           {data?.periodo &&
-            ` · Ventas desde ${data.periodo.desde} · "Existencia" = unidades en el almacén principal y "Reservado" = lo apartado para pedidos · "Cobertura" = días que dura lo disponible (existencia − reservado) al ritmo de venta de los últimos 60 días (no es cuánto lleva en el almacén) · "Antigüedad" = días desde que entró la unidad más vieja del stock; "+" = entró con la carga inicial de Odoo, la fecha real es anterior · "Último ingreso" = última recepción de compra al almacén principal.`}
+            ` · Ventas desde ${data.periodo.desde} · "Dinero parado" = existencia × precio de venta · "Existencia" = unidades en el almacén principal y "Reservado" = lo apartado para pedidos · "Cobertura" = días que dura lo disponible (existencia − reservado) al ritmo de venta de los últimos 60 días (no es cuánto lleva en el almacén) · "Antigüedad" = días desde que entró la unidad más vieja del stock; "+" = entró con la carga inicial de Odoo, la fecha real es anterior · "Último ingreso" = última recepción de compra al almacén principal.`}
         </p>
       )}
+      <PedirFlyerRapido
+        key={pidiendo?.pid ?? 0}
+        producto={pidiendo}
+        motivoSugerido={pidiendo?.estado === "baja" ? "Rotación: producto estancado sin flyer, para moverlo" : "Rotación: producto sin flyer"}
+        onCerrar={() => setPidiendo(null)}
+        onPedido={marcarPedido}
+      />
     </section>
   );
 }
@@ -469,12 +521,14 @@ function Chip({
   clase = "text-slate-900",
   onClick,
   activo,
+  nota,
 }: {
   label: string;
   value: number;
   clase?: string;
   onClick?: () => void;
   activo?: boolean;
+  nota?: string;
 }) {
   const Comp = onClick ? "button" : "div";
   return (
@@ -492,6 +546,7 @@ function Chip({
       <div className="text-[11px] uppercase tracking-wide text-slate-400">
         {label}
       </div>
+      {nota && <div className="mt-0.5 text-xs font-semibold text-red-700 tabular-nums">{nota}</div>}
     </Comp>
   );
 }

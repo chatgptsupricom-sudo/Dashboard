@@ -7,6 +7,8 @@ import { CARACAS, VALENCIA, claveProducto, fraccionDeRenglon } from "@/lib/recep
 import { asegurarTablasReparto, fraccionesCaracas } from "@/lib/recepcion/repartoSedesDatos";
 import { NextRequest, NextResponse } from "next/server";
 import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
+import { estadoFlyers, type EstadoFlyer } from "@/lib/banco-imagenes/solicitudes";
+import { callOdooRPC } from "@/lib/odoo";
 
 /**
  * GET /api/recepcion/llegadas
@@ -53,6 +55,10 @@ const ZONA = "America/Caracas";
 type Producto = {
   codigo: string | null;
   producto: string;
+  /** product.product de Odoo (para pedir el flyer); null = no está en Odoo. */
+  pid?: number | null;
+  /** Flyer en el Banco de Flyers; null = no se pudo leer. */
+  flyer?: EstadoFlyer | null;
   cantidad?: number;
   /** Parte del reparto de un packing list que llega a Valencia y se despacha a Caracas. */
   via_valencia?: true;
@@ -77,7 +83,7 @@ function diaLocal(fecha: Date): string {
  */
 class Acumulador {
   private mapa = new Map<string, Map<string, Producto>>();
-  sumar(grupo: string, f: { codigo: string | null; producto: string; cantidad: unknown; via?: Via }) {
+  sumar(grupo: string, f: { codigo: string | null; producto: string; cantidad: unknown; via?: Via; pid?: number | null }) {
     const cantidad = Number(f.cantidad) || 0;
     if (cantidad <= 0) return;
     if (!this.mapa.has(grupo)) this.mapa.set(grupo, new Map());
@@ -91,6 +97,7 @@ class Acumulador {
       productos.set(clave, {
         codigo: f.codigo || null,
         producto: f.producto,
+        pid: f.pid ?? null,
         cantidad,
         ...(via === "valencia" ? { via_valencia: true as const } : via === "caracas" ? { via_caracas: true as const } : {}),
       });
@@ -198,7 +205,7 @@ export async function GET(request: NextRequest) {
       }
       if (parte <= 0) continue;
       const via: Via = llega === sede ? "" : llega === VALENCIA ? "valencia" : "caracas";
-      acc.sumar(grupo, { codigo: f.codigo, producto: f.producto, cantidad: parte, via });
+      acc.sumar(grupo, { codigo: f.codigo, producto: f.producto, cantidad: parte, via, pid: Number(f.odoo_product_id) || null });
     }
 
     // Lo que va a llegar se muestra sin cantidad: solo que producto viene.
@@ -213,15 +220,52 @@ export async function GET(request: NextRequest) {
       dias.get(fecha)![lista] = lista === "por_llegar" ? sinCantidad(productos) : productos;
     }
 
+    const sinFechaLista = sinCantidad(acc.lista("sin_fecha|por_llegar"));
+    await ponerFlyers([...[...dias.values()].flatMap((d) => [...d.llego, ...d.contando, ...d.por_llegar]), ...sinFechaLista]);
+
     return NextResponse.json({
       success: true,
       sede,
       hoy: diaLocal(new Date()),
       dias: [...dias.values()].sort((a, b) => (a.fecha < b.fecha ? -1 : 1)),
-      sin_fecha: sinCantidad(acc.lista("sin_fecha|por_llegar")),
+      sin_fecha: sinFechaLista,
     });
   } catch (e: any) {
     console.error("[llegadas] error:", e?.message);
     return NextResponse.json({ error: "No se pudo cargar lo que llego" }, { status: 500 });
+  }
+}
+
+/**
+ * Estado del flyer de cada producto (Banco de Flyers). El renglón sin
+ * `odoo_product_id` se busca en Odoo por su código exacto; sin producto en
+ * Odoo, solo se mira si hay un flyer con ese código. Si algo falla, los
+ * productos quedan sin el dato (flyer null) y la pantalla no lo muestra.
+ */
+async function ponerFlyers(productos: Producto[]): Promise<void> {
+  try {
+    const sinId = [...new Set(productos.filter((p) => !p.pid && p.codigo).map((p) => String(p.codigo).trim()))];
+    if (sinId.length) {
+      const encontrados = await callOdooRPC<any[]>("product.product", "search_read", [[["default_code", "in", sinId]]], {
+        fields: ["id", "default_code"],
+      });
+      const porCodigo = new Map<string, number[]>();
+      for (const r of encontrados || []) {
+        const c = String(r.default_code).trim();
+        porCodigo.set(c, [...(porCodigo.get(c) || []), Number(r.id)]);
+      }
+      for (const p of productos) {
+        const ids = !p.pid && p.codigo ? porCodigo.get(String(p.codigo).trim()) : undefined;
+        if (ids?.length === 1) p.pid = ids[0];
+      }
+    }
+    // Los que no están en Odoo van con un id negativo propio: estadoFlyers los
+    // busca solo por código.
+    let falso = 0;
+    const consulta = productos.map((p) => ({ id: p.pid || --falso, codigo: p.codigo, p }));
+    const estados = await estadoFlyers(consulta.map(({ id, codigo }) => ({ id, codigo })));
+    for (const { id, p } of consulta) p.flyer = estados.get(id) ?? null;
+  } catch (e: any) {
+    console.error("[llegadas] flyers:", e?.message);
   }
 }
