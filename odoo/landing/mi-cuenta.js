@@ -56,14 +56,17 @@
 
     /* ---------------------------------------------------------------- Acceso */
     const acceso = $(".acceso");
-    /* ---- Supri en el acceso: el escenario se inclina con el puntero y Supri le habla al cliente según lo que hace.
-       Se esconde mientras escribe la contraseña, se asoma si la muestra, niega con la cabeza si hay un error y salta
-       al cambiar de paso o si lo tocan. Decoración (aria-hidden): el formulario tiene sus propios avisos. */
+    /* ---- Supri en el acceso: un estudio 3D que se inclina con el puntero y Supri en video que habla cada vez que le
+       dice algo al cliente (alterna sus tres videos; sin mensajes nuevos, vuelve a hablar cada tanto). Persianas que se
+       cierran mientras escribe la contraseña (a medias si la muestra), niega si hay un error y salta al cambiar de paso
+       o si lo tocan; los cubos giran rápido al tocarlos. Decoración (aria-hidden): el formulario tiene sus avisos.
+       Con «reducir movimiento» no se mueve ni reproduce video (queda el primer cuadro). */
     const supri = (() => {
         const escena = $(".supri-escena");
-        if (!escena) return { decir() {}, estado() {} };
+        if (!escena) return { decir() {}, estado() {}, hablar() {} };
         const escenario = $(".supri-escenario", escena);
         const globo = $(".supri-globo", escena);
+        const videos = $$(".supri-video", escena);
         const quieto = window.matchMedia("(prefers-reduced-motion: reduce)");
         const FRASES = {
             hola: "¡Hola! Soy Supri. Entra y te muestro tus pedidos y facturas.",
@@ -79,6 +82,89 @@
             nueva: "Una contraseña con letras y números, ¡y listo!",
             toque: ["¡Grrr! Digo… ¡hola!", "Soy el aliado que respalda tu tienda.", "¿Sabías que puedes repetir un pedido con un clic?", "Con tu cuenta ves tus precios de distribuidor."],
         };
+
+        // Video: uno visible a la vez; cada mensaje lo hace hablar (otro video que el anterior) y al terminar vuelve a
+        // su primer cuadro, que es la misma pose del final.
+        let actual = 0;
+        let espera = 0;
+        // Supri recortado: cada cuadro del video se dibuja en un canvas con WebGL y el fondo gris del estudio se vuelve
+        // transparente (cada píxel se compara con el fondo de su misma fila, que trae un degradé, con borde suave).
+        // La esquina de la marca de agua y el piso bajo los zapatos quedan fuera. Sin WebGL, queda el video tal cual.
+        const lienzo = $(".supri-lienzo", escena);
+        const recorte = (() => {
+            const gl = lienzo && lienzo.getContext("webgl", { premultipliedAlpha: false, alpha: true, antialias: false });
+            if (!gl) return null;
+            const sombreador = (tipo, codigo) => { const s = gl.createShader(tipo); gl.shaderSource(s, codigo); gl.compileShader(s); return s; };
+            const prog = gl.createProgram();
+            gl.attachShader(prog, sombreador(gl.VERTEX_SHADER, "attribute vec2 p; varying vec2 uv; void main() { uv = vec2((p.x + 1.0) / 2.0, (1.0 - p.y) / 2.0); gl_Position = vec4(p, 0.0, 1.0); }"));
+            gl.attachShader(prog, sombreador(gl.FRAGMENT_SHADER, [
+                "precision mediump float; uniform sampler2D t; varying vec2 uv;",
+                "void main() {",
+                "  vec4 c = texture2D(t, uv);",
+                "  vec3 fondo = mix(texture2D(t, vec2(0.02, uv.y)).rgb, texture2D(t, vec2(0.98, uv.y)).rgb, uv.x);",
+                "  float a = smoothstep(0.05, 0.12, distance(c.rgb, fondo));",
+                "  a *= 1.0 - smoothstep(0.945, 0.965, uv.y);",              // el piso bajo los zapatos
+                "  if (uv.x > 0.78 && uv.y > 0.9) a = 0.0;",                 // la marca de agua
+                "  gl_FragColor = vec4(c.rgb, a);",
+                "}",
+            ].join("\n")));
+            gl.linkProgram(prog);
+            if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+            gl.useProgram(prog);
+            const buf = gl.createBuffer();
+            gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+            const loc = gl.getAttribLocation(prog, "p");
+            gl.enableVertexAttribArray(loc);
+            gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+            const tex = gl.createTexture();
+            gl.bindTexture(gl.TEXTURE_2D, tex);
+            for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+            let cuadro = 0;
+            const dibujar = () => {
+                const v = videos[actual];
+                if (v && v.readyState >= 2) {
+                    try {
+                        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v);
+                        gl.viewport(0, 0, lienzo.width, lienzo.height);
+                        gl.clearColor(0, 0, 0, 0);
+                        gl.clear(gl.COLOR_BUFFER_BIT);
+                        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+                    } catch (e) { /* un cuadro que no se pudo leer: se salta */ }
+                }
+                cuadro = !v || v.paused ? 0 : requestAnimationFrame(dibujar);
+            };
+            escena.classList.add("supri-recortado");
+            return { dibujar: () => { cancelAnimationFrame(cuadro); dibujar(); } };
+        })();
+        const mostrarVideo = (v) => { for (const x of videos) x.hidden = x !== v; };
+        for (const v of videos) v.addEventListener("loadeddata", () => v.classList.add("supri-lista"), { once: true });
+        // Cuando el primero ya cargó, se bajan los otros dos de a poco (para que el cambio sea inmediato).
+        if (videos[0]) videos[0].addEventListener("canplaythrough", () => setTimeout(() => {
+            for (const v of videos) if (!v.getAttribute("src") && v.dataset.src) { v.preload = "auto"; v.src = v.dataset.src; v.load(); }
+        }, 1500), { once: true });
+        if (videos[0] && videos[0].readyState >= 2) videos[0].classList.add("supri-lista");
+        const hablar = () => {
+            if (quieto.matches || !videos.length || document.hidden) return;
+            const siguiente = videos.length > 1 ? (actual + 1 + Math.floor(Math.random() * (videos.length - 1))) % videos.length : 0;
+            const v = videos[siguiente];
+            if (!v.getAttribute("src") && v.dataset.src) { v.src = v.dataset.src; v.load(); }
+            actual = siguiente;
+            v.currentTime = 0;
+            // El que se ve sigue hasta que el nuevo está listo (así no se congela mientras carga).
+            const empezar = () => {
+                for (const x of videos) if (x !== v) x.pause();
+                mostrarVideo(v);
+                v.play().catch(() => { /* el navegador no deja reproducir: queda la foto */ });
+            };
+            if (v.readyState >= 2) empezar(); else v.addEventListener("loadeddata", empezar, { once: true });
+            clearTimeout(espera);
+            espera = setTimeout(hablar, 16000); // si nadie hace nada, vuelve a hablar
+        };
+        for (const v of videos) v.addEventListener("ended", () => { v.currentTime = 0; });
+        // Cada cuadro al canvas mientras habla; quieto, el cuadro en que quedó.
+        if (recorte) for (const v of videos) for (const ev of ["play", "loadeddata", "seeked"]) v.addEventListener(ev, () => { if (v === videos[actual]) recorte.dibujar(); });
+
         let toques = 0;
         const decir = (clave) => {
             const texto = Array.isArray(FRASES[clave]) ? FRASES[clave][toques++ % FRASES[clave].length] : FRASES[clave];
@@ -87,6 +173,7 @@
             globo.classList.remove("supri-habla");
             void globo.offsetWidth; // reinicia la animación
             globo.classList.add("supri-habla");
+            hablar();
         };
         const mover = (clase, ms) => {
             escena.classList.remove(clase);
@@ -100,6 +187,7 @@
             if (que === "salta") mover("supri-salta", 650);
             if (que === "niega") mover("supri-niega", 550);
         };
+
         // Inclinación 3D con el puntero (en todo el acceso, no solo encima del escenario).
         let pendiente = 0;
         acceso.addEventListener("pointermove", (ev) => {
@@ -109,12 +197,16 @@
                 const r = escenario.getBoundingClientRect();
                 const x = Math.max(-1, Math.min(1, (ev.clientX - (r.left + r.width / 2)) / (window.innerWidth / 2)));
                 const y = Math.max(-1, Math.min(1, (ev.clientY - (r.top + r.height / 2)) / (window.innerHeight / 2)));
-                escenario.style.setProperty("--ry", `${(x * 12).toFixed(2)}deg`);
-                escenario.style.setProperty("--rx", `${(-y * 8).toFixed(2)}deg`);
+                escenario.style.setProperty("--ry", `${(x * 14).toFixed(2)}deg`);
+                escenario.style.setProperty("--rx", `${(-y * 9).toFixed(2)}deg`);
             });
         });
         acceso.addEventListener("pointerleave", () => { escenario.style.setProperty("--rx", "0deg"); escenario.style.setProperty("--ry", "0deg"); });
-        $(".supri-img", escena).addEventListener("click", () => { estado("salta"); decir("toque"); });
+        $(".supri-marco", escena).addEventListener("click", () => { estado("salta"); decir("toque"); });
+        for (const c of $$(".supri-cubo", escena)) {
+            c.addEventListener("click", () => { c.classList.add("supri-gira"); setTimeout(() => c.classList.remove("supri-gira"), 2400); });
+        }
+
         // Lo que va haciendo el cliente en los campos del acceso
         const correo = $("#a-correo");
         const clave = $("#a-clave");
@@ -130,9 +222,35 @@
         }, 0));
         for (const id of ["#c-clave", "#c-clave2"]) {
             const x = $(id);
-            if (x) { x.addEventListener("focus", () => { estado("esconde"); decir("clave"); }); x.addEventListener("blur", () => estado("")); }
+            if (x) { x.addEventListener("focus", () => { estado("esconde"); decir("nueva"); }); x.addEventListener("blur", () => estado("")); }
         }
-        return { decir, estado };
+        // Saluda al aparecer (el navegador deja reproducir videos sin sonido).
+        setTimeout(hablar, 600);
+        return { decir, estado, hablar };
+    })();
+
+    // Carrusel del acceso: lo que trae la cuenta. Cambia solo cada 6 s (no con «reducir movimiento», ni con el
+    // puntero encima); los puntos lo mueven. En cada cambio Supri habla.
+    (() => {
+        const slides = $$(".acceso-slide");
+        const puntos = $$(".acceso-puntos button");
+        if (!slides.length) return;
+        let i = 0;
+        let quieto = false;
+        const ir = (n, hablar = true) => {
+            i = (n + slides.length) % slides.length;
+            slides.forEach((s, k) => { s.classList.toggle("activa", k === i); s.setAttribute("aria-hidden", String(k !== i)); });
+            puntos.forEach((p, k) => { p.classList.toggle("activo", k === i); p.setAttribute("aria-current", String(k === i)); });
+            if (hablar) supri.hablar();
+        };
+        puntos.forEach((p, k) => p.addEventListener("click", () => ir(k)));
+        const carrusel = $(".acceso-carrusel");
+        carrusel.addEventListener("pointerenter", () => { quieto = true; });
+        carrusel.addEventListener("pointerleave", () => { quieto = false; });
+        setInterval(() => {
+            if (quieto || acceso.hidden || document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+            ir(i + 1);
+        }, 6000);
     })();
 
     const panel = $(".panel-cliente");
