@@ -18,7 +18,6 @@ import {
   DIAS_CRUCE_EXACTO,
   cuentaSugerida,
   emparejarViejas,
-  esComision,
   errorPagos,
   errorPeriodo,
   leerFilasExcel,
@@ -1610,9 +1609,9 @@ export async function conciliarEnOdoo(
         `SELECT monto, descripcion, referencia FROM banco_movimientos WHERE journal_id = ? AND fecha BETWEEN ? AND ?`,
         [cuenta.id, `${mes}-01`, finMes],
       );
-      const montosComision = movsMes
-        .filter((r: any) => Number(r.monto) < 0 && esComision({ monto: Number(r.monto), descripcion: String(r.descripcion || ""), referencia: String(r.referencia || "") }))
-        .map((r: any) => Math.abs(Number(r.monto)));
+      // Cualquier salida del mes, no solo las que dicen «comisión»: el banco no siempre la nombra así (Caracas, asiento
+      // 411 «COMISION BANCARIA» Bs 557,90 del 03/08/2026, una sola comisión, frenaba las demás de agosto).
+      const montosComision = movsMes.filter((r: any) => Number(r.monto) < 0).map((r: any) => Math.abs(Number(r.monto)));
       const refsMes = movsMes.map((r: any) => String(r.referencia || "")).filter(Boolean);
       const deUnaOperacion = (a: any) =>
         (`${a.ref || ""} ${a.name || ""}`.match(/\d{6,}/g) || []).some((n) => refsMes.some((r: string) => mismaReferencia(r, n)));
