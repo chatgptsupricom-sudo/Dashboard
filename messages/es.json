@@ -4222,6 +4222,7 @@
     "elegir_sede": "Sede",
     "via_valencia": "Llega a Valencia y se despacha a Caracas",
     "via_caracas": "Llega a Caracas y se despacha a Valencia",
+    "sin_flyer_dia": "{n, plural, one {# producto sin flyer} other {# productos sin flyer}}",
     "buscar": "Buscar producto o código",
     "limpiar": "Limpiar búsqueda",
     "resumen": "{productos, plural, one {# producto} other {# productos}} · {unidades, plural, one {# unidad} other {# unidades}}",

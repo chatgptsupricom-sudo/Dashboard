@@ -3,12 +3,13 @@ import { ROL_BI } from "@/lib/auth/inteligenciaNegocio";
 import { requireRoles } from "@/lib/auth/roles";
 import { ROL_MARKETING_ELECTRO } from "@/lib/auth/marketingElectro";
 import { NextRequest, NextResponse } from "next/server";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 // Tambien lo usa /adminleads/banco-imagenes para buscar/filtrar productos
 // (busqueda generica de productos en Odoo, no algo exclusivo de RMA) — ver
 // app/[locale]/adminleads/banco-imagenes/page.tsx.
 export async function GET(request: NextRequest) {
-  const auth = await requireRoles(request, ["rma", "adminleads", "diseñador", ROL_BI, ROL_MARKETING_ELECTRO]);
+  const auth = await requireRoles(request, ["rma", "adminleads", ROL_MARKETING_CONTENIDO, "diseñador", ROL_BI, ROL_MARKETING_ELECTRO]);
   if (auth.error) return auth.error;
 
   try {

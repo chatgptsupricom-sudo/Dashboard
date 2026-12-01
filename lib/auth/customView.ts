@@ -3,6 +3,7 @@ import { esRolBI } from "@/lib/auth/inteligenciaNegocio";
 import { esRolMarketingElectro } from "@/lib/auth/marketingElectro";
 import { NextRequest } from "next/server";
 import { jwtSecretBytes } from "@/lib/secretos";
+import { esRolContenido } from "@/lib/auth/marketingContenido";
 
 const JWT_SECRET = jwtSecretBytes();
 
@@ -31,7 +32,7 @@ export function canViewCustomPlan(user: AuthUser | null): boolean {
   if (!user) return false;
   return (
     user.role === "superadmin" ||
-    user.role === "adminleads" ||
+    esRolContenido(user.role) ||
     user.role === "gerente de operaciones" ||
     user.role === "diseñador" ||
     esRolBI(user.role) ||
@@ -50,5 +51,5 @@ export function canEditCustomPlan(user: AuthUser | null): boolean {
 // adminleads de Valencia) puede sobrescribir el contenido compartido.
 export function canUploadCustomPlan(user: AuthUser | null): boolean {
   if (!user) return false;
-  return user.role === "superadmin" || (user.role === "adminleads" && user.cids === 9);
+  return user.role === "superadmin" || (esRolContenido(user.role) && user.cids === 9);
 }

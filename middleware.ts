@@ -13,6 +13,7 @@ import { puedeVerPerfilesClientes } from "@/lib/tienda-web/clientes/accesoPanel"
 import { puedeVerCupo } from "@/lib/cupo-credito/acceso";
 import { puedeVerRotacion } from "@/lib/rotacion-inventario/acceso";
 import { payloadSesion } from "@/lib/adminleads/sucursal";
+import { esRolMarketingContenido, INICIO_MARKETING_CONTENIDO, RUTAS_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 const intlMiddleware = createMiddleware(routing);
 
@@ -259,6 +260,8 @@ export default async function middleware(request: NextRequest) {
       const isGerenteMarca = userRole === "gerente de marca";
       // Marketing y Electrodomésticos: solo lee (lib/auth/marketingElectro.ts).
       const isMarketingElectro = userRole === "marketing y electrodomesticos";
+      // Marketing y Contenido: AdminLeads sin Leads (lib/auth/marketingContenido.ts).
+      const isMarketingContenido = esRolMarketingContenido(userRole);
 
       // 1. Lógica para Vendedores
       if (pathname.includes("/vendedores") && !isVendedor && !isSuperAdmin) {
@@ -340,10 +343,14 @@ export default async function middleware(request: NextRequest) {
       }
 
       // 5. Lógica para AdminLeads (BI entra a leer: desplegable Leads y Material POP)
-      if (pathname.includes("/adminleads") && !isAdminLeads && !isSuperAdmin && !isGerenciaOperaciones && !isBI) {
+      if (pathname.includes("/adminleads") && !isAdminLeads && !isSuperAdmin && !isGerenciaOperaciones && !isBI && !isMarketingContenido) {
         return NextResponse.redirect(
           new URL(`/${locale}/dashboard`, request.url),
         );
+      }
+      // 5a. Marketing y Contenido: de /adminleads solo lo que no es de Leads.
+      if (pathname.includes("/adminleads") && isMarketingContenido && !RUTAS_MARKETING_CONTENIDO.test(pathname)) {
+        return NextResponse.redirect(new URL(`/${locale}${INICIO_MARKETING_CONTENIDO}`, request.url));
       }
 
       // 5b. Lógica para Diseñador / Productos (acceso: diseñador, adminleads de Valencia cids=9, superAdmin).
@@ -351,7 +358,9 @@ export default async function middleware(request: NextRequest) {
       if (pathname.includes("/disenador")) {
         const userCids = Number(payload.cids);
         const adminLeadsLlegadasCaracas = isAdminLeads && userCids === 10 && pathname.includes("/disenador/llegadas");
-        if (!isDisenador && !isSuperAdmin && !(isAdminLeads && userCids === 9) && !adminLeadsLlegadasCaracas) {
+        // Marketing y Contenido entra solo a Llegadas (Packing List), no a Productos ni al resto.
+        const contenidoLlegadas = isMarketingContenido && pathname.includes("/disenador/llegadas");
+        if (!isDisenador && !isSuperAdmin && !(isAdminLeads && userCids === 9) && !adminLeadsLlegadasCaracas && !contenidoLlegadas) {
           return NextResponse.redirect(
             new URL(`/${locale}/dashboard`, request.url),
           );
@@ -364,7 +373,7 @@ export default async function middleware(request: NextRequest) {
       // de otra sede abra la pantalla vacia por URL.
       if (pathname.includes("/disenador/llegadas")) {
         const userCids = Number(payload.cids);
-        if (!isSuperAdmin && !((isDisenador || isAdminLeads) && (userCids === 9 || userCids === 10))) {
+        if (!isSuperAdmin && !((isDisenador || isAdminLeads || isMarketingContenido) && (userCids === 9 || userCids === 10))) {
           return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url));
         }
       }
@@ -378,7 +387,7 @@ export default async function middleware(request: NextRequest) {
       // 5c. Lógica para Material POP (acceso: adminleads de Valencia cids=9, superAdmin)
       if (pathname.includes("/adminleads/material-pop")) {
         const userCids = Number(payload.cids);
-        if (!isSuperAdmin && !isBI && !(isAdminLeads && userCids === 9)) {
+        if (!isSuperAdmin && !isBI && !((isAdminLeads || isMarketingContenido) && userCids === 9)) {
           return NextResponse.redirect(
             new URL(`/${locale}/dashboard`, request.url),
           );

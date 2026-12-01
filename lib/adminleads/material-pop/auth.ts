@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ROL_BI, veTodasLasSedes } from "@/lib/auth/inteligenciaNegocio";
 import { esRolMarketingElectro, ROL_MARKETING_ELECTRO } from "@/lib/auth/marketingElectro";
 import { requireRoles } from "@/lib/auth/roles";
+import { esRolContenido, ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 /**
  * Guard para el módulo Material POP.
@@ -14,7 +15,7 @@ import { requireRoles } from "@/lib/auth/roles";
 export async function requireAdminLeadsValencia(
   request: NextRequest,
 ): Promise<{ payload?: any; error?: NextResponse }> {
-  const auth = await requireRoles(request, ["adminleads", ROL_BI, ROL_MARKETING_ELECTRO]);
+  const auth = await requireRoles(request, ["adminleads", ROL_MARKETING_CONTENIDO, ROL_BI, ROL_MARKETING_ELECTRO]);
   if (auth.error) return auth;
 
   const payload = auth.payload!;
@@ -30,7 +31,7 @@ export async function requireAdminLeadsValencia(
   }
 
   const cids = Number(payload.cids);
-  if (userRole === "adminleads" && cids === 9) {
+  if (esRolContenido(userRole) && cids === 9) {
     return { payload };
   }
 

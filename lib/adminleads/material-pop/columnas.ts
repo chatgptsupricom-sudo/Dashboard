@@ -1,6 +1,27 @@
 import { query } from "@/lib/db";
 
 let hayRecipiente = false;
+let hayMinimo = false;
+
+/**
+ * `pop_products.min_stock` (stock mínimo; NULL = 4 semanas de consumo, piso 5,
+ * lib/adminleads/material-pop/minimo.ts). Se agrega sola la primera vez.
+ * Devuelve si la columna está; si el ALTER falla, el panel sigue con el
+ * mínimo automático.
+ */
+export async function asegurarColumnaMinimo(): Promise<boolean> {
+  if (hayMinimo) return true;
+  try {
+    const r = await query("SHOW COLUMNS FROM pop_products LIKE 'min_stock'");
+    if (!(r.rows as any[]).length) {
+      await query("ALTER TABLE pop_products ADD COLUMN min_stock DECIMAL(12,2) NULL");
+    }
+    hayMinimo = true;
+  } catch (e: any) {
+    console.error("Material POP: columna min_stock", e?.message);
+  }
+  return hayMinimo;
+}
 
 /**
  * Si ya se corrió sql/material_pop_007_movement_recipient.sql.

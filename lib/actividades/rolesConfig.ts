@@ -21,6 +21,7 @@ export const ROLE_HIERARCHY: Record<string, { canView: string[] | "all" }> = {
       "audit",
       "marketing",
       "adminleads",
+      "marketing y contenido",
     ],
   },
   gerenteVentas: {
@@ -32,6 +33,7 @@ export const ROLE_HIERARCHY: Record<string, { canView: string[] | "all" }> = {
   "gerente de marca": { canView: ["gerente de marca"] },
   "marketing y electrodomesticos": { canView: ["marketing y electrodomesticos"] },
   adminleads: { canView: ["adminleads"] },
+  "marketing y contenido": { canView: ["marketing y contenido"] },
   vendedor: { canView: ["vendedor"] },
   rma: { canView: ["rma"] },
   procesos: { canView: ["procesos"] },

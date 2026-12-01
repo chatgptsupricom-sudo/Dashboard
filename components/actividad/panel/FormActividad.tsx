@@ -1,6 +1,6 @@
 "use client";
 
-import { Loader2, Plus, Trash2, X } from "lucide-react";
+import { Ban, Check, Loader2, Plus, Trash2, Undo2, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertDialog,
@@ -23,10 +23,16 @@ import {
   ESTADOS,
   LARGO_ITEM,
   LIMITE_CHECKLIST,
+  LIMITE_ETIQUETAS,
   NOMBRE_SEDE,
   atajosFecha,
+  normalizarEtiquetas,
 } from "@/lib/actividades/tipos";
 import { ESTILO_PRIORIDAD } from "./comunes";
+import Historial from "./Historial";
+
+/** Los que se eligen a mano; En revisión y Bloqueada tienen sus propios botones. */
+const ESTADOS_ELEGIBLES = ESTADOS.filter((s) => s.id !== "review" && s.id !== "blocked");
 
 export interface DatosFormulario {
   title: string;
@@ -36,6 +42,7 @@ export interface DatosFormulario {
   priority: Prioridad;
   status: Estado;
   checklist: ItemChecklist[];
+  etiquetas: string[];
   user_id: number;
 }
 
@@ -53,9 +60,11 @@ export default function FormActividad({
   usuarioInicial,
   personas,
   puedeAsignar,
+  puedeComentar,
   onCerrar,
   onGuardar,
   onBorrar,
+  onEstado,
 }: {
   abierto: boolean;
   /** null = nueva. */
@@ -66,14 +75,19 @@ export default function FormActividad({
   usuarioInicial: number;
   personas: PersonaVisible[];
   puedeAsignar: boolean;
+  puedeComentar: boolean;
   onCerrar: () => void;
   onGuardar: (datos: DatosFormulario) => Promise<boolean>;
   onBorrar: (id: number) => Promise<boolean>;
+  /** Aprobar, devolver, bloquear o desbloquear (con motivo cuando hace falta). */
+  onEstado: (id: number, cuerpo: { status: Estado; motivo?: string }) => Promise<boolean>;
 }) {
   const nueva = !actividad;
   const soloLectura = !!actividad && !actividad.puede_editar;
   const [d, setD] = useState<DatosFormulario>(() => vacio());
   const [paso, setPaso] = useState("");
+  const [etiquetaNueva, setEtiquetaNueva] = useState("");
+  const [motivo, setMotivo] = useState<{ para: "bloquear" | "devolver"; texto: string } | null>(null);
   const [guardando, setGuardando] = useState(false);
   const [confirmarBorrar, setConfirmarBorrar] = useState(false);
   const refPaso = useRef<HTMLInputElement>(null);
@@ -87,6 +101,7 @@ export default function FormActividad({
       priority: "media",
       status: "pending",
       checklist: [],
+      etiquetas: [],
       user_id: usuarioInicial || yo,
     };
   }
@@ -94,6 +109,8 @@ export default function FormActividad({
   useEffect(() => {
     if (!abierto) return;
     setPaso("");
+    setEtiquetaNueva("");
+    setMotivo(null);
     setD(
       actividad
         ? {
@@ -104,6 +121,7 @@ export default function FormActividad({
             priority: actividad.priority,
             status: actividad.status,
             checklist: actividad.checklist,
+            etiquetas: actividad.etiquetas,
             user_id: actividad.user_id ?? yo,
           }
         : vacio(),
@@ -131,12 +149,29 @@ export default function FormActividad({
     refPaso.current?.focus();
   };
 
+  const agregarEtiqueta = () => {
+    set("etiquetas", normalizarEtiquetas([...d.etiquetas, ...etiquetaNueva.split(/[,\s]+/)]));
+    setEtiquetaNueva("");
+  };
+
+  const accion = async (cuerpo: { status: Estado; motivo?: string }) => {
+    if (!actividad || guardando) return;
+    setGuardando(true);
+    const ok = await onEstado(actividad.id, cuerpo);
+    setGuardando(false);
+    if (ok) onCerrar();
+  };
+
   const guardar = async () => {
     if (!d.title.trim() || guardando || soloLectura) return;
     // Un paso escrito y sin "Enter" también se guarda.
-    const datos = paso.trim()
+    let datos = paso.trim()
       ? { ...d, checklist: [...d.checklist, { id: nuevoId(), texto: paso.trim().slice(0, LARGO_ITEM), hecho: false }] }
       : d;
+    // Una etiqueta escrita y sin "Enter" también se guarda.
+    if (etiquetaNueva.trim()) {
+      datos = { ...datos, etiquetas: normalizarEtiquetas([...datos.etiquetas, ...etiquetaNueva.split(/[,\s]+/)]) };
+    }
     setGuardando(true);
     const ok = await onGuardar(datos);
     setGuardando(false);
@@ -270,11 +305,11 @@ export default function FormActividad({
                     </button>
                   ))}
                 </div>
-                {!nueva && (
+                {actividad && actividad.status !== "review" && actividad.status !== "blocked" && (
                   <>
                     <span className={`${etiqueta} mt-4`}>Estado</span>
                     <div className="flex gap-1.5">
-                      {ESTADOS.map((s) => (
+                      {ESTADOS_ELEGIBLES.map((s) => (
                         <button
                           key={s.id}
                           type="button"
@@ -290,6 +325,124 @@ export default function FormActividad({
                 )}
               </div>
             </div>
+
+            <div>
+              <span className={etiqueta}>
+                Etiquetas <span className="font-normal text-slate-400">(opcional)</span>
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {d.etiquetas.map((e) => (
+                  <span key={e} className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-xs font-medium text-violet-700">
+                    #{e}
+                    {!soloLectura && (
+                      <button
+                        type="button"
+                        onClick={() => set("etiquetas", d.etiquetas.filter((x) => x !== e))}
+                        className="text-violet-400 hover:text-violet-700"
+                        aria-label={`Quitar etiqueta ${e}`}
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </span>
+                ))}
+                {!soloLectura && d.etiquetas.length < LIMITE_ETIQUETAS && (
+                  <input
+                    value={etiquetaNueva}
+                    onChange={(e) => setEtiquetaNueva(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === ",") {
+                        e.preventDefault();
+                        agregarEtiqueta();
+                      }
+                    }}
+                    maxLength={40}
+                    placeholder="ventas, cliente… y Enter"
+                    className="min-w-[160px] flex-1 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-800 outline-none focus:border-slate-400"
+                    aria-label="Agregar etiqueta"
+                  />
+                )}
+                {soloLectura && d.etiquetas.length === 0 && <span className="text-xs text-slate-400">Sin etiquetas</span>}
+              </div>
+            </div>
+
+            {actividad?.status === "review" && (
+              <div className="rounded-xl border border-violet-200 bg-violet-50 p-3 text-sm text-violet-900">
+                <p className="font-medium">En revisión</p>
+                <p className="text-xs text-violet-700">
+                  {actividad.puede_revisar
+                    ? "La culminó quien la tiene. Apruébala o devuélvela con un comentario."
+                    : "Espera que quien la asignó la apruebe."}
+                </p>
+                {actividad.puede_revisar && motivo?.para !== "devolver" && (
+                  <div className="mt-2 flex gap-2">
+                    <Button type="button" size="sm" disabled={guardando} onClick={() => void accion({ status: "culminated" })}>
+                      <Check size={14} className="mr-1" /> Aprobar
+                    </Button>
+                    <Button type="button" size="sm" variant="outline" disabled={guardando} onClick={() => setMotivo({ para: "devolver", texto: "" })}>
+                      <Undo2 size={14} className="mr-1" /> Devolver
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {actividad?.status === "blocked" && (
+              <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+                <p className="font-medium">Bloqueada</p>
+                {actividad.bloqueo_motivo && <p className="text-xs text-red-700">{actividad.bloqueo_motivo}</p>}
+                {actividad.puede_editar && (
+                  <Button type="button" size="sm" variant="outline" className="mt-2" disabled={guardando} onClick={() => void accion({ status: "pending" })}>
+                    Desbloquear
+                  </Button>
+                )}
+              </div>
+            )}
+
+            {actividad?.puede_editar &&
+              actividad.status !== "blocked" &&
+              actividad.status !== "culminated" &&
+              !motivo && (
+                <button
+                  type="button"
+                  onClick={() => setMotivo({ para: "bloquear", texto: "" })}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 hover:text-red-700"
+                >
+                  <Ban size={13} /> Marcar como bloqueada
+                </button>
+              )}
+
+            {motivo && (
+              <div className="rounded-xl border border-slate-200 p-3">
+                <label className={etiqueta} htmlFor="act-motivo">
+                  {motivo.para === "bloquear" ? "¿Por qué está bloqueada?" : "¿Por qué la devuelves?"}
+                </label>
+                <textarea
+                  id="act-motivo"
+                  rows={2}
+                  autoFocus
+                  maxLength={500}
+                  value={motivo.texto}
+                  onChange={(e) => setMotivo({ ...motivo, texto: e.target.value })}
+                  className={campo}
+                />
+                <div className="mt-2 flex justify-end gap-2">
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setMotivo(null)}>
+                    Cancelar
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!motivo.texto.trim() || guardando}
+                    onClick={() =>
+                      void accion({ status: motivo.para === "bloquear" ? "blocked" : "in-progress", motivo: motivo.texto.trim() })
+                    }
+                  >
+                    {motivo.para === "bloquear" ? "Bloquear" : "Devolver"}
+                  </Button>
+                </div>
+              </div>
+            )}
 
             <div>
               <span className={etiqueta}>
@@ -390,6 +543,8 @@ export default function FormActividad({
                 />
               </div>
             )}
+
+            {actividad && abierto && <Historial id={actividad.id} puedeComentar={puedeComentar} />}
 
             <DialogFooter className="flex-row items-center gap-2 pt-2 sm:justify-between">
               <div>

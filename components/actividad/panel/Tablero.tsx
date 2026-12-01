@@ -3,11 +3,13 @@
 import { ListChecks, MessageSquare, UserRound } from "lucide-react";
 import { useMemo, useState } from "react";
 import { type Actividad, type Estado, DIAS_CULMINADAS, compararActividades } from "@/lib/actividades/tipos";
-import { BotonCulminar, ChipPrioridad, ChipVence, progresoChecklist } from "./comunes";
+import { BotonCulminar, ChipPrioridad, ChipVence, ChipsEtiquetas, circuloDeshabilitado, progresoChecklist } from "./comunes";
 
 const COLUMNAS: { id: Estado; etiqueta: string; punto: string }[] = [
   { id: "pending", etiqueta: "Pendientes", punto: "bg-amber-500" },
   { id: "in-progress", etiqueta: "En curso", punto: "bg-blue-600" },
+  { id: "review", etiqueta: "En revisión", punto: "bg-violet-500" },
+  { id: "blocked", etiqueta: "Bloqueadas", punto: "bg-red-500" },
   { id: "culminated", etiqueta: "Culminadas", punto: "bg-emerald-600" },
 ];
 
@@ -26,30 +28,36 @@ function Tarjeta({
 }) {
   const culminada = act.status === "culminated";
   const { hechos, total } = progresoChecklist(act.checklist);
+  // Una bloqueada se desbloquea desde el formulario (vuelve a su estado de antes).
+  const arrastrable = act.status !== "blocked" && (act.puede_editar || (act.status === "review" && act.puede_revisar));
   return (
     <div
-      draggable={act.puede_editar}
+      draggable={arrastrable}
       onDragStart={(e) => e.dataTransfer.setData("text/plain", String(act.id))}
       onClick={() => onAbrir(act)}
       className={`flex cursor-pointer items-start gap-2.5 rounded-xl border bg-white p-3 shadow-sm transition-colors hover:border-slate-300 ${
-        act.puede_editar ? "active:cursor-grabbing" : ""
+        arrastrable ? "active:cursor-grabbing" : ""
       } ${!culminada && act.due_date && act.due_date < hoy ? "border-red-200" : "border-slate-200"}`}
     >
       <BotonCulminar
         culminada={culminada}
-        deshabilitado={!act.puede_editar}
+        deshabilitado={circuloDeshabilitado(act)}
         onClick={() => onCambiar(act.id, { status: culminada ? "pending" : "culminated" })}
       />
       <div className="min-w-0 flex-1">
         <p className={`text-sm font-medium leading-snug break-words ${culminada ? "text-slate-400 line-through" : "text-slate-800"}`}>
           {act.title}
         </p>
+        {act.status === "blocked" && act.bloqueo_motivo && (
+          <p className="mt-1 line-clamp-2 text-xs text-red-700">{act.bloqueo_motivo}</p>
+        )}
         {act.description && !culminada && (
           <p className="mt-1 line-clamp-2 text-xs text-slate-500">{act.description}</p>
         )}
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
           <ChipVence fecha={act.due_date} hoy={hoy} culminada={culminada} culminadaEl={act.completed_at} />
           <ChipPrioridad prioridad={act.priority} />
+          <ChipsEtiquetas etiquetas={act.etiquetas} />
           {total > 0 && (
             <span className="inline-flex items-center gap-1 text-[11px] text-slate-500">
               <ListChecks size={11} /> {hechos}/{total}
@@ -84,13 +92,15 @@ export default function Tablero({
   const [encima, setEncima] = useState<Estado | null>(null);
 
   const porEstado = useMemo(() => {
-    const m: Record<Estado, Actividad[]> = { pending: [], "in-progress": [], culminated: [] };
+    const m: Record<Estado, Actividad[]> = { pending: [], "in-progress": [], review: [], blocked: [], culminated: [] };
     for (const a of actividades) m[a.status].push(a);
     // En el tablero manda la fecha (lo vencido arriba); a igual fecha, la prioridad.
     const porFecha = (a: Actividad, b: Actividad) =>
       a.due_date === b.due_date ? compararActividades(a, b) : !a.due_date ? 1 : !b.due_date ? -1 : a.due_date < b.due_date ? -1 : 1;
     m.pending.sort(porFecha);
     m["in-progress"].sort(porFecha);
+    m.review.sort(porFecha);
+    m.blocked.sort(porFecha);
     m.culminated.sort((a, b) => String(b.completed_at ?? b.created_at).localeCompare(String(a.completed_at ?? a.created_at)));
     return m;
   }, [actividades]);
@@ -100,12 +110,14 @@ export default function Tablero({
     setEncima(null);
     const id = Number(e.dataTransfer.getData("text/plain"));
     const act = actividades.find((a) => a.id === id);
-    if (!act || act.status === destino || !act.puede_editar) return;
+    if (!act || act.status === destino) return;
+    // Bloquear pide motivo y devolver pide comentario: se hacen en el formulario.
+    if (destino === "blocked" || (act.status === "review" && destino !== "culminated")) return onAbrir(act);
     onCambiar(id, { status: destino });
   };
 
   return (
-    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-3 xl:grid-cols-5">
       {COLUMNAS.map((col) => (
         <div
           key={col.id}

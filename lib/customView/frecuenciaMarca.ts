@@ -3,6 +3,7 @@ import { ROL_BI } from "@/lib/auth/inteligenciaNegocio";
 import { query } from "@/lib/db";
 import { requireRoles } from "@/lib/auth/roles";
 import { productosParaFrecuencia, sedeDeUsuario } from "@/lib/customView/inventarioOdoo";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 /**
  * Frecuencia CPM de otras marcas (Asta, Bluetti…). Su HTML no usa la ruta de
@@ -15,7 +16,7 @@ import { productosParaFrecuencia, sedeDeUsuario } from "@/lib/customView/inventa
  * El HTML guarda en localStorage; para que todo el equipo vea el mismo plan,
  * el panel le siembra el último guardado al servirlo (custom-view, `semillaFrecuencia`).
  */
-const ROLES = ["adminleads", "diseñador", ROL_BI];
+const ROLES = ["adminleads", ROL_MARKETING_CONTENIDO, "diseñador", ROL_BI];
 const MAX_BYTES = 5 * 1024 * 1024;
 
 let tablaLista = false;

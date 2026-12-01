@@ -10,12 +10,14 @@ import {
   Package,
   PackageMinus,
   PackagePlus,
+  Sparkles,
   Users,
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CatalogTab } from "./CatalogTab";
 import { EntriesTab } from "./EntriesTab";
-import { ExitsTab } from "./ExitsTab";
+import { ExitsTab, type SalidaPreparada } from "./ExitsTab";
+import { SugeridosTab } from "./SugeridosTab";
 import { HistoryTab } from "./HistoryTab";
 import { AlertsTab } from "./AlertsTab";
 import { BrandClientsTab } from "./BrandClientsTab";
@@ -28,8 +30,9 @@ import { useAuthStore } from "@/lib/stores/auth.store";
 import type { PopCategory, PopProduct, PopUom } from "@/lib/adminleads/material-pop/types";
 import { leerJson } from "@/lib/adminleads/material-pop/respuesta";
 import { cn } from "@/lib/utils";
+import { esRolContenido } from "@/lib/auth/marketingContenido";
 
-const TABS = ["catalog", "inventory", "entries", "exits", "history", "requests", "brand-clients", "alerts"];
+const TABS = ["catalog", "inventory", "entries", "exits", "history", "requests", "brand-clients", "sugeridos", "alerts"];
 
 const SOMBRA = "shadow-[0_1px_2px_rgba(15,23,42,.04),0_10px_30px_rgba(15,23,42,.06)]";
 
@@ -46,12 +49,12 @@ export function MaterialPopPage() {
   const [importOpen, setImportOpen] = useState(false);
   // Botón Entrada/Salida de una tarjeta: abre la pestaña con el producto puesto.
   const [preEntrada, setPreEntrada] = useState<{ id: number } | null>(null);
-  const [preSalida, setPreSalida] = useState<{ id: number } | null>(null);
+  const [preSalida, setPreSalida] = useState<SalidaPreparada | null>(null);
   const { user } = useAuthStore();
   // Inventario físico: solo el adminLeads de Valencia (y el SuperAdmin). BI y
   // Marketing y Electrodomésticos ven el módulo pero no ajustan stock.
   const rol = String(user?.role || "").toLowerCase();
-  const veInventario = rol === "superadmin" || (rol === "adminleads" && Number(user?.cids) === 9);
+  const veInventario = rol === "superadmin" || (esRolContenido(rol) && Number(user?.cids) === 9);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -91,6 +94,17 @@ export function MaterialPopPage() {
   useEffect(() => {
     const inicial = new URLSearchParams(window.location.search).get("tab");
     if (inicial && TABS.includes(inicial)) setTab(inicial);
+    // «Armar pedido de POP» desde Clientes de Marketing deja la salida armada aquí.
+    try {
+      const armada = sessionStorage.getItem("pop-salida-preparada");
+      if (armada) {
+        sessionStorage.removeItem("pop-salida-preparada");
+        setPreSalida(JSON.parse(armada));
+        setTab("exits");
+      }
+    } catch {
+      /* sin sessionStorage: se abre sin armar */
+    }
   }, []);
 
   // Contador de solicitudes por revisar, para que la pestaña avise sin tener
@@ -110,9 +124,12 @@ export function MaterialPopPage() {
   const unidades = products.reduce((s, p) => s + p.stock_total, 0);
   const oficina = products.reduce((s, p) => s + p.stock_office, 0);
   const almacen = unidades - oficina;
+  // Lo que se acaba antes, primero: agotados, después por «alcanza para» (sin dato al final).
+  const alcanza = (p: PopProduct) =>
+    p.stock_total <= 0 ? -1 : p.alcanza_semanas ?? Number.POSITIVE_INFINITY;
   const atencion = products
     .filter((p) => nivelStock(p) !== "ok")
-    .sort((a, b) => a.stock_total - b.stock_total);
+    .sort((a, b) => alcanza(a) - alcanza(b) || a.stock_total - b.stock_total);
 
   const abrirNuevo = () => {
     setEditing(null);
@@ -224,7 +241,15 @@ export function MaterialPopPage() {
                     <div className="min-w-0">
                       <b className="block truncate text-[13px] font-semibold text-slate-900">{p.name}</b>
                       <small className="text-xs text-slate-500">
-                        {agotado ? "Sin stock" : p.stock_office <= 0 ? "Sin stock en oficina" : "Stock bajo"}
+                        {agotado
+                          ? "Sin stock"
+                          : p.alcanza_semanas != null && p.alcanza_semanas <= 4
+                            ? `Alcanza para ${p.alcanza_semanas.toLocaleString("es-VE")} semanas`
+                            : p.stock_office <= 0 && !p.has_alert
+                              ? "Sin stock en oficina"
+                              : p.min_stock_efectivo !== undefined
+                                ? `Bajo el mínimo (${p.min_stock_efectivo.toLocaleString("es-VE")})`
+                                : "Stock bajo"}
                       </small>
                     </div>
                     <span className={cn("ml-auto font-bold tabular-nums", agotado ? "text-red-600" : "text-slate-900")}>
@@ -274,6 +299,10 @@ export function MaterialPopPage() {
             <TabsTrigger value="brand-clients" className={trigger}>
               <Users className="h-4 w-4" />
               Clientes por marca
+            </TabsTrigger>
+            <TabsTrigger value="sugeridos" className={trigger}>
+              <Sparkles className="h-4 w-4" />
+              Sugeridos
             </TabsTrigger>
             <TabsTrigger value="alerts" className={trigger}>
               <AlertTriangle className="h-4 w-4" />
@@ -347,6 +376,20 @@ export function MaterialPopPage() {
 
         <TabsContent value="brand-clients">
           <BrandClientsTab />
+        </TabsContent>
+
+        <TabsContent value="sugeridos">
+          <SugeridosTab
+            puedeEscribir={veInventario}
+            onPrepararEntrega={(s) => {
+              setPreSalida({
+                id: s.material?.id ?? null,
+                cliente: { id: s.partnerId, name: s.cliente, vat: s.rif, email: s.email, phone: s.telefono },
+                vendedor: s.vendedor,
+              });
+              setTab("exits");
+            }}
+          />
         </TabsContent>
 
         <TabsContent value="alerts">

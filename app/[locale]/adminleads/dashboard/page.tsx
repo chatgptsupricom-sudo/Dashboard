@@ -6,6 +6,7 @@ import { BrandBubbles } from "@/components/dashboard/brand-bubbles";
 import { RotacionSkus } from "@/components/adminleads/RotacionSkus";
 import { esRolBI, veTodasLasSedes } from "@/lib/auth/inteligenciaNegocio";
 import { useAuthStore } from "@/lib/stores/auth.store";
+import { esRolMarketingContenido } from "@/lib/auth/marketingContenido";
 
 function hace3Meses(): string {
   const d = new Date();
@@ -75,7 +76,7 @@ export default function AdminLeadsDashboardPage() {
           </div>
           <div>
             {/* En el menú de BI la sección se llama "Rotación productos". */}
-            <h1 className="text-2xl font-bold text-slate-900">{esRolBI(user?.role) ? "Rotación productos" : "Dashboard de Productos"}</h1>
+            <h1 className="text-2xl font-bold text-slate-900">{esRolBI(user?.role) ? "Rotación productos" : esRolMarketingContenido(user?.role) ? "Rotación de productos" : "Dashboard de Productos"}</h1>
             <p className="text-sm text-slate-500">
               Estadísticas de ventas · {desde} a {hasta}
             </p>

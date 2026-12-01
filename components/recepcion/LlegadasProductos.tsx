@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ChevronLeft, ChevronRight, Loader2, PackageCheck, Search, Truck, X } from "lucide-react";
 import { useAuthStore } from "@/lib/stores/auth.store";
+import { EstadoFlyerChip, PedirFlyerRapido, usePuedePedirFlyer } from "@/components/banco-imagenes/PedirFlyerRapido";
 
 /**
  * Calendario de mercancia para el Diseñador y AdminLeads de Valencia y de
@@ -18,6 +19,10 @@ import { useAuthStore } from "@/lib/stores/auth.store";
 type Producto = {
   codigo: string | null;
   producto: string;
+  /** product.product de Odoo; null = no está en Odoo (no se puede pedir el flyer). */
+  pid?: number | null;
+  /** Flyer en el Banco de Flyers; null o ausente = no se pudo leer. */
+  flyer?: "listo" | "pedido" | "sin" | null;
   cantidad?: number;
   via_valencia?: boolean;
   via_caracas?: boolean;
@@ -74,6 +79,8 @@ export default function LlegadasProductos() {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busca, setBusca] = useState("");
+  const [pidiendo, setPidiendo] = useState<Producto | null>(null);
+  const puedePedir = usePuedePedirFlyer();
   const { user } = useAuthStore();
   const esSuperAdmin = String(user?.role || "").toLowerCase().trim() === "superadmin";
   // Sede que se mira: la del SuperAdmin la elige él; la de los demás la dice la API (su cids).
@@ -124,6 +131,19 @@ export default function LlegadasProductos() {
     return m;
   }, [dias, q]);
   const sinFechaVisibles = q ? sinFecha.filter((p) => coincide(p, q)) : sinFecha;
+
+  // Al pedir un flyer, ese producto queda «pedido» en todos los días.
+  const marcarPedido = (pid: number) => {
+    const marcar = (ps: Producto[]) => ps.map((p) => (p.pid === pid ? { ...p, flyer: "pedido" as const } : p));
+    setDias((ds) => ds.map((d) => ({ ...d, llego: marcar(d.llego), contando: marcar(d.contando), por_llegar: marcar(d.por_llegar) })));
+    setSinFecha(marcar);
+  };
+  const chipFlyer = (p: Producto) =>
+    p.flyer == null ? null : (
+      <span className="shrink-0">
+        <EstadoFlyerChip estado={p.flyer} onPedir={puedePedir && p.pid ? () => setPidiendo(p) : undefined} />
+      </span>
+    );
 
   // Atajos debajo del buscador: al buscar, los dias donde aparece el producto;
   // si no, las proximas llegadas esperadas.
@@ -355,6 +375,13 @@ export default function LlegadasProductos() {
                 <h2 className="text-sm font-semibold text-slate-900">
                   {elegido ? fmt({ weekday: "long", day: "numeric", month: "long", year: "numeric" }, elegido) : t("elige_dia")}
                 </h2>
+                {detalle && (() => {
+                  // Un producto que sale en dos listas del día cuenta una vez.
+                  const sin = new Set(LISTAS.flatMap((l) => detalle[l].filter((p) => p.flyer === "sin").map((p) => p.codigo || p.producto)));
+                  return sin.size > 0 ? (
+                    <p className="mt-1 text-xs font-semibold text-red-700">{t("sin_flyer_dia", { n: sin.size })}</p>
+                  ) : null;
+                })()}
               </header>
               {!detalle ? (
                 <p className="px-4 sm:px-5 py-10 text-center text-sm text-slate-400">
@@ -393,6 +420,7 @@ export default function LlegadasProductos() {
                                 {p.codigo && <p className={CODIGO}>{p.codigo}</p>}
                                 <NotaVia p={p} t={t} />
                               </div>
+                              {chipFlyer(p)}
                               {conCantidad && p.cantidad != null && (
                                 <span className="shrink-0 text-sm font-semibold text-slate-700 tabular-nums">{p.cantidad.toLocaleString(locale)}</span>
                               )}
@@ -427,6 +455,7 @@ export default function LlegadasProductos() {
                         {p.codigo && <p className={CODIGO}>{p.codigo}</p>}
                         <NotaVia p={p} t={t} />
                       </div>
+                      {chipFlyer(p)}
                     </li>
                   ))}
                 </ul>
@@ -435,6 +464,13 @@ export default function LlegadasProductos() {
           </div>
         )}
       </main>
+      <PedirFlyerRapido
+        key={pidiendo?.pid ?? 0}
+        producto={pidiendo?.pid ? { pid: pidiendo.pid, nombre: pidiendo.producto, sku: pidiendo.codigo } : null}
+        motivoSugerido="Packing List: producto que llega sin flyer"
+        onCerrar={() => setPidiendo(null)}
+        onPedido={marcarPedido}
+      />
     </div>
   );
 }

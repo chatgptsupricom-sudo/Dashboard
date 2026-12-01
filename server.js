@@ -337,6 +337,51 @@ app.prepare().then(() => {
   console.log("> Cron programado: rotación de inventario, todos los días 6:30 (America/Caracas)");
 
   // ==========================================
+  // COMPETENCIA EN REDES (lib/marketing/competencia.ts)
+  // ==========================================
+
+  // Todos los días 6:15: foto de Instagram de cada cuenta que se sigue.
+  cron.schedule(
+    "15 6 * * *",
+    async () => {
+      try {
+        const response = await fetch(`http://localhost:${PORT}/api/cron/competencia-redes`, {
+          headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+        });
+        const data = await response.json();
+        if (response.ok) console.log("Competencia en redes:", data);
+        else console.error("Fallo la foto de Competencia en redes:", data);
+      } catch (error) {
+        console.error("Error de red en Competencia en redes:", error.message);
+      }
+    },
+    { scheduled: true, timezone: "America/Caracas" },
+  );
+  console.log("> Cron programado: Competencia en redes, todos los días 6:15 (America/Caracas)");
+
+  // ==========================================
+  // KPI DE CONTENIDO (lib/marketing/kpiContenido.ts)
+  // ==========================================
+
+  // 12:00 y 23:30: insights de las publicaciones recientes y de las historias
+  // vivas (Instagram las borra a las 24 h).
+  const guardarKpiContenido = async () => {
+    try {
+      const response = await fetch(`http://localhost:${PORT}/api/cron/kpi-contenido`, {
+        headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+      });
+      const data = await response.json();
+      if (response.ok) console.log("KPI de contenido:", data);
+      else console.error("Fallo el guardado de KPI de contenido:", data);
+    } catch (error) {
+      console.error("Error de red en KPI de contenido:", error.message);
+    }
+  };
+  cron.schedule("0 12 * * *", guardarKpiContenido, { scheduled: true, timezone: "America/Caracas" });
+  cron.schedule("30 23 * * *", guardarKpiContenido, { scheduled: true, timezone: "America/Caracas" });
+  console.log("> Cron programado: KPI de contenido, 12:00 y 23:30 (America/Caracas)");
+
+  // ==========================================
   // HISTORIAL DEL CREDITO DE LOS CLIENTES (lib/cxc/historialCredito.ts)
   // ==========================================
 

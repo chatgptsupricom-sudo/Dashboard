@@ -5,9 +5,11 @@ import { ROL_MARKETING_ELECTRO } from "@/lib/auth/marketingElectro";
 import { filtroBancoGerente } from "@/lib/gerente-marca/banco";
 import { ROL_GERENTE_MARCA } from "@/lib/gerente-marca/tipos";
 import { NextRequest, NextResponse } from "next/server";
-import { marcarItemsHechos, reabrirItems } from "@/lib/banco-imagenes/solicitudes";
+import { asegurarTablas, marcarItemConFlyer, marcarItemsHechos, reabrirItems } from "@/lib/banco-imagenes/solicitudes";
+import { esPais, esPaisBanco, errorPromo, paisDeCids } from "@/lib/banco-imagenes/tiposFlyer";
 import { avisarAvance } from "@/lib/banco-imagenes/avisoSolicitud";
 import { getPublicOrigin } from "@/lib/publicOrigin";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 // Vendedores solo consultan (GET, desde /vendedores/banco-imagenes); subir y
 // borrar es cosa de adminleads/gerente de operaciones (y superadmin, que
@@ -18,8 +20,8 @@ import { getPublicOrigin } from "@/lib/publicOrigin";
 // lectura y escritura. Sin el en estas listas la pantalla no cargaba nada.
 // El Gerente de Marca solo consulta, y solo los flyers de sus marcas
 // (lib/gerente-marca/banco.ts).
-const ROLES_LECTURA = ["adminleads", "gerente de operaciones", "vendedor", "seller", "diseñador", ROL_BI, ROL_GERENTE_MARCA, ROL_MARKETING_ELECTRO];
-const ROLES_ESCRITURA = ["adminleads", "gerente de operaciones", "diseñador"];
+const ROLES_LECTURA = ["adminleads", ROL_MARKETING_CONTENIDO, "gerente de operaciones", "vendedor", "seller", "diseñador", ROL_BI, ROL_GERENTE_MARCA, ROL_MARKETING_ELECTRO];
+const ROLES_ESCRITURA = ["adminleads", ROL_MARKETING_CONTENIDO, "gerente de operaciones", "diseñador"];
 
 // Tamano maximo por archivo.
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -70,6 +72,7 @@ export async function GET(request: NextRequest) {
 
   try {
     await ensureImageColumns();
+    await asegurarTablas(); // tipo, país y vigencia de cada flyer (lib/banco-imagenes/solicitudes.ts)
 
     const url = new URL(request.url);
     const search = url.searchParams.get("search") || "";
@@ -90,6 +93,25 @@ export async function GET(request: NextRequest) {
     if (category) {
       where += " AND pi.category = ?";
       params.push(category);
+    }
+
+    // País: el vendedor ve los de su país (y los de los dos); los demás eligen.
+    const rol = String(auth.payload?.role || "").toLowerCase().trim();
+    const esVendedor = rol === "vendedor" || rol === "seller";
+    const paisPedido = url.searchParams.get("pais");
+    const pais = esVendedor ? paisDeCids(auth.payload?.cids) : esPais(paisPedido) ? paisPedido : null;
+    if (pais) {
+      where += " AND (pi.pais IS NULL OR pi.pais IN (?, 'AMBOS'))";
+      params.push(pais);
+    }
+    const tipo = url.searchParams.get("tipo");
+    if (tipo === "generico" || tipo === "promocional" || tipo === "marca") {
+      where += " AND COALESCE(pi.tipo, 'generico') = ?";
+      params.push(tipo);
+    }
+    // Una promoción vencida sale del banco (queda en el historial para quien administra).
+    if (esVendedor || url.searchParams.get("vencidos") !== "1") {
+      where += " AND NOT (pi.tipo = 'promocional' AND pi.vigente_hasta IS NOT NULL AND pi.vigente_hasta < CURDATE())";
     }
 
     const brand = url.searchParams.get("brand") || "";
@@ -124,6 +146,8 @@ export async function GET(request: NextRequest) {
     // Do NOT select image_data here (heavy). Point image_path to the serving endpoint.
     const result = await query(
       `SELECT pi.id, pi.odoo_product_id, pi.product_code, pi.model, pi.brand, pi.category, pi.price, pi.created_by, pi.created_at,
+              COALESCE(pi.tipo, 'generico') AS tipo, COALESCE(pi.pais, 'AMBOS') AS pais, pi.titulo, pi.precio_promo,
+              DATE_FORMAT(pi.vigente_desde, '%Y-%m-%d') AS vigente_desde, DATE_FORMAT(pi.vigente_hasta, '%Y-%m-%d') AS vigente_hasta,
               CONCAT('/api/adminleads/banco-imagenes/image/', pi.id) AS image_path
        FROM product_images pi ${where} ORDER BY ${orden}, pi.id DESC LIMIT ${limit} OFFSET ${offset}`,
       params
@@ -159,6 +183,26 @@ export async function POST(request: NextRequest) {
     const price = formData.get("price") as string | null;
     const image = formData.get("image") as File | null;
     const created_by = formData.get("created_by") as string | null;
+    // Banco en los dos países: tipo, país, título (de marca) y promoción.
+    const tipoForm = String(formData.get("tipo") || "generico");
+    const tipo = tipoForm === "promocional" || tipoForm === "marca" ? tipoForm : "generico";
+    const paisForm = String(formData.get("pais") || "");
+    const pais = esPaisBanco(paisForm) ? paisForm : "AMBOS";
+    const titulo = String(formData.get("titulo") || "").trim().slice(0, 255) || null;
+    const promo = {
+      precio: String(formData.get("precio_promo") || ""),
+      desde: String(formData.get("vigente_desde") || "") || null,
+      hasta: String(formData.get("vigente_hasta") || "") || null,
+      condiciones: "",
+    };
+    if (tipo === "promocional") {
+      const err = errorPromo(promo);
+      if (err) return NextResponse.json({ error: err }, { status: 400 });
+    }
+    if (tipo === "marca" && !titulo) {
+      return NextResponse.json({ error: "Ponle un título al flyer de marca" }, { status: 400 });
+    }
+    const itemId = Number(formData.get("solicitud_item_id")) || null;
 
     if (!image || image.size === 0) {
       return NextResponse.json(
@@ -193,8 +237,9 @@ export async function POST(request: NextRequest) {
     }
 
     const insertResult = await query(
-      `INSERT INTO product_images (odoo_product_id, product_code, model, brand, category, price, image_path, created_by, image_data, image_mime)
-       VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?)`,
+      `INSERT INTO product_images (odoo_product_id, product_code, model, brand, category, price, image_path, created_by, image_data, image_mime,
+                                   tipo, pais, titulo, precio_promo, vigente_desde, vigente_hasta, solicitud_item_id)
+       VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         odoo_product_id || null,
         product_code || null,
@@ -205,6 +250,13 @@ export async function POST(request: NextRequest) {
         created_by,
         buffer,
         mime,
+        tipo,
+        pais,
+        titulo,
+        tipo === "promocional" ? promo.precio.trim().slice(0, 100) : null,
+        tipo === "promocional" ? promo.desde : null,
+        tipo === "promocional" ? promo.hasta : null,
+        itemId,
       ]
     );
 
@@ -220,12 +272,18 @@ export async function POST(request: NextRequest) {
     let solicitudes = 0;
     if (newId) {
       try {
-        const r = await marcarItemsHechos({
-          productImageId: Number(newId),
-          odooProductId: Number(odoo_product_id) || null,
-          productCode: product_code,
-          usuario: created_by,
-        });
+        // Subido desde «Por diseñar» para un ítem: ese ítem. Si no, un genérico
+        // cierra lo que pedían de ese producto (un promocional o de marca no).
+        const r = itemId
+          ? await marcarItemConFlyer({ itemId, productImageId: Number(newId), usuario: created_by })
+          : tipo === "generico"
+            ? await marcarItemsHechos({
+                productImageId: Number(newId),
+                odooProductId: Number(odoo_product_id) || null,
+                productCode: product_code,
+                usuario: created_by,
+              })
+            : { conAvance: [], completadas: [] };
         avisarAvance(r, getPublicOrigin(request));
         solicitudes = r.conAvance.length + r.completadas.length;
       } catch (e: any) {

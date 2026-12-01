@@ -2,6 +2,7 @@ import { calcularRotacion, resolverCompanies, verCostoRotacion } from "@/lib/adm
 import { NextRequest, NextResponse } from "next/server";
 import { requireRoles, ROLES_LEADS } from "@/lib/auth/roles";
 import { conSinIntercompaniaParaBI } from "@/lib/intercompania";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -14,7 +15,7 @@ export const maxDuration = 60;
  * (ver lib/adminleads/rotacion.ts).
  */
 async function leerGET(request: NextRequest) {
-  const auth = await requireRoles(request, ROLES_LEADS);
+  const auth = await requireRoles(request, [...ROLES_LEADS, ROL_MARKETING_CONTENIDO]);
   if (auth.error) return auth.error;
 
   try {

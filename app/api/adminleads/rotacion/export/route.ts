@@ -8,6 +8,7 @@ import {
 import { NextRequest, NextResponse } from "next/server";
 import { requireRoles, ROLES_LEADS } from "@/lib/auth/roles";
 import { conSinIntercompaniaParaBI } from "@/lib/intercompania";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -27,7 +28,7 @@ const ESTADO_LABEL: Record<EstadoRotacion, string> = {
  * venta; el costo solo para SuperAdmin e Inteligencia de Negocio.
  */
 async function leerGET(request: NextRequest) {
-  const auth = await requireRoles(request, ROLES_LEADS);
+  const auth = await requireRoles(request, [...ROLES_LEADS, ROL_MARKETING_CONTENIDO]);
   if (auth.error) return auth.error;
 
   try {
@@ -42,6 +43,7 @@ async function leerGET(request: NextRequest) {
     const fMarca = (searchParams.get("marca") || "").trim();
     const fEstado = (searchParams.get("estado") || "").trim().toLowerCase();
     const q = (searchParams.get("q") || "").trim().toLowerCase();
+    const sinFlyer = searchParams.get("sinFlyer") === "1";
 
     const verCosto = verCostoRotacion(auth.payload?.role);
     const { filas } = await calcularRotacion(companies, verCosto);
@@ -50,6 +52,7 @@ async function leerGET(request: NextRequest) {
       if (fCategoria && f.categoria !== fCategoria) return false;
       if (fMarca && f.marca !== fMarca) return false;
       if (fEstado && f.estado !== fEstado) return false;
+      if (sinFlyer && (f.flyer === null || f.flyer === "listo")) return false;
       if (q && !(`${f.sku} ${f.nombre} ${f.marca}`.toLowerCase().includes(q))) return false;
       return true;
     });
@@ -79,6 +82,8 @@ async function leerGET(request: NextRequest) {
       { header: "Último ingreso", get: (f) => f.ultimoIngreso ?? "" },
       { header: "Última venta", get: (f) => f.ultimaVenta ?? "nunca" },
       { header: "Estado de rotación", get: (f) => ESTADO_LABEL[f.estado] },
+      { header: "Dinero parado (existencia × precio)", get: (f) => f.dineroParado },
+      { header: "Flyer", get: (f) => (f.flyer === "listo" ? "Listo" : f.flyer === "pedido" ? "Pedido" : f.flyer === "sin" ? "Sin flyer" : "") },
       { header: "Ranking en su categoría", get: (f) => f.rankingCategoria },
     ];
 

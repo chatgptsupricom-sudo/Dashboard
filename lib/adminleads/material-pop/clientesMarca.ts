@@ -90,7 +90,7 @@ export interface OpcionesConsulta {
 const PAGE = 2000;
 
 /** Mayúsculas, sin acentos ni espacios de más, para cruzar nombres de marca. */
-function normalizar(s: string): string {
+export function normalizar(s: string): string {
   return (s || "")
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")
@@ -107,7 +107,7 @@ function limpiarProducto(s: string): string {
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const soloFecha = (v: any): string | null => (v ? String(v).split(/[ T]/)[0] : null);
 
-async function searchReadPaginado(model: string, domain: any[], fields: string[]): Promise<any[]> {
+export async function searchReadPaginado(model: string, domain: any[], fields: string[]): Promise<any[]> {
   const out: any[] = [];
   let offset = 0;
   // Tope de seguridad: 80k líneas. La ruta limita el rango a 12 meses.
@@ -126,7 +126,7 @@ async function searchReadPaginado(model: string, domain: any[], fields: string[]
   return out;
 }
 
-async function readEnLotes(model: string, ids: any[], fields: string[]): Promise<Map<number, any>> {
+export async function readEnLotes(model: string, ids: any[], fields: string[]): Promise<Map<number, any>> {
   const map = new Map<number, any>();
   const unicos = [...new Set(ids.filter(Boolean))] as number[];
   for (let i = 0; i < unicos.length; i += 200) {
@@ -153,7 +153,7 @@ export async function marcasDelCatalogo(cids: number | null): Promise<string[]> 
 }
 
 /** Productos de Odoo de las marcas del POP, con el nombre de su marca. */
-async function productosDeMarcasPop(
+export async function productosDeMarcasPop(
   cids: number | null,
   marca?: string | null,
 ): Promise<{ marcasPop: string[]; marcasSinVentas: string[]; marcaDeProducto: Map<number, string> }> {

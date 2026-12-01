@@ -4,17 +4,12 @@ import type { ReactNode } from "react";
 import { Check, Clock, X } from "lucide-react";
 import { SOMBRA } from "@/components/banco-imagenes/GaleriaFlyers";
 import type { ItemFlyer, SolicitudFlyer } from "@/lib/banco-imagenes/solicitudes";
+import { ETIQUETA_ESTADO, ETIQUETA_TIPO_SOLICITUD } from "@/lib/banco-imagenes/tiposFlyer";
 import { cn } from "@/lib/utils";
 
 export type { ItemFlyer, SolicitudFlyer };
 
-export const ESTADO_VENDEDOR: Record<SolicitudFlyer["estado"], string> = {
-  pendiente: "Pendiente de revisión",
-  en_desarrollo: "En desarrollo",
-  completada: "Lista",
-  rechazada: "Rechazada",
-  cancelada: "Cancelada",
-};
+export const ESTADO_VENDEDOR = ETIQUETA_ESTADO as Record<SolicitudFlyer["estado"], string>;
 
 export const PILL_ESTADO: Record<SolicitudFlyer["estado"], string> = {
   pendiente: "bg-amber-50 text-amber-700",
@@ -29,9 +24,42 @@ export const fechaCorta = (s: string | null) => (s ? s.slice(0, 10).split("-").r
 export const tituloSolicitud = (s: SolicitudFlyer) =>
   s.tipo === "categoria"
     ? `Categoría completa: ${s.categoria}`
-    : s.items.length === 1
-      ? s.items[0].nombre
-      : `${s.items.length} productos`;
+    : s.tipo === "marca"
+      ? `Marca completa: ${s.marca}${s.categoria ? `, ${s.categoria}` : ""}`
+      : s.tipo === "flyer_marca"
+        ? `Flyer de marca: ${s.tema || s.marca || "sin tema"}`
+        : s.tipo === "producto_nuevo"
+          ? `Producto nuevo: ${s.items[0]?.nombre || ""}`
+          : s.items.length === 1
+            ? s.items[0].nombre
+            : `${s.items.length} productos`;
+
+/** Tipo, promoción y quién la revisó: lo que se ve debajo del título. */
+export function DatosSolicitud({ s }: { s: SolicitudFlyer }) {
+  const promo = s.tipoFlyer === "promocional";
+  const vigencia = s.vigenteHasta
+    ? `${s.vigenteDesde ? `del ${fechaCorta(s.vigenteDesde)} ` : ""}hasta el ${fechaCorta(s.vigenteHasta)}`
+    : "";
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold">{ETIQUETA_TIPO_SOLICITUD[s.tipo] || s.tipo}</span>
+      {promo && (
+        <span className="rounded-full bg-blue-50 px-2.5 py-0.5 font-semibold text-blue-600">
+          Promocional{s.precioPromo ? `: ${s.precioPromo}` : ""}
+          {vigencia ? `, ${vigencia}` : ""}
+        </span>
+      )}
+      {promo && s.condiciones && <span>{s.condiciones}</span>}
+      {s.tipo === "flyer_marca" && s.marca && <span>Marca: {s.marca}</span>}
+      {s.revisadoPor && s.estado !== "cancelada" && s.estado !== "pendiente" && (
+        <span className="text-slate-500">
+          {s.estado === "rechazada" ? "Rechazada" : "Aprobada"} por {s.revisadoPor}
+          {s.revisadoAt ? ` el ${fechaCorta(s.revisadoAt)}` : ""}
+        </span>
+      )}
+    </div>
+  );
+}
 
 const ICONO = {
   hecho: <Check className="h-3.5 w-3.5" strokeWidth={3} />,
@@ -74,7 +102,11 @@ export function ItemsSolicitud({
       <p className="rounded-xl bg-slate-50 px-3 py-2 text-[13px] text-slate-600">
         {s.tipo === "categoria"
           ? `Al aprobarla se arma la lista con los productos de ${s.categoria} que todavía no tienen flyer.`
-          : "Sin productos."}
+          : s.tipo === "marca"
+            ? `Al aprobarla se arma la lista con los productos de ${s.marca}${s.categoria ? ` en ${s.categoria}` : ""}.`
+            : s.tipo === "flyer_marca"
+              ? "Una sola pieza, sin productos de referencia."
+              : "Sin productos."}
       </p>
     );
   }
@@ -98,8 +130,15 @@ export function ItemsSolicitud({
             </b>
             <small className="text-[11px] text-slate-500">
               {[
-                i.productCode,
-                i.estado === "hecho" ? "listo" : i.estado === "descartado" ? i.nota || "descartado" : "en espera",
+                i.productCode || i.skuNuevo,
+                i.precioRef != null ? `precio ref. $${i.precioRef}` : null,
+                i.llegaAprox ? `llega aprox. ${fechaCorta(i.llegaAprox)}` : null,
+                i.referencia,
+                i.estado === "hecho"
+                  ? `publicado${i.hechoAt ? ` el ${fechaCorta(i.hechoAt)}` : ""}`
+                  : i.estado === "descartado"
+                    ? i.nota || "descartado"
+                    : "en espera",
                 i.estado === "pendiente" && i.otrosVendedores > 0
                   ? i.otrosVendedores === 1
                     ? "también lo pide 1 vendedor"
@@ -155,6 +194,7 @@ export function MisSolicitudes({
               </span>
             </div>
           </div>
+          <DatosSolicitud s={s} />
           <Avance s={s} />
           {s.estado === "rechazada" && s.motivoRechazo && (
             <p className="rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">Motivo: {s.motivoRechazo}</p>

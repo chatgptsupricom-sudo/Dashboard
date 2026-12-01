@@ -1,18 +1,21 @@
-import { callOdooRPC } from "@/lib/odoo";
 import { NextRequest, NextResponse } from "next/server";
 import { requireRoles, ROLES_LEADS } from "@/lib/auth/roles";
-import { almacenSede } from "@/lib/compras/datosOdoo";
+import { productosCatalogo, sedesCatalogo } from "@/lib/adminleads/catalogo";
+import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
 export async function GET(request: NextRequest) {
-  const auth = await requireRoles(request, ROLES_LEADS);
+  const auth = await requireRoles(request, [...ROLES_LEADS, ROL_MARKETING_CONTENIDO]);
   if (auth.error) return auth.error;
 
   try {
     const { searchParams } = new URL(request.url);
     const sede = searchParams.get("sede") || "9";
+    const marca = searchParams.get("marcaFiltro") || "";
+    const sinImagen = searchParams.get("sinImagen") === "1";
+    const sinStock = searchParams.get("sinStock") === "1";
     const categoria = searchParams.get("categoria") || "todas";
     const unaHoja = searchParams.get("unaHoja") === "1";
     const cols = {
@@ -26,72 +29,16 @@ export async function GET(request: NextRequest) {
       imagen: searchParams.get("imagen") !== "0",
     };
 
-    const companyId = parseInt(sede);
-    if (![9, 10].includes(companyId)) {
+    const sedes = sedesCatalogo(sede);
+    if (!sedes) {
       return NextResponse.json({ error: "Sede no válida" }, { status: 400 });
     }
 
-    // Existencia y reservado del almacén principal de la sede (Existencias +
-    // Entrada), el mismo número que el resto del panel.
-    const { stock } = await almacenSede(companyId);
-    const conExistencia = [...stock]
-      .filter(([, s]) => s.fisico > 0)
-      .map(([id]) => id);
-
-    const domain: any[] = [
-      ["id", "in", conExistencia],
-      ["sale_ok", "=", true],
-      ["active", "=", true],
-      ["type", "=", "product"],
-    ];
-    if (categoria !== "todas") domain.push(["categ_id.name", "=", categoria]);
-
-    const productos = !conExistencia.length ? [] : await callOdooRPC<any[]>(
-      "product.product",
-      "search_read",
-      [domain],
-      {
-        fields: [
-          "id", "display_name", "name", "product_tmpl_id", "default_code",
-          "company_sale_price", "categ_id", "barcode", "image_128",
-          "uom_id", "x_studio_marca",
-        ],
-        limit: 5000,
-        order: "name asc",
-        context: { allowed_company_ids: [companyId], lang: "es_VE" },
-      },
-    );
-
-    if (!productos) {
-      return NextResponse.json({ error: "No se pudo conectar con Odoo" }, { status: 502 });
-    }
-
-    if (productos.length > 0) {
-      const ids = productos.map((p: any) => p.id);
-      const names = await callOdooRPC<[number, string][]>("product.product", "name_get", [ids]);
-      const nameMap = new Map(names);
-      productos.forEach((p: any) => { p.display_name = nameMap.get(p.id) || p.name; });
-    }
-
-    const tmplIds = [...new Set(productos.map((p: any) => Array.isArray(p.product_tmpl_id) ? p.product_tmpl_id[0] : null).filter(Boolean))];
-    const templates = await callOdooRPC<any[]>(
-      "product.template", "search_read", [[["id", "in", tmplIds]]],
-      { fields: ["id", "name"], context: { lang: "es_VE", allowed_company_ids: [companyId] } },
-    );
-    const tmplNameMap = new Map(templates?.map((t: any) => [t.id, t.name]) ?? []);
-
-    const resolved = productos.map((p: any) => {
-      const tmplId = Array.isArray(p.product_tmpl_id) ? p.product_tmpl_id[0] : null;
-      if (tmplId) p.translated_name = tmplNameMap.get(tmplId) || null;
-      const m = p.x_studio_marca;
-      p.marca = Array.isArray(m) ? m[1] : m || "";
-      const s = stock.get(p.id);
-      p.existencia = s?.fisico ?? 0;
-      p.reservado = s?.reservado ?? 0;
-      p.qty_available = p.existencia;
-      p.default_code = typeof p.default_code === "string" ? p.default_code : "";
-      return p;
-    }).filter((p: any) => p.existencia > 0 && (p.company_sale_price ?? 0) > 1);
+    // Lo mismo que muestra la pantalla (lib/adminleads/catalogo.ts), con sus filtros.
+    const resolved = (await productosCatalogo(sedes, {
+      sinStock,
+      categoria: categoria !== "todas" ? categoria : undefined,
+    })).filter((p: any) => (!marca || p.marca === marca) && (!sinImagen || !p.image_128));
 
     const getNombre = (p: any) => p.translated_name || p.display_name?.replace(/\[.*?\]/g, "").trim() || p.name || "";
     const getCategoria = (p: any) => Array.isArray(p.categ_id) ? p.categ_id[1] : "Sin categoría";
@@ -170,7 +117,7 @@ export async function GET(request: NextRequest) {
     const rawBuffer = await wb.xlsx.writeBuffer();
     const bytes = rawBuffer instanceof Uint8Array ? rawBuffer : new Uint8Array(rawBuffer as ArrayBuffer);
     const fecha = new Date().toISOString().slice(0, 10);
-    const sedeLabel = companyId === 9 ? "valencia" : "caracas";
+    const sedeLabel = sedes.length > 1 ? "valencia-caracas" : sedes[0] === 9 ? "valencia" : "caracas";
     const catSlug = categoria.replace(/[^a-zA-Z0-9áéíóúÁÉÍÓÚñÑ]/g, "_").replace(/_+/g, "_");
     const filename = categoria !== "todas"
       ? `catalogo_${sedeLabel}_${catSlug}_${fecha}.xlsx`

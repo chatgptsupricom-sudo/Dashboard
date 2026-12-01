@@ -71,6 +71,9 @@ import {
   Megaphone,
   MessageSquareHeart,
   Package,
+  Radar,
+  BarChart3 as IconoKpiContenido,
+  UsersRound as IconoClientesMarketing,
   Palette,
   PieChart,
   Store,
@@ -102,6 +105,7 @@ import {
   Repeat,
   Warehouse,
 } from "lucide-react";
+import { esRolMarketingContenido } from "@/lib/auth/marketingContenido";
 import Link from "next/link";
 import { useParams, usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -482,6 +486,10 @@ export function Sidebar({
     { id: "banco_imagenes", label: "Banco de Flyers", icon: Camera, slug: "/banco-imagenes" },
     { id: "vista_custom", label: "Plan de Contenido", icon: Calendar, slug: "/vista-custom" },
     { id: "frecuencia_cpm", label: "Frecuencia CPM", icon: Calendar, slug: "/frecuencia-cpm" },
+    // Competencia en redes (lib/marketing/competencia.ts): vive en /adminleads.
+    { id: "competencia_redes", label: "Competencia en redes", icon: Radar, slug: "/adminleads/competencia", absoluteHref: true },
+    { id: "kpi_contenido", label: "KPI de contenido", icon: IconoKpiContenido, slug: "/adminleads/kpi-contenido", absoluteHref: true },
+    { id: "clientes_marketing", label: "Clientes", icon: IconoClientesMarketing, slug: "/adminleads/clientes", absoluteHref: true },
     { id: "catalogo_disenador", label: "Productos", icon: Boxes, slug: "/productos" },
     // "Packing List": calendario de lo que llego y va a llegar al almacen, solo
     // fecha y productos.
@@ -527,6 +535,7 @@ export function Sidebar({
       case "vendedor":
         return `/${locale}/vendedores`;
       case "adminleads":
+      case "marketing y contenido":
         return `/${locale}/adminleads`;
       case "gerente_venta":
       case "gerenciaventas":
@@ -632,7 +641,7 @@ export function Sidebar({
   ];
   // Sorteo de clientes y Opiniones (encuesta a clientes) van en Marketing, y
   // Reportes Comerciales en Ventas: sueltos alargaban la lista del superAdmin.
-  const marketingSuperAdminIds = ["catalogo_disenos", "material_pop", "sorteo_caracas", "opiniones"];
+  const marketingSuperAdminIds = ["catalogo_disenos", "material_pop", "competencia_redes", "kpi_contenido", "clientes_marketing", "sorteo_caracas", "opiniones"];
   const ventasSuperAdminIds = ["reportes_comerciales", "semaforo_clientes", "cupo_credito", "perfiles_clientes", "crear_cliente", "mercancia_valencia"];
 
   const isSellerPausado =
@@ -645,7 +654,7 @@ export function Sidebar({
     .filter(
       (item) =>
         allowedSections.includes(item.id) &&
-        ((item as any).adminLeadsOnly ? (userRole === "adminLeads" || userRole === "superAdmin") : true) &&
+        ((item as any).adminLeadsOnly ? (userRole === "adminLeads" || userRole === "superAdmin" || esRolMarketingContenido(userRole)) : true) &&
         // cidsOnly: el item se oculta si el rol tiene un cids asignado que no
         // coincide. superAdmin (sin cids) siempre lo ve.
         // Acepta un número o una lista de sedes (ej. [9, 10]).
@@ -705,6 +714,10 @@ export function Sidebar({
       // que él habilite entran por la ruta común /agente-ia.
       if (item.id === "agenteia" && !basePath.endsWith("/superadmin")) {
         return { ...item, href: `/${locale}/agente-ia` };
+      }
+      // Marketing y Contenido: "Dashboard" es la Rotación de productos.
+      if (item.id === "sales_dashboard" && esRolMarketingContenido(userRole)) {
+        return { ...item, label: "Rotación de productos", href: `${basePath}${item.slug}` };
       }
       if (item.id === "catalogo_disenador" && userRole?.toLowerCase().trim() === "adminleads") {
         return {
@@ -1937,6 +1950,15 @@ export function Sidebar({
                         // /superadmin): el enlace va a esa ruta.
                         // Marketing y Electrodomésticos no entra a /adminleads: tiene su copia.
                         { label: t("material_pop"), href: esRolMarketingElectro(userRole) ? `${basePath}/material-pop` : `/${locale}/adminleads/material-pop` },
+                        ...(allowedSections.includes("competencia_redes")
+                          ? [{ label: "Competencia en redes", href: `/${locale}/adminleads/competencia` }]
+                          : []),
+                        ...(allowedSections.includes("kpi_contenido")
+                          ? [{ label: "KPI de contenido", href: `/${locale}/adminleads/kpi-contenido` }]
+                          : []),
+                        ...(allowedSections.includes("clientes_marketing")
+                          ? [{ label: "Clientes de mercadeo", href: `/${locale}/adminleads/clientes` }]
+                          : []),
                         ...(allowedSections.includes("sorteo_caracas")
                           ? [{ label: t("sorteo_caracas"), href: `${basePath}/sorteo` }]
                           : []),

@@ -14,14 +14,10 @@ import {
 } from "@/components/banco-imagenes/MisSolicitudes";
 import type { Vinculo } from "@/components/banco-imagenes/SubirFlyer";
 import { cn } from "@/lib/utils";
+import { ETIQUETA_ESTADO, ETIQUETA_TIPO_FLYER, ETIQUETA_TIPO_SOLICITUD } from "@/lib/banco-imagenes/tiposFlyer";
 
-const ESTADO_ADMIN: Record<SolicitudFlyer["estado"], string> = {
-  pendiente: "Por revisar",
-  en_desarrollo: "En desarrollo",
-  completada: "Completada",
-  rechazada: "Rechazada",
-  cancelada: "Cancelada",
-};
+const ESTADO_ADMIN = ETIQUETA_ESTADO;
+const PAIS: Record<string, string> = { VE: "Venezuela", PA: "Panamá" };
 const FILTROS = ["pendiente", "en_desarrollo", "completada", "rechazada", "todas"] as const;
 const SEDE: Record<number, string> = { 9: "Valencia", 10: "Caracas", 7: "Panamá" };
 
@@ -225,6 +221,13 @@ export function BandejaSolicitudes({
                     </small>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                      {ETIQUETA_TIPO_SOLICITUD[s.tipo] || s.tipo}
+                      {s.pais ? `, ${s.pais}` : ""}
+                    </span>
+                    {s.tipoFlyer === "promocional" && (
+                      <span className="rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-semibold text-amber-700">{ETIQUETA_TIPO_FLYER.promocional}</span>
+                    )}
                     {s.urgencia === "alta" && <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-600">Urgente</span>}
                     <span className={cn("whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold", PILL_ESTADO[s.estado])}>
                       {ESTADO_ADMIN[s.estado]}
@@ -254,13 +257,55 @@ export function BandejaSolicitudes({
                           Para el <b className="font-semibold text-slate-900">{fechaCorta(s.paraCuando)}</b>
                         </span>
                       )}
+                      {s.pais && (
+                        <span>
+                          País <b className="font-semibold text-slate-900">{PAIS[s.pais] || s.pais}</b>
+                        </span>
+                      )}
+                      <span>
+                        Flyer <b className="font-semibold text-slate-900">{ETIQUETA_TIPO_FLYER[s.tipoFlyer] || "Genérico"}</b>
+                      </span>
+                      {s.marca && (
+                        <span>
+                          Marca <b className="font-semibold text-slate-900">{s.marca}</b>
+                        </span>
+                      )}
+                      {s.tema && (
+                        <span>
+                          Tema <b className="font-semibold text-slate-900">{s.tema}</b>
+                        </span>
+                      )}
                       {s.revisadoPor && (
                         <span>
                           Revisó <b className="font-semibold text-slate-900">{s.revisadoPor}</b>
                         </span>
                       )}
                     </div>
+                    {s.tipoFlyer === "promocional" && (
+                      <p className="rounded-xl bg-amber-50 px-3 py-2 text-[13px] text-amber-800">
+                        Oferta <b>{s.precioPromo}</b>
+                        {s.vigenteDesde && ` desde ${fechaCorta(s.vigenteDesde)}`}
+                        {s.vigenteHasta && ` hasta ${fechaCorta(s.vigenteHasta)}`}
+                        {s.condiciones && `. ${s.condiciones}`}
+                      </p>
+                    )}
                     <p className="rounded-xl bg-slate-50 px-3 py-2 text-[13px] text-slate-600">{s.motivo}</p>
+                    {s.items
+                      .filter((i) => i.skuNuevo || i.precioRef || i.llegaAprox || i.referencia)
+                      .map((i) => (
+                        <p key={`nuevo-${i.id}`} className="rounded-xl bg-blue-50 px-3 py-2 text-[13px] text-slate-600">
+                          <b className="text-slate-900">{i.nombre}</b>
+                          {[
+                            i.skuNuevo && `SKU ${i.skuNuevo}`,
+                            i.precioRef && `precio de referencia ${i.precioRef}`,
+                            i.llegaAprox && `llega aprox. ${fechaCorta(i.llegaAprox)}`,
+                            i.referencia && `referencia: ${i.referencia}`,
+                          ]
+                            .filter(Boolean)
+                            .map((x) => `, ${x}`)
+                            .join("")}
+                        </p>
+                      ))}
                     {s.estado === "rechazada" && s.motivoRechazo && (
                       <p className="rounded-xl bg-red-50 px-3 py-2 text-[13px] text-red-700">Motivo: {s.motivoRechazo}</p>
                     )}
@@ -280,6 +325,30 @@ export function BandejaSolicitudes({
                                   nombre: i.nombre,
                                   marca: i.marca,
                                   categoria: i.categoria,
+                                  // Promocional, de marca o producto nuevo: ese ítem queda hecho con este flyer.
+                                  trabajo:
+                                    s.tipoFlyer === "promocional" || s.tipo === "flyer_marca" || s.tipo === "producto_nuevo"
+                                      ? {
+                                          itemId: i.id,
+                                          pendienteId: i.pendienteId,
+                                          tipo: s.tipo,
+                                          tipoFlyer: s.tipoFlyer,
+                                          pais: s.pais,
+                                          odooProductId: i.odooProductId,
+                                          productCode: i.productCode,
+                                          nombre: i.nombre,
+                                          marca: i.marca,
+                                          categoria: i.categoria,
+                                          precioPromo: s.precioPromo,
+                                          vigenteDesde: s.vigenteDesde,
+                                          vigenteHasta: s.vigenteHasta,
+                                          condiciones: s.condiciones,
+                                          referencia: i.referencia,
+                                          urgencia: s.urgencia,
+                                          paraCuando: s.paraCuando,
+                                          solicitudes: [{ id: s.id, codigo: s.codigo, vendedor: s.vendedorNombre }],
+                                        }
+                                      : undefined,
                                 })
                               }
                               className={cn(btn, "bg-[#0F172A] text-white")}
@@ -365,7 +434,7 @@ export function BandejaSolicitudes({
                       p.estado === "en_desarrollo" ? "bg-blue-50 text-blue-600" : "bg-amber-50 text-amber-700",
                     )}
                   >
-                    {p.estado === "en_desarrollo" ? "En desarrollo" : "Por aprobar"}
+                    {p.estado === "en_desarrollo" ? ETIQUETA_ESTADO.en_desarrollo : ETIQUETA_ESTADO.pendiente}
                   </span>
                 </div>
               </div>

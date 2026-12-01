@@ -12,24 +12,31 @@
  * la asignó o el dueño si se la creó él mismo.
  *
  * Columnas que se agregan solas (`asegurarColumnas`): `priority`,
- * `completed_at`, `checklist` (JSON en TEXT) y `assigned_by_id` (antes solo
+ * `completed_at`, `checklist` (JSON en TEXT), `assigned_by_id` (antes solo
  * se guardaba el nombre en `assigned_by`; las viejas se siguen reconociendo
- * por nombre).
+ * por nombre), `etiquetas` (JSON en TEXT), `bloqueo_motivo` y
+ * `estado_antes_bloqueo`. Comentarios e historial en `activity_events` (se
+ * crea sola). Estados En revisión / Bloqueada: `transicion` de `tipos.ts`.
  */
 import { db, query } from "@/lib/db";
 import { ROL_BI } from "@/lib/auth/inteligenciaNegocio";
 import {
   type Actividad,
-  type Estado,
+  type EventoActividad,
   type PersonaVisible,
   type ResumenPersona,
+  type TipoEvento,
   DIAS_CULMINADAS,
+  asignadaPorOtro,
+  etiquetaEstado,
   fechaCaracas,
   grupoDe,
   normalizarChecklist,
   normalizarEstado,
+  normalizarEtiquetas,
   normalizarPrioridad,
   sumarDias,
+  transicion,
 } from "./tipos";
 
 declare global {
@@ -94,6 +101,9 @@ export function asegurarColumnas(): Promise<void> {
         ["completed_at", "DATETIME NULL"],
         ["checklist", "TEXT NULL"],
         ["assigned_by_id", "INT NULL"],
+        ["etiquetas", "TEXT NULL"],
+        ["bloqueo_motivo", "VARCHAR(500) NULL"],
+        ["estado_antes_bloqueo", "VARCHAR(20) NULL"],
       ];
       for (const [nombre, tipo] of nuevas) {
         if (!hay.has(nombre)) {
@@ -104,6 +114,23 @@ export function asegurarColumnas(): Promise<void> {
           }
         }
       }
+      // Un ENUM no aceptaría "review" / "blocked".
+      const status = (columnas as any[]).find((c) => String(c.Field) === "status");
+      if (status && /^enum/i.test(String(status.Type))) {
+        await query("ALTER TABLE activities MODIFY COLUMN status VARCHAR(30) NULL DEFAULT 'pending'");
+      }
+      await query(`CREATE TABLE IF NOT EXISTS activity_events (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        activity_id INT NOT NULL,
+        user_id INT NULL,
+        user_name VARCHAR(255) NULL,
+        tipo VARCHAR(30) NOT NULL,
+        texto TEXT NULL,
+        antes VARCHAR(255) NULL,
+        despues VARCHAR(255) NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_activity (activity_id)
+      )`);
     })().catch((e) => {
       columnasListas = null;
       throw e;
@@ -151,14 +178,17 @@ function esQuienAsigno(a: Alcance, fila: any): boolean {
   return !!nombre && nombre === a.nombre.toLowerCase();
 }
 
-function permisos(a: Alcance, fila: any): { editar: boolean; borrar: boolean } {
-  if (a.soloLee) return { editar: false, borrar: false };
+/** `fila` trae `user_cids` (sede de quien la tiene) para saber si un gerente la revisa. */
+function permisos(a: Alcance, fila: any): { editar: boolean; borrar: boolean; revisar: boolean } {
+  if (a.soloLee) return { editar: false, borrar: false, revisar: false };
   const duenio = Number(fila.user_id) === a.yo;
   const asigno = esQuienAsigno(a, fila);
   const propia = duenio && !fila.assigned_by && fila.assigned_by_id == null;
+  const gerenteQueLaVe = a.puedeAsignar && !duenio && (a.veTodos || (a.veSede && Number(fila.user_cids) === a.cids));
   return {
     editar: a.superAdmin || duenio || asigno,
     borrar: a.superAdmin || asigno || propia,
+    revisar: a.superAdmin || asigno || gerenteQueLaVe,
   };
 }
 
@@ -185,8 +215,11 @@ function aActividad(a: Alcance, r: any): Actividad {
     created_at: iso(r.created_at),
     completed_at: iso(r.completed_at),
     checklist: normalizarChecklist(r.checklist),
+    etiquetas: normalizarEtiquetas(r.etiquetas),
+    bloqueo_motivo: r.bloqueo_motivo ?? null,
     puede_editar: p.editar,
     puede_borrar: p.borrar,
+    puede_revisar: p.revisar,
   };
 }
 
@@ -194,7 +227,8 @@ const SELECT_ACTIVIDAD = `
   SELECT a.id, a.title, a.description, a.observacion, a.status, a.priority,
          DATE_FORMAT(a.due_date, '%Y-%m-%d') AS due_date,
          a.user_id, u.name AS user_name, a.assigned_by, a.assigned_by_id,
-         a.created_at, a.completed_at, a.checklist
+         a.created_at, a.completed_at, a.checklist, a.etiquetas, a.bloqueo_motivo,
+         u.cids AS user_cids
   FROM activities a
   LEFT JOIN users_config u ON a.user_id = u.id`;
 
@@ -230,7 +264,11 @@ export async function listar(a: Alcance, vista: Vista, userId?: number): Promise
 
 async function leerFila(id: number): Promise<any | null> {
   const { rows } = await query(
-    "SELECT id, user_id, assigned_by, assigned_by_id, status, title FROM activities WHERE id = ?",
+    `SELECT a.id, a.user_id, a.assigned_by, a.assigned_by_id, a.status, a.title, a.priority,
+            DATE_FORMAT(a.due_date, '%Y-%m-%d') AS due_date, a.estado_antes_bloqueo,
+            u.cids AS user_cids, u.name AS user_name
+     FROM activities a LEFT JOIN users_config u ON a.user_id = u.id
+     WHERE a.id = ?`,
     [id],
   );
   return rows[0] ?? null;
@@ -258,6 +296,68 @@ export class ErrorActividad extends Error {
   }
 }
 
+type NuevoEvento = { tipo: TipoEvento; texto?: string | null; antes?: string | null; despues?: string | null };
+
+async function anotar(a: Alcance, activityId: number, eventos: NuevoEvento[]) {
+  for (const e of eventos) {
+    try {
+      await query(
+        `INSERT INTO activity_events (activity_id, user_id, user_name, tipo, texto, antes, despues)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [
+          activityId,
+          a.yo || null,
+          a.nombre || a.email || null,
+          e.tipo,
+          e.texto ?? null,
+          e.antes == null ? null : String(e.antes).slice(0, 255),
+          e.despues == null ? null : String(e.despues).slice(0, 255),
+        ],
+      );
+    } catch (err) {
+      // el historial no debe tumbar el cambio
+      console.error("[actividades] no se pudo anotar el evento:", err);
+    }
+  }
+}
+
+/** Puede ver la actividad: ve a la persona que la tiene o la asignó él. */
+async function puedeVer(a: Alcance, fila: any): Promise<boolean> {
+  if (esQuienAsigno(a, fila)) return true;
+  return fila.user_id != null && (await puedeVerPersona(a, Number(fila.user_id)));
+}
+
+export async function listarEventos(a: Alcance, id: number): Promise<EventoActividad[]> {
+  await asegurarColumnas();
+  const fila = await leerFila(id);
+  if (!fila || !(await puedeVer(a, fila))) throw new ErrorActividad("Actividad no encontrada", 404);
+  const { rows } = await query(
+    `SELECT id, tipo, user_name, texto, antes, despues, created_at
+     FROM activity_events WHERE activity_id = ? ORDER BY created_at, id LIMIT 500`,
+    [id],
+  );
+  return rows.map((r: any) => ({
+    id: Number(r.id),
+    tipo: r.tipo,
+    user_name: r.user_name ?? null,
+    texto: r.texto ?? null,
+    antes: r.antes ?? null,
+    despues: r.despues ?? null,
+    created_at: iso(r.created_at),
+  }));
+}
+
+export async function comentar(a: Alcance, id: number, cuerpo: unknown): Promise<void> {
+  await asegurarColumnas();
+  if (a.soloLee) throw new ErrorActividad("Solo lectura", 403);
+  const fila = await leerFila(id);
+  if (!fila || !(await puedeVer(a, fila))) throw new ErrorActividad("Actividad no encontrada", 404);
+  const t = texto(cuerpo, 2000);
+  if (!t) throw new ErrorActividad("Escribe el comentario", 400);
+  await anotar(a, id, [{ tipo: "comentario", texto: t }]);
+  avisar("UPDATED", { id });
+}
+
 function texto(v: unknown, max: number): string | null {
   if (v == null) return null;
   const s = String(v).trim();
@@ -278,7 +378,10 @@ export interface DatosActividad {
   due_date?: unknown;
   priority?: unknown;
   checklist?: unknown;
+  etiquetas?: unknown;
   status?: unknown;
+  /** Motivo del bloqueo o comentario al devolver una en revisión. */
+  motivo?: unknown;
   user_id?: unknown;
 }
 
@@ -287,7 +390,7 @@ async function destinatario(a: Alcance, userId: number) {
     if (!a.puedeAsignar) throw new ErrorActividad("No puedes asignar actividades a otras personas", 403);
     if (!(await puedeVerPersona(a, userId))) throw new ErrorActividad("Esa persona no es de tu sede", 403);
   }
-  const { rows } = await query("SELECT id, email, role_id, cids FROM users_config WHERE id = ?", [userId]);
+  const { rows } = await query("SELECT id, name, email, role_id, cids FROM users_config WHERE id = ?", [userId]);
   if (!rows[0]) throw new ErrorActividad("Usuario no encontrado", 404);
   return rows[0];
 }
@@ -303,8 +406,8 @@ export async function crear(a: Alcance, d: DatosActividad): Promise<Actividad> {
   const { rows } = await query(
     `INSERT INTO activities
       (user_id, role_id, cids, title, description, observacion, user_email, action_type, status,
-       due_date, assigned_by, assigned_by_id, priority, checklist)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'TASK', 'pending', ?, ?, ?, ?, ?)`,
+       due_date, assigned_by, assigned_by_id, priority, checklist, etiquetas)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'TASK', 'pending', ?, ?, ?, ?, ?, ?)`,
     [
       userId,
       u.role_id ?? null,
@@ -318,9 +421,11 @@ export async function crear(a: Alcance, d: DatosActividad): Promise<Actividad> {
       asignada ? a.yo : null,
       normalizarPrioridad(d.priority),
       JSON.stringify(normalizarChecklist(d.checklist)),
+      JSON.stringify(normalizarEtiquetas(d.etiquetas)),
     ],
   );
   const id = Number((rows as any).insertId);
+  await anotar(a, id, [{ tipo: "creada", texto: asignada ? `Asignada a ${u.name ?? u.email ?? userId}` : null }]);
   try {
     await query(
       `INSERT INTO audit_logs (user_id, user_name, role, action, changes, created_at) VALUES (?, ?, ?, ?, ?, NOW())`,
@@ -345,8 +450,19 @@ export async function actualizar(a: Alcance, id: number, d: DatosActividad): Pro
   await asegurarColumnas();
   const fila = await leerFila(id);
   if (!fila) throw new ErrorActividad("Actividad no encontrada", 404);
-  if (!permisos(a, fila).editar) throw new ErrorActividad("No puedes cambiar esta actividad", 403);
+  const p = permisos(a, fila);
+  const antes = normalizarEstado(fila.status);
+  if (!p.editar) {
+    // Quien revisa sin poder editar (un gerente) solo aprueba o devuelve.
+    const otros = (Object.keys(d) as (keyof DatosActividad)[]).filter(
+      (k) => d[k] !== undefined && k !== "status" && k !== "motivo",
+    );
+    if (!p.revisar || antes !== "review" || otros.length) {
+      throw new ErrorActividad("No puedes cambiar esta actividad", 403);
+    }
+  }
 
+  const eventos: NuevoEvento[] = [];
   const sets: string[] = [];
   const params: any[] = [];
   const poner = (col: string, valor: unknown) => {
@@ -361,15 +477,47 @@ export async function actualizar(a: Alcance, id: number, d: DatosActividad): Pro
   }
   if (d.description !== undefined) poner("description", texto(d.description, 5000));
   if (d.observacion !== undefined) poner("observacion", texto(d.observacion, 5000));
-  if (d.due_date !== undefined) poner("due_date", fechaValida(d.due_date));
-  if (d.priority !== undefined) poner("priority", normalizarPrioridad(d.priority));
+  if (d.due_date !== undefined) {
+    const f = fechaValida(d.due_date);
+    poner("due_date", f);
+    if (f !== (fila.due_date ?? null)) eventos.push({ tipo: "fecha", antes: fila.due_date ?? "Sin fecha", despues: f ?? "Sin fecha" });
+  }
+  if (d.priority !== undefined) {
+    const pr = normalizarPrioridad(d.priority);
+    poner("priority", pr);
+    const prAntes = normalizarPrioridad(fila.priority);
+    if (pr !== prAntes) eventos.push({ tipo: "prioridad", antes: prAntes, despues: pr });
+  }
   if (d.checklist !== undefined) poner("checklist", JSON.stringify(normalizarChecklist(d.checklist)));
+  if (d.etiquetas !== undefined) poner("etiquetas", JSON.stringify(normalizarEtiquetas(d.etiquetas)));
   if (d.status !== undefined) {
-    const nuevo: Estado = normalizarEstado(d.status);
-    const antes = normalizarEstado(fila.status);
-    poner("status", nuevo);
-    if (nuevo === "culminated" && antes !== "culminated") poner("completed_at", new Date());
-    if (nuevo !== "culminated" && antes === "culminated") poner("completed_at", null);
+    const motivo = texto(d.motivo, 500);
+    const r = transicion(antes, normalizarEstado(d.status), {
+      asignadaPorOtro: asignadaPorOtro(fila),
+      revisa: p.revisar,
+      motivo,
+      estadoAntesBloqueo: fila.estado_antes_bloqueo ? normalizarEstado(fila.estado_antes_bloqueo) : null,
+    });
+    if ("error" in r) throw new ErrorActividad(r.error, 400);
+    if (r.tipo) {
+      const nuevo = r.estado;
+      poner("status", nuevo);
+      if (nuevo === "culminated") poner("completed_at", new Date());
+      else if (antes === "culminated") poner("completed_at", null);
+      if (nuevo === "blocked") {
+        poner("bloqueo_motivo", motivo);
+        poner("estado_antes_bloqueo", antes);
+      } else if (antes === "blocked") {
+        poner("bloqueo_motivo", null);
+        poner("estado_antes_bloqueo", null);
+      }
+      eventos.push({
+        tipo: r.tipo,
+        texto: nuevo === "blocked" || r.tipo === "devuelta" ? motivo : antes === "blocked" ? "Desbloqueada" : null,
+        antes: etiquetaEstado(antes),
+        despues: etiquetaEstado(nuevo),
+      });
+    }
   }
   if (d.user_id !== undefined) {
     const nuevoUsuario = Number(d.user_id);
@@ -381,6 +529,7 @@ export async function actualizar(a: Alcance, id: number, d: DatosActividad): Pro
       poner("user_email", u.email ?? null);
       poner("role_id", u.role_id ?? null);
       poner("cids", u.cids ?? null);
+      eventos.push({ tipo: "responsable", antes: fila.user_name ?? null, despues: u.name ?? u.email ?? null });
       if (!fila.assigned_by && fila.assigned_by_id == null && nuevoUsuario !== a.yo) {
         poner("assigned_by", a.nombre || null);
         poner("assigned_by_id", a.yo);
@@ -391,6 +540,7 @@ export async function actualizar(a: Alcance, id: number, d: DatosActividad): Pro
   if (sets.length) {
     params.push(id);
     await query(`UPDATE activities SET ${sets.join(", ")} WHERE id = ?`, params);
+    await anotar(a, id, eventos);
     avisar("UPDATED", { id });
   }
   const act = await leerActividad(a, id);
@@ -434,6 +584,8 @@ export async function resumenEquipo(a: Alcance): Promise<ResumenPersona[]> {
         vencidas: 0,
         hoy: 0,
         en_curso: 0,
+        en_revision: 0,
+        bloqueadas: 0,
         pendientes: 0,
         hechas_semana: 0,
         vencida_mas_vieja: null,
@@ -451,6 +603,8 @@ export async function resumenEquipo(a: Alcance): Promise<ResumenPersona[]> {
     }
     res.pendientes++;
     if (status === "in-progress") res.en_curso++;
+    if (status === "review") res.en_revision++;
+    if (status === "blocked") res.bloqueadas++;
     const g = grupoDe({ status, due_date: r.due_date, completed_at }, hoy);
     if (g === "vencidas") {
       res.vencidas++;

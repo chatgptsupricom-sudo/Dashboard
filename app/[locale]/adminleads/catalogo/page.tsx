@@ -8,7 +8,11 @@ import { createPortal } from "react-dom";
 const SEDES = [
   { id: "9", label: "Valencia" },
   { id: "10", label: "Caracas" },
+  { id: "todas", label: "Todas las sedes" },
 ];
+
+/** Tarjetas que se dibujan de entrada; el resto con «Ver más». */
+const POR_PAGINA = 120;
 
 const COLUMNAS_DISPONIBLES = [
   { key: "referencia", label: "Referencia" },
@@ -29,6 +33,10 @@ export default function AdminLeadsCatalogoPage() {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sede, setSede] = useState("9");
+  const [marca, setMarca] = useState("");
+  const [sinImagen, setSinImagen] = useState(false);
+  const [sinStock, setSinStock] = useState(false);
+  const [visibles, setVisibles] = useState(POR_PAGINA);
   const [exportando, setExportando] = useState(false);
   const [modalExport, setModalExport] = useState(false);
   const [columnasSeleccionadas, setColumnasSeleccionadas] = useState<Record<string, boolean>>(
@@ -39,7 +47,7 @@ export default function AdminLeadsCatalogoPage() {
   useEffect(() => {
     setCargando(true);
     setError(null);
-    fetch(`/api/adminleads/catalogo?sede=${sede}`)
+    fetch(`/api/adminleads/catalogo?sede=${sede}${sinStock ? "&sinStock=1" : ""}`)
       .then((res) => res.json())
       .then((data) => {
         if (Array.isArray(data)) {
@@ -50,7 +58,12 @@ export default function AdminLeadsCatalogoPage() {
       })
       .catch(() => setError("Error al cargar el catálogo"))
       .finally(() => setCargando(false));
-  }, [sede]);
+  }, [sede, sinStock]);
+
+  const marcas = useMemo(
+    () => [...new Set(productos.map((p) => safeStr(p.marca)).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [productos],
+  );
 
   const categorias = useMemo(() => {
     const set = new Set<string>();
@@ -70,9 +83,13 @@ export default function AdminLeadsCatalogoPage() {
         safeStr(p.barcode).toLowerCase().includes(texto);
       const catNombre = Array.isArray(p.categ_id) ? p.categ_id[1] : null;
       const coincideCategoria = categoria === "todas" || catNombre === categoria;
-      return coincideTexto && coincideCategoria;
+      const coincideMarca = !marca || safeStr(p.marca) === marca;
+      return coincideTexto && coincideCategoria && coincideMarca && (!sinImagen || !p.image_128);
     });
-  }, [productos, busqueda, categoria]);
+  }, [productos, busqueda, categoria, marca, sinImagen]);
+
+  useEffect(() => setVisibles(POR_PAGINA), [busqueda, categoria, marca, sinImagen, sede, sinStock]);
+  const sinImagenTotal = useMemo(() => productos.filter((p) => !p.image_128).length, [productos]);
 
   const exportarExcel = async () => {
     setModalExport(false);
@@ -83,6 +100,9 @@ export default function AdminLeadsCatalogoPage() {
         categoria,
         unaHoja: unaHoja ? "1" : "0",
       });
+      if (marca) params.set("marcaFiltro", marca);
+      if (sinImagen) params.set("sinImagen", "1");
+      if (sinStock) params.set("sinStock", "1");
       Object.entries(columnasSeleccionadas).forEach(([k, v]) => params.set(k, v ? "1" : "0"));
       const res = await fetch(`/api/adminleads/catalogo/export?${params}`);
       if (!res.ok) {
@@ -155,6 +175,27 @@ export default function AdminLeadsCatalogoPage() {
         </div>
       </div>
 
+      <div className="flex flex-wrap items-center gap-3">
+        <select
+          value={marca}
+          onChange={(e) => setMarca(e.target.value)}
+          className="px-4 py-2 rounded-xl border border-zinc-200 bg-white text-sm font-medium focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none"
+        >
+          <option value="">Todas las marcas</option>
+          {marcas.map((m) => (
+            <option key={m} value={m}>{m}</option>
+          ))}
+        </select>
+        <label className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm font-medium text-zinc-700">
+          <input type="checkbox" checked={sinImagen} onChange={(e) => setSinImagen(e.target.checked)} className="w-4 h-4 rounded accent-blue-600" />
+          Sin imagen{!cargando && sinImagenTotal > 0 ? ` (${sinImagenTotal})` : ""}
+        </label>
+        <label className="inline-flex items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 text-sm font-medium text-zinc-700">
+          <input type="checkbox" checked={sinStock} onChange={(e) => setSinStock(e.target.checked)} className="w-4 h-4 rounded accent-blue-600" />
+          Incluir sin stock
+        </label>
+      </div>
+
       {categorias.length > 0 && (
         <div className="flex gap-2 flex-wrap">
           <button
@@ -204,9 +245,20 @@ export default function AdminLeadsCatalogoPage() {
 
       {!cargando && !error && productosFiltrados.length > 0 && (
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-5">
-          {productosFiltrados.map((p, i) => (
+          {productosFiltrados.slice(0, visibles).map((p, i) => (
             <ProductoCard key={p.id} producto={p} index={i} />
           ))}
+        </div>
+      )}
+
+      {!cargando && !error && productosFiltrados.length > visibles && (
+        <div className="flex justify-center">
+          <button
+            onClick={() => setVisibles((v) => v + POR_PAGINA)}
+            className="px-5 py-2.5 rounded-xl border border-zinc-200 bg-white text-sm font-semibold text-zinc-700 hover:bg-zinc-50"
+          >
+            Ver más ({productosFiltrados.length - visibles} restantes)
+          </button>
         </div>
       )}
 
@@ -279,7 +331,7 @@ function ProductoCard({ producto, index }: { producto: any; index: number }) {
     <motion.div
       initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.03, duration: 0.3 }}
+      transition={{ delay: Math.min(index, 20) * 0.03, duration: 0.3 }}
       className="rounded-3xl border border-zinc-100 bg-white p-4 hover:shadow-lg hover:border-zinc-200 transition-all duration-200"
     >
       <div className="aspect-square rounded-2xl bg-zinc-50 mb-4 flex items-center justify-center overflow-hidden">

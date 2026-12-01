@@ -3,19 +3,25 @@
  * (`lib/actividades/datos.ts`) y la pantalla (`components/actividad/panel/`).
  *
  * Estados guardados en `activities.status` (no se cambian: los lee también
- * `app/api/reports/sellers/stats`): pending → in-progress → culminated.
+ * `app/api/reports/sellers/stats`): pending → in-progress → culminated, más
+ * `review` (En revisión: la culminó quien la tiene pero la asignó otro, espera
+ * que la apruebe) y `blocked` (Bloqueada, con motivo). Reglas en `transicion`.
  * Filas viejas pueden traer "pendiente", "en curso", "culminada"...:
- * `normalizarEstado` las lleva a los tres de siempre.
+ * `normalizarEstado` las lleva a los de siempre.
  */
 
-export type Estado = "pending" | "in-progress" | "culminated";
+export type Estado = "pending" | "in-progress" | "review" | "blocked" | "culminated";
 export type Prioridad = "alta" | "media" | "baja";
 
 export const ESTADOS: { id: Estado; etiqueta: string }[] = [
   { id: "pending", etiqueta: "Pendiente" },
   { id: "in-progress", etiqueta: "En curso" },
+  { id: "review", etiqueta: "En revisión" },
+  { id: "blocked", etiqueta: "Bloqueada" },
   { id: "culminated", etiqueta: "Culminada" },
 ];
+
+export const etiquetaEstado = (e: Estado) => ESTADOS.find((x) => x.id === e)?.etiqueta ?? e;
 
 export const PRIORIDADES: { id: Prioridad; etiqueta: string; orden: number }[] = [
   { id: "alta", etiqueta: "Alta", orden: 0 },
@@ -46,9 +52,34 @@ export interface Actividad {
   /** ISO; cuándo pasó a culminada (null en las de antes de esta columna). */
   completed_at: string | null;
   checklist: ItemChecklist[];
-  /** El que mira puede editarla / borrarla (lo decide el servidor). */
+  /** Minúsculas, sin "#". */
+  etiquetas: string[];
+  bloqueo_motivo: string | null;
+  /** El que mira puede editarla / borrarla / aprobarla o devolverla (lo decide el servidor). */
   puede_editar: boolean;
   puede_borrar: boolean;
+  puede_revisar: boolean;
+}
+
+export type TipoEvento =
+  | "comentario"
+  | "creada"
+  | "estado"
+  | "prioridad"
+  | "fecha"
+  | "responsable"
+  | "bloqueo"
+  | "aprobada"
+  | "devuelta";
+
+export interface EventoActividad {
+  id: number;
+  tipo: TipoEvento;
+  user_name: string | null;
+  texto: string | null;
+  antes: string | null;
+  despues: string | null;
+  created_at: string | null;
 }
 
 export interface PersonaVisible {
@@ -67,6 +98,8 @@ export interface ResumenPersona {
   vencidas: number;
   hoy: number;
   en_curso: number;
+  en_revision: number;
+  bloqueadas: number;
   pendientes: number;
   hechas_semana: number;
   /** Fecha (YYYY-MM-DD) de la vencida más vieja, para ordenar. */
@@ -83,7 +116,86 @@ export function normalizarEstado(s: unknown): Estado {
   const v = String(s ?? "").toLowerCase().trim();
   if (["in-progress", "en curso", "en-progreso", "en progreso"].includes(v)) return "in-progress";
   if (["culminated", "culminada", "terminada", "completada", "done"].includes(v)) return "culminated";
+  if (["review", "en revisión", "en revision", "en_revision"].includes(v)) return "review";
+  if (["blocked", "bloqueada"].includes(v)) return "blocked";
   return "pending";
+}
+
+/** Lo asignó otra persona (no el que la tiene): al culminarla pasa por revisión. */
+export function asignadaPorOtro(f: {
+  user_id: unknown;
+  assigned_by_id: unknown;
+  assigned_by: unknown;
+}): boolean {
+  if (f.assigned_by_id != null) return Number(f.assigned_by_id) !== Number(f.user_id);
+  return !!String(f.assigned_by ?? "").trim();
+}
+
+/**
+ * Cambio de estado pedido → estado que queda y qué se anota en el historial.
+ * - Bloquear exige motivo (no una culminada); desde Bloqueada cualquier
+ *   cambio la desbloquea y vuelve a `estadoAntesBloqueo`.
+ * - En revisión solo quien revisa (quien la asignó, SuperAdmin o un gerente
+ *   que ve a esa persona) aprueba (→ culminada) o devuelve con comentario (→ en curso).
+ * - Culminar algo asignado por otro, si no la culmina quien revisa, la deja En revisión.
+ * - Una culminada se reabre a pendiente o en curso.
+ */
+export function transicion(
+  antes: Estado,
+  pedido: Estado,
+  o: { asignadaPorOtro: boolean; revisa: boolean; motivo?: string | null; estadoAntesBloqueo?: Estado | null },
+): { estado: Estado; tipo: TipoEvento | null } | { error: string } {
+  const motivo = (o.motivo ?? "").trim();
+  if (pedido === antes) return { estado: antes, tipo: null };
+  if (antes === "blocked") {
+    const previo = o.estadoAntesBloqueo && o.estadoAntesBloqueo !== "blocked" ? o.estadoAntesBloqueo : "pending";
+    return { estado: previo, tipo: "bloqueo" };
+  }
+  if (pedido === "blocked") {
+    if (antes === "culminated") return { error: "Reabre la actividad antes de bloquearla" };
+    if (!motivo) return { error: "Escribe por qué está bloqueada" };
+    return { estado: "blocked", tipo: "bloqueo" };
+  }
+  if (antes === "review") {
+    if (!o.revisa) return { error: "Solo quien la asignó o un gerente puede aprobarla o devolverla" };
+    if (pedido === "culminated") return { estado: "culminated", tipo: "aprobada" };
+    if (!motivo) return { error: "Escribe por qué la devuelves" };
+    return { estado: "in-progress", tipo: "devuelta" };
+  }
+  if (pedido === "review") {
+    if (!o.asignadaPorOtro) return { error: "Solo pasa por revisión lo que asignó otra persona" };
+    return { estado: "review", tipo: "estado" };
+  }
+  if (pedido === "culminated" && o.asignadaPorOtro && !o.revisa) return { estado: "review", tipo: "estado" };
+  return { estado: pedido, tipo: "estado" };
+}
+
+export const LIMITE_ETIQUETAS = 10;
+export const LARGO_ETIQUETA = 40;
+
+/** Lista de etiquetas limpia: minúsculas, sin "#", sin espacios, sin repetir. */
+export function normalizarEtiquetas(valor: unknown): string[] {
+  let lista: unknown = valor;
+  if (typeof valor === "string") {
+    try {
+      lista = JSON.parse(valor);
+    } catch {
+      lista = valor.split(/[,\s]+/);
+    }
+  }
+  if (!Array.isArray(lista)) return [];
+  const fuera = new Set<string>();
+  for (const e of lista) {
+    const t = String(e ?? "")
+      .toLowerCase()
+      .trim()
+      .replace(/^#+/, "")
+      .replace(/\s+/g, "-")
+      .slice(0, LARGO_ETIQUETA);
+    if (t) fuera.add(t);
+    if (fuera.size >= LIMITE_ETIQUETAS) break;
+  }
+  return [...fuera];
 }
 
 export function normalizarPrioridad(p: unknown): Prioridad {
@@ -169,9 +281,11 @@ export function grupoDe(act: Pick<Actividad, "status" | "due_date" | "completed_
   return "despues";
 }
 
-/** Orden dentro de un grupo: en curso primero, luego prioridad, fecha y antigüedad. */
+const ORDEN_ESTADO: Record<Estado, number> = { "in-progress": 0, review: 1, pending: 2, blocked: 3, culminated: 4 };
+
+/** Orden dentro de un grupo: en curso, en revisión, pendientes, bloqueadas; luego prioridad, fecha y antigüedad. */
 export function compararActividades(a: Actividad, b: Actividad): number {
-  const curso = Number(b.status === "in-progress") - Number(a.status === "in-progress");
+  const curso = ORDEN_ESTADO[a.status] - ORDEN_ESTADO[b.status];
   if (curso) return curso;
   const pa = PRIORIDADES.find((p) => p.id === a.priority)?.orden ?? 1;
   const pb = PRIORIDADES.find((p) => p.id === b.priority)?.orden ?? 1;

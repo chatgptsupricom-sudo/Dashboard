@@ -105,6 +105,9 @@ export const SECCIONES: Record<string, Seccion> = {
   banco_imagenes: { area: "Marketing", nombre: "Banco de Flyers", detalle: "subir y organizar los flyers de los productos" },
   vista_custom: { area: "Marketing", nombre: "Plan de Contenido", detalle: "el plan de publicaciones por marca" },
   frecuencia_cpm: { area: "Marketing", nombre: "Frecuencia CPM", detalle: "la frecuencia de pauta por marca y mes" },
+  clientes_marketing: { area: "Marketing", nombre: "Clientes", detalle: "los clientes del país con su segmento, lo que compran, sus redes y qué hacer con cada uno" },
+  kpi_contenido: { area: "Marketing", nombre: "KPI de contenido", detalle: "alcance, interacción y mejores publicaciones de Instagram y las campañas de Meta" },
+  competencia_redes: { area: "Marketing", nombre: "Competencia en redes", detalle: "su cuenta de Instagram frente a la de los competidores" },
   catalogo_disenos: { area: "Marketing", nombre: "Catálogo de Diseños", detalle: "los diseños propios, con carga por carpeta" },
   editor_ia_disenador: { area: "Marketing", nombre: "Editor con IA", detalle: "editar imágenes con inteligencia artificial" },
   material_pop: { area: "Marketing", nombre: "Material POP", detalle: "el inventario de material publicitario y las solicitudes de los vendedores" },
@@ -222,6 +225,7 @@ const RESUMEN: Partial<Record<UserRole, string>> = {
   [UserRole.IT]: "Revisa las solicitudes de nota de crédito en el paso que le corresponde.",
   [UserRole.INTELIGENCIA_NEGOCIO]: "Consulta los tableros y reportes de las tres sedes para análisis. Su acceso es de solo lectura: no modifica datos.",
   [UserRole.GERENTE_MARCA]: "Da seguimiento al inventario, la antigüedad y las ventas de las marcas que se le asignen, en Valencia y Caracas. Su acceso es de solo lectura.",
+  [UserRole.MARKETING_CONTENIDO]: "Gestiona el contenido de marketing: plan de contenido, frecuencia CPM, banco de flyers, material POP, rotación de productos, catálogo y packing list.",
   [UserRole.MARKETING_ELECTRO]: "Consulta los tableros de ventas, marcas, inventario y marketing de las tres sedes para análisis. Su acceso es de solo lectura.",
 };
 

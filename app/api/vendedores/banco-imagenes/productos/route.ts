@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireRoles } from "@/lib/auth/roles";
-import { buscarProductosOdoo, categoriasOdoo, estadoProductos } from "@/lib/banco-imagenes/solicitudes";
+import { buscarProductosOdoo, categoriasOdoo, estadoProductos, marcasOdoo } from "@/lib/banco-imagenes/solicitudes";
 import { ROLES_ADMIN_FLYERS, ROLES_VENDEDOR_FLYERS, vendedorDe } from "@/lib/banco-imagenes/accesoSolicitudes";
 
 export const dynamic = "force-dynamic";
@@ -17,6 +17,9 @@ export async function GET(request: NextRequest) {
     const url = new URL(request.url);
     if (url.searchParams.get("categorias") === "1") {
       return NextResponse.json({ success: true, categorias: await categoriasOdoo() });
+    }
+    if (url.searchParams.get("marcas") === "1") {
+      return NextResponse.json({ success: true, marcas: await marcasOdoo() });
     }
     const productos = await buscarProductosOdoo(url.searchParams.get("q") || "");
     const estados = await estadoProductos(

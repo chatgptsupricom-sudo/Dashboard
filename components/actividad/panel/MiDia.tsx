@@ -1,17 +1,20 @@
 "use client";
 
-import { ChevronDown, CornerDownLeft, PartyPopper, Plus } from "lucide-react";
+import { AlertTriangle, ChevronDown, CornerDownLeft, PartyPopper, Plus } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   type Actividad,
   type Grupo,
+  type PersonaVisible,
   type Prioridad,
   GRUPOS,
   compararActividades,
+  fechaCorta,
   grupoDe,
   sumarDias,
 } from "@/lib/actividades/tipos";
+import { interpretarAlta } from "@/lib/actividades/altaRapida";
 import { ESTILO_PRIORIDAD, FilaActividad } from "./comunes";
 
 const COLOR_GRUPO: Record<Grupo, string> = {
@@ -25,30 +28,49 @@ const COLOR_GRUPO: Record<Grupo, string> = {
 
 type Cuando = "hoy" | "manana" | "sin";
 
-/** Escribir y Enter: la forma más rápida de anotar algo del día. */
+export interface NuevaRapida {
+  title: string;
+  due_date: string | null;
+  priority: Prioridad;
+  etiquetas: string[];
+  /** null = la persona que se está mirando. */
+  user_id: number | null;
+}
+
+/**
+ * Escribir y Enter: la forma más rápida de anotar algo del día. Entiende
+ * `@Nombre`, `#etiqueta`, `!alta`, `hoy`, `mañana`, `viernes`, `15/12`
+ * (`lib/actividades/altaRapida.ts`) y lo muestra en chips antes de crear.
+ */
 function AltaRapida({
   hoy,
   placeholder,
+  personas,
   onCrear,
 }: {
   hoy: string;
   placeholder: string;
-  onCrear: (d: { title: string; due_date: string | null; priority: Prioridad }) => Promise<boolean>;
+  personas: PersonaVisible[];
+  onCrear: (d: NuevaRapida) => Promise<boolean>;
 }) {
   const [titulo, setTitulo] = useState("");
   const [cuando, setCuando] = useState<Cuando>("hoy");
   const [prioridad, setPrioridad] = useState<Prioridad>("media");
   const [guardando, setGuardando] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
+  const leido = useMemo(() => interpretarAlta(titulo, hoy, personas), [titulo, hoy, personas]);
+  const responsable = leido.responsableId != null ? personas.find((p) => p.id === leido.responsableId) : undefined;
 
   const enviar = async () => {
-    const t = titulo.trim();
+    const t = leido.titulo;
     if (!t || guardando) return;
     setGuardando(true);
     const ok = await onCrear({
       title: t,
-      due_date: cuando === "hoy" ? hoy : cuando === "manana" ? sumarDias(hoy, 1) : null,
-      priority: prioridad,
+      due_date: leido.vence ?? (cuando === "hoy" ? hoy : cuando === "manana" ? sumarDias(hoy, 1) : null),
+      priority: leido.prioridad ?? prioridad,
+      etiquetas: leido.etiquetas,
+      user_id: leido.responsableId,
     });
     setGuardando(false);
     if (ok) {
@@ -81,10 +103,37 @@ function AltaRapida({
           className="min-w-0 flex-1 bg-transparent py-1.5 text-sm text-slate-800 outline-none placeholder:text-slate-400"
           aria-label="Nueva actividad"
         />
-        <Button size="sm" onClick={() => void enviar()} disabled={!titulo.trim() || guardando} className="shrink-0" aria-label="Agregar">
+        <Button size="sm" onClick={() => void enviar()} disabled={!leido.titulo || guardando} className="shrink-0" aria-label="Agregar">
           <CornerDownLeft size={14} className="sm:mr-1" /> <span className="hidden sm:inline">Agregar</span>
         </Button>
       </div>
+      {(responsable || leido.etiquetas.length > 0 || leido.prioridad || leido.vence || leido.avisos.length > 0) && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-7 text-[11px]" aria-live="polite">
+          {responsable && (
+            <span className="rounded-full bg-blue-50 px-2 py-0.5 font-medium text-blue-700">Para {responsable.name}</span>
+          )}
+          {leido.vence && (
+            <span className="rounded-full bg-amber-50 px-2 py-0.5 font-medium text-amber-800">
+              Vence {leido.vence === hoy ? "hoy" : fechaCorta(leido.vence, hoy)}
+            </span>
+          )}
+          {leido.prioridad && (
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+              Prioridad {ESTILO_PRIORIDAD[leido.prioridad].etiqueta.toLowerCase()}
+            </span>
+          )}
+          {leido.etiquetas.map((e) => (
+            <span key={e} className="rounded-full bg-violet-50 px-2 py-0.5 font-medium text-violet-700">
+              #{e}
+            </span>
+          ))}
+          {leido.avisos.map((a) => (
+            <span key={a} className="inline-flex items-center gap-1 text-amber-700">
+              <AlertTriangle size={11} /> {a}
+            </span>
+          ))}
+        </div>
+      )}
       <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-7">
         <button type="button" className={chip(cuando === "hoy")} onClick={() => setCuando("hoy")}>
           Hoy
@@ -112,6 +161,7 @@ export default function MiDia({
   hoy,
   mostrarPersona,
   altaRapida,
+  personas,
   onAbrir,
   onCambiar,
   onCrear,
@@ -121,9 +171,11 @@ export default function MiDia({
   mostrarPersona: boolean;
   /** Texto de la caja de alta rápida; null = no se muestra. */
   altaRapida: string | null;
+  /** Personas a las que se puede asignar con `@` (vacío = solo a sí mismo). */
+  personas: PersonaVisible[];
   onAbrir: (a: Actividad) => void;
   onCambiar: (id: number, cambios: Partial<Actividad>) => void;
-  onCrear: (d: { title: string; due_date: string | null; priority: Prioridad }) => Promise<boolean>;
+  onCrear: (d: NuevaRapida) => Promise<boolean>;
 }) {
   const [cerrados, setCerrados] = useState<Set<Grupo>>(() => new Set<Grupo>(["despues"]));
 
@@ -155,7 +207,7 @@ export default function MiDia({
 
   return (
     <div className="space-y-5">
-      {altaRapida && <AltaRapida hoy={hoy} placeholder={altaRapida} onCrear={onCrear} />}
+      {altaRapida && <AltaRapida hoy={hoy} placeholder={altaRapida} personas={personas} onCrear={onCrear} />}
 
       {nadaParaHoy && (
         <div className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">

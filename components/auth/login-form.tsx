@@ -183,6 +183,7 @@ import { EyeIcon, EyeOff } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
+import { esRolMarketingContenido, INICIO_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 export function LoginForm() {
   const t = useTranslations("auth");
@@ -244,6 +245,8 @@ export function LoginForm() {
         router.push(`/${locale}/vendedores`);
       } else if (role === "adminleads") {
         router.push(`/${locale}/adminleads`);
+      } else if (esRolMarketingContenido(role)) {
+        router.push(`/${locale}${INICIO_MARKETING_CONTENIDO}`);
       } else if (role === "gerencia de ventas") {
         router.push(`/${locale}/gerente_venta`);
       } else if (role.includes("gerente de operaciones")) {
