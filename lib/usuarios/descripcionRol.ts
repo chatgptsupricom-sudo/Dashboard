@@ -105,6 +105,7 @@ export const SECCIONES: Record<string, Seccion> = {
   banco_imagenes: { area: "Marketing", nombre: "Banco de Flyers", detalle: "subir y organizar los flyers de los productos" },
   vista_custom: { area: "Marketing", nombre: "Plan de Contenido", detalle: "el plan de publicaciones por marca" },
   frecuencia_cpm: { area: "Marketing", nombre: "Frecuencia CPM", detalle: "la frecuencia de pauta por marca y mes" },
+  kpi_contenido: { area: "Marketing", nombre: "KPI de contenido", detalle: "alcance, interacción y mejores publicaciones de Instagram y las campañas de Meta" },
   competencia_redes: { area: "Marketing", nombre: "Competencia en redes", detalle: "su cuenta de Instagram frente a la de los competidores" },
   catalogo_disenos: { area: "Marketing", nombre: "Catálogo de Diseños", detalle: "los diseños propios, con carga por carpeta" },
   editor_ia_disenador: { area: "Marketing", nombre: "Editor con IA", detalle: "editar imágenes con inteligencia artificial" },
