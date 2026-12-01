@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/roles";
 import { sedeDelSpiff } from "@/lib/spiff/acceso";
+import { respuestaSedeNoPermitida } from "@/lib/auth/sedeRol";
 import { calcularSpiffDelMes } from "@/lib/spiff/calculo";
 
 /**
@@ -14,7 +15,7 @@ import { calcularSpiffDelMes } from "@/lib/spiff/calculo";
  * aplicaba cada regla de producto a todos los productos de la marca, no
  * restaba devoluciones y el total solo sumaba las reglas de marca.
  *
- * `?company_id=` lo usa el administrador de reglas (superadmin/gerencia) para
+ * `?company_id=` lo usa el administrador de reglas del SuperAdmin (y BI) para
  * ver el ranking de una sede; el resto de los roles ve la suya.
  */
 export async function GET(request: NextRequest) {
@@ -30,6 +31,7 @@ export async function GET(request: NextRequest) {
     const anio = parseInt(sp.get("year") || "", 10) || now.getFullYear();
 
     const companyId = sedeDelSpiff(payload, sp);
+    if (companyId === null) return respuestaSedeNoPermitida();
 
     // `regla_id`: el ranking de una regla del administrador la pide aunque
     // esté inactiva o fuera de fecha.

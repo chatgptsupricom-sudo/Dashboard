@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/roles";
+import { respuestaSedeNoPermitida, sedeDelToken } from "@/lib/auth/sedeRol";
 import { query } from "@/lib/db";
 import { sinRetirados } from "@/lib/vendedores/retirados";
 
@@ -31,8 +32,12 @@ export async function accesoPlanificacion(request: NextRequest): Promise<AccesoP
     : null;
   if (!rol) return { error: NextResponse.json({ error: "Permisos insuficientes" }, { status: 403 }) };
 
+  // Solo el superadmin elige sede (y sin `cids` arranca en Valencia). El resto
+  // sin `cids` válido no ve nada: antes caía en Valencia.
   const param = parseInt(request.nextUrl.searchParams.get("company_id") || "", 10);
-  const companyId = role === "superadmin" && Number.isFinite(param) ? param : Number(payload.cids) || 9;
+  const propia = sedeDelToken(payload);
+  const companyId = role === "superadmin" ? (Number.isFinite(param) ? param : propia ?? 9) : propia;
+  if (companyId === null) return { error: respuestaSedeNoPermitida() };
   return {
     payload, rol, companyId,
     uid: Number(payload.uid),

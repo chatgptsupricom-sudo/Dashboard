@@ -2,6 +2,7 @@ import { callOdooRPC } from "@/lib/odoo";
 import { ROL_BI } from "@/lib/auth/inteligenciaNegocio";
 import { empresaForzadaPorRol, respuestaSedeNoPermitida, ROLES_ADMINISTRACION } from "@/lib/auth/sedeRol";
 import { requireRoles } from "@/lib/auth/roles";
+import { companyIdsEnAlcance } from "@/lib/cxc/alcance";
 import { NextRequest, NextResponse } from "next/server";
 import { conSinIntercompaniaParaBI, esICExcluido } from "@/lib/intercompania";
 
@@ -48,11 +49,16 @@ async function leerGET(request: NextRequest) {
     const salesuserId = searchParams.get("user_id");
     const agingBand = searchParams.get("aging_band");
 
-    const companyIds = empresa && COMPANY_MAP[empresa]
+    const pedidas = empresa && COMPANY_MAP[empresa]
       ? [COMPANY_MAP[empresa]]
       : userCidsParam
         ? [parseInt(userCidsParam, 10)]
         : [7, 9, 10];
+    // Fuera de SuperAdmin y BI, solo la sede del token: antes `?empresa=` o
+    // `?userCids=` dejaban leer la cartera de otra sede.
+    const alcance = companyIdsEnAlcance(auth.payload, "");
+    const companyIds = pedidas.filter((id) => alcance.includes(id));
+    if (companyIds.length === 0) return respuestaSedeNoPermitida();
 
     const domain: any[] = [
       ["company_id", "in", companyIds],
