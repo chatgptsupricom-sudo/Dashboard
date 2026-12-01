@@ -111,9 +111,12 @@ export function MaterialPopPage() {
   const unidades = products.reduce((s, p) => s + p.stock_total, 0);
   const oficina = products.reduce((s, p) => s + p.stock_office, 0);
   const almacen = unidades - oficina;
+  // Lo que se acaba antes, primero: agotados, después por «alcanza para» (sin dato al final).
+  const alcanza = (p: PopProduct) =>
+    p.stock_total <= 0 ? -1 : p.alcanza_semanas ?? Number.POSITIVE_INFINITY;
   const atencion = products
     .filter((p) => nivelStock(p) !== "ok")
-    .sort((a, b) => a.stock_total - b.stock_total);
+    .sort((a, b) => alcanza(a) - alcanza(b) || a.stock_total - b.stock_total);
 
   const abrirNuevo = () => {
     setEditing(null);
@@ -225,7 +228,15 @@ export function MaterialPopPage() {
                     <div className="min-w-0">
                       <b className="block truncate text-[13px] font-semibold text-slate-900">{p.name}</b>
                       <small className="text-xs text-slate-500">
-                        {agotado ? "Sin stock" : p.stock_office <= 0 ? "Sin stock en oficina" : "Stock bajo"}
+                        {agotado
+                          ? "Sin stock"
+                          : p.alcanza_semanas != null && p.alcanza_semanas <= 4
+                            ? `Alcanza para ${p.alcanza_semanas.toLocaleString("es-VE")} semanas`
+                            : p.stock_office <= 0 && !p.has_alert
+                              ? "Sin stock en oficina"
+                              : p.min_stock_efectivo !== undefined
+                                ? `Bajo el mínimo (${p.min_stock_efectivo.toLocaleString("es-VE")})`
+                                : "Stock bajo"}
                       </small>
                     </div>
                     <span className={cn("ml-auto font-bold tabular-nums", agotado ? "text-red-600" : "text-slate-900")}>

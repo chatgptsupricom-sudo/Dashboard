@@ -323,6 +323,46 @@ export async function estadoProductos(
   return out;
 }
 
+/** Flyer de cada producto: en el banco, pedido (solicitud abierta) o sin pedir. */
+export type EstadoFlyer = "listo" | "pedido" | "sin";
+
+/**
+ * Lo que muestran Rotación de productos y Packing List junto a cada producto.
+ * «Pedido» = un ítem pendiente en una solicitud abierta o una fila de trabajo
+ * por aprobar o en desarrollo.
+ */
+export async function estadoFlyers(
+  productos: { id: number; codigo: string | null }[],
+): Promise<Map<number, EstadoFlyer>> {
+  const out = new Map<number, EstadoFlyer>();
+  // Un id negativo es un producto que no está en Odoo: se busca solo por código.
+  const validos = productos.filter((p) => Number.isInteger(p.id) && p.id !== 0);
+  if (validos.length === 0) return out;
+  await asegurarTablas();
+  const pedidos = new Set<number>();
+  // De a 1.000: un IN enorme no le gusta a MySQL y Rotación trae miles.
+  for (let i = 0; i < validos.length; i += 1000) {
+    const lote = validos.slice(i, i + 1000);
+    const ids = lote.map((p) => p.id);
+    const marcas = ids.map(() => "?").join(",");
+    const [flyers, abiertos] = await Promise.all([
+      flyersDe(lote),
+      query(
+        `SELECT i.odoo_product_id FROM flyer_solicitud_items i
+           JOIN flyer_solicitudes s ON s.id = i.solicitud_id
+          WHERE i.estado = 'pendiente' AND s.estado IN ${ABIERTA} AND i.odoo_product_id IN (${marcas})
+         UNION
+         SELECT odoo_product_id FROM flyer_pendientes
+          WHERE estado IN ('por_aprobar','en_desarrollo') AND odoo_product_id IN (${marcas})`,
+        [...ids, ...ids],
+      ),
+    ]);
+    for (const r of abiertos.rows || []) pedidos.add(Number(r.odoo_product_id));
+    for (const p of lote) out.set(p.id, flyers.has(p.id) ? "listo" : pedidos.has(p.id) ? "pedido" : "sin");
+  }
+  return out;
+}
+
 // ─── Listar ──────────────────────────────────────────────────────────────────
 
 export async function listarSolicitudes(opts: {

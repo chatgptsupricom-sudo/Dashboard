@@ -53,7 +53,16 @@ export interface PopProduct {
   stock_reserved: number;
   /** stock_total menos lo reservado: lo que se puede comprometer hoy. */
   stock_available: number;
+  /** Agotado, stock libre bajo el mínimo o alcanza para 4 semanas o menos. */
   has_alert: boolean;
+  /** Mínimo guardado en el producto; null = el automático. */
+  min_stock?: number | null;
+  /** Mínimo que se usa: el guardado o 4 semanas de consumo (piso 5). */
+  min_stock_efectivo?: number;
+  /** Salidas de las últimas 12 semanas ÷ 12. */
+  consumo_semanal?: number;
+  /** Semanas que dura el stock libre; null = sin salidas en 12 semanas. */
+  alcanza_semanas?: number | null;
   created_at: string;
 }
 

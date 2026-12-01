@@ -12,14 +12,16 @@ import {
 import { leerJson } from "@/lib/adminleads/material-pop/respuesta";
 import { cn } from "@/lib/utils";
 
-/** Total igual o menor a esto cuenta como stock bajo. */
+/** Sin el dato del mínimo (respuesta vieja): total igual o menor a esto es stock bajo. */
 export const STOCK_BAJO = 8;
 
 export type NivelStock = "agotado" | "bajo" | "ok";
 
 export function nivelStock(p: PopProduct): NivelStock {
   if (p.stock_total <= 0) return "agotado";
-  if (p.stock_office <= 0 || p.stock_total <= STOCK_BAJO) return "bajo";
+  // has_alert ya trae el mínimo y «alcanza para» (lib/adminleads/material-pop/minimo.ts).
+  const bajo = p.min_stock_efectivo !== undefined ? p.has_alert : p.stock_total <= STOCK_BAJO;
+  if (p.stock_office <= 0 || bajo) return "bajo";
   return "ok";
 }
 

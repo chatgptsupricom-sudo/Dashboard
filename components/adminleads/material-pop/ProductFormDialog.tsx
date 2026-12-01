@@ -68,6 +68,8 @@ export function ProductFormDialog({
   const [brand, setBrand] = useState("");
   const [brands, setBrands] = useState<string[]>([]);
   const [description, setDescription] = useState("");
+  // Vacío = mínimo automático (4 semanas de consumo, piso 5).
+  const [minStock, setMinStock] = useState("");
   const [stockOffice, setStockOffice] = useState("0");
   const [stockWarehouse, setStockWarehouse] = useState("0");
 
@@ -101,6 +103,7 @@ export function ProductFormDialog({
       setBrand(product.brand || "");
       setDescription(product.description || "");
       setImageId(product.image_id);
+      setMinStock(product.min_stock == null ? "" : String(product.min_stock));
       setImagePreview(product.image_url);
       setNewCategory("");
       setNewUom("");
@@ -114,6 +117,7 @@ export function ProductFormDialog({
       setBrand("");
       setDescription("");
       setImageId(null);
+      setMinStock("");
       setImagePreview(null);
       setNewCategory("");
       setNewUom("");
@@ -169,6 +173,7 @@ export function ProductFormDialog({
         brand: brand.trim() || null,
         description: description.trim() || null,
         imageId,
+        minStock: minStock.trim() === "" ? null : Number(minStock),
       };
 
       if (newCategory.trim()) {
@@ -427,6 +432,28 @@ export function ProductFormDialog({
                 <option key={b} value={b} />
               ))}
             </datalist>
+          </div>
+
+          {/* Stock mínimo */}
+          <div>
+            <Label htmlFor="pop-min">Stock mínimo</Label>
+            <Input
+              id="pop-min"
+              type="number"
+              min={0}
+              step="any"
+              value={minStock}
+              onChange={(e) => setMinStock(e.target.value)}
+              placeholder={
+                product?.min_stock_efectivo !== undefined && product.min_stock == null
+                  ? `Automático: ${product.min_stock_efectivo}`
+                  : "Automático: 4 semanas de consumo (mínimo 5)"
+              }
+              className="mt-1.5"
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Vacío = automático. Con menos stock libre que esto, el producto sale en Alertas.
+            </p>
           </div>
 
           {/* Descripción */}

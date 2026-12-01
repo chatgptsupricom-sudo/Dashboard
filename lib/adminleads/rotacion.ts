@@ -6,6 +6,7 @@ import { ultimosIngresos } from "@/lib/inteligencia-negocio/reportes";
 import { veTodasLasSedes } from "@/lib/auth/inteligenciaNegocio";
 import { sedeElegida } from "@/lib/adminleads/sucursal";
 import { terminosSinIC } from "@/lib/intercompania";
+import { estadoFlyers, type EstadoFlyer } from "@/lib/banco-imagenes/solicitudes";
 
 /**
  * Reporte de rotación de SKUs para el equipo de contenido (adminleads).
@@ -24,6 +25,8 @@ import { terminosSinIC } from "@/lib/intercompania";
 export type EstadoRotacion = "alta" | "media" | "baja";
 
 export type FilaRotacion = {
+  /** product.product de Odoo (para pedir el flyer). */
+  pid: number;
   sku: string;
   nombre: string;
   marca: string;
@@ -71,6 +74,10 @@ export type FilaRotacion = {
    */
   ultimoIngreso: string | null;
   estado: EstadoRotacion;
+  /** Dinero parado: existencia × precio de venta (no el costo: el equipo de contenido no lo ve). */
+  dineroParado: number;
+  /** Flyer en el Banco de Flyers: listo, pedido o sin pedir. null = no se pudo leer. */
+  flyer: EstadoFlyer | null;
   /** Posición dentro de su categoría por unidades vendidas (30d). 1 = el que más vende. */
   rankingCategoria: number;
 };
@@ -288,6 +295,7 @@ export async function calcularRotacion(
     else estado = "media";
 
     filas.push({
+      pid,
       sku: info.sku,
       nombre: info.nombre,
       marca: info.marca,
@@ -305,9 +313,18 @@ export async function calcularRotacion(
       antiguedadAntesDeOdoo: !!entro && entro < FIN_CARGA_INICIAL,
       ultimoIngreso: masReciente(ingresos.map((m) => m.get(pid))),
       estado,
+      dineroParado: Math.round(existencia * info.precio * 100) / 100,
+      flyer: null,
       rankingCategoria: 0,
     });
   }
+
+  // --- 5b. Flyer del Banco de Flyers. Si la MySQL falla, la tabla sale sin la columna.
+  const flyers = await estadoFlyers(filas.map((f) => ({ id: f.pid, codigo: f.sku || null }))).catch((e) => {
+    console.error("Rotación: flyers", e?.message);
+    return null;
+  });
+  if (flyers) for (const f of filas) f.flyer = flyers.get(f.pid) ?? "sin";
 
   // --- 6. Ranking por categoría (unidades 30d, desempate por 60d) ---
   const porCat = new Map<string, FilaRotacion[]>();
