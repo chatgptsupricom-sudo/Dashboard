@@ -4,6 +4,8 @@ import { getPublicOrigin } from "@/lib/publicOrigin";
 import { ErrorFlyer, cancelarSolicitud, crearSolicitud, listarSolicitudes } from "@/lib/banco-imagenes/solicitudes";
 import { avisarFlyer } from "@/lib/banco-imagenes/avisoSolicitud";
 import { ROLES_VENDEDOR_FLYERS, nombreDe, sedeDe, vendedorDe } from "@/lib/banco-imagenes/accesoSolicitudes";
+import { datosDelPedido } from "@/lib/banco-imagenes/cuerpoSolicitud";
+import { paisDeCids } from "@/lib/banco-imagenes/tiposFlyer";
 
 export const dynamic = "force-dynamic";
 
@@ -39,15 +41,12 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const creada = await crearSolicitud({
+      ...datosDelPedido(body),
       cids: sedeDe(s.payload),
       vendedorId: s.vendedorId!,
       vendedorNombre: nombreDe(s.payload),
-      tipo: body?.tipo === "categoria" ? "categoria" : "productos",
-      productos: Array.isArray(body?.productos) ? body.productos.map(Number) : [],
-      categoriaId: Number(body?.categoriaId) || null,
-      urgencia: body?.urgencia === "alta" ? "alta" : "normal",
-      paraCuando: body?.paraCuando ? String(body.paraCuando) : null,
-      motivo: String(body?.motivo || ""),
+      // El vendedor pide para el país de su sede: no lo elige.
+      pais: paisDeCids(s.payload?.cids),
     });
     // Si todo ya estaba aprobado para otros vendedores, no hay nada que revisar.
     if (creada.estado === "pendiente") avisarFlyer("creada", creada.id, getPublicOrigin(request));

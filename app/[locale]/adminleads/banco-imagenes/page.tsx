@@ -7,6 +7,8 @@ import { useToast } from "@/hooks/use-toast";
 import { GaleriaFlyers, SOMBRA } from "@/components/banco-imagenes/GaleriaFlyers";
 import { SubirFlyer, type Vinculo } from "@/components/banco-imagenes/SubirFlyer";
 import { BandejaSolicitudes } from "@/components/banco-imagenes/BandejaSolicitudes";
+import { PorDisenar } from "@/components/banco-imagenes/PorDisenar";
+import { PedirFlyer } from "@/components/banco-imagenes/PedirFlyer";
 import { cn } from "@/lib/utils";
 import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
@@ -21,7 +23,7 @@ export default function BancoImagenesPage() {
   const escribe = ESCRIBEN.includes(String(user?.role || "").toLowerCase());
 
   const [busqueda, setBusqueda] = useState("");
-  const [tab, setTab] = useState<"galeria" | "solicitudes">("galeria");
+  const [tab, setTab] = useState<"galeria" | "solicitudes" | "por_disenar" | "pedir">("galeria");
   const [subiendo, setSubiendo] = useState(false);
   const [vinculo, setVinculo] = useState<Vinculo | null>(null);
   const [recarga, setRecarga] = useState(0);
@@ -54,6 +56,13 @@ export default function BancoImagenesPage() {
     setVinculo(v);
     setSubiendo(true);
   };
+
+  const tabs = [
+    ["galeria", "Galería"],
+    ["solicitudes", "Solicitudes"],
+    ["por_disenar", "Por diseñar"],
+    ["pedir", "Pedir a Diseño"],
+  ] as const;
 
   const stats: [number, string, boolean][] = [
     [resumen.total, "flyers en el banco", false],
@@ -128,12 +137,7 @@ export default function BancoImagenesPage() {
 
       {escribe && (
         <div className={cn("inline-flex w-max max-w-full gap-1 overflow-x-auto rounded-full bg-white p-[5px]", SOMBRA)} role="tablist">
-          {(
-            [
-              ["galeria", "Galería"],
-              ["solicitudes", "Solicitudes"],
-            ] as const
-          ).map(([v, t]) => (
+          {tabs.map(([v, t]) => (
             <button
               key={v}
               type="button"
@@ -170,8 +174,36 @@ export default function BancoImagenesPage() {
             )
           }
         />
-      ) : (
+      ) : tab === "solicitudes" ? (
         <BandejaSolicitudes recarga={recarga} onSubir={abrirSubida} onPendientes={onPendientes} />
+      ) : tab === "por_disenar" ? (
+        <PorDisenar
+          recarga={recarga}
+          onSubir={(t) =>
+            abrirSubida({
+              etiqueta: `Para ${t.solicitudes.map((x) => `${x.codigo} (${x.vendedor})`).join(", ")}`,
+              odooProductId: t.odooProductId,
+              productCode: t.productCode,
+              nombre: t.nombre,
+              marca: t.marca,
+              categoria: t.categoria,
+              trabajo: t,
+            })
+          }
+        />
+      ) : (
+        <PedirFlyer
+          endpoint="/api/adminleads/banco-imagenes/solicitudes"
+          elegirPais
+          abierto={tab === "pedir"}
+          onCerrar={() => setTab("galeria")}
+          busquedaInicial=""
+          onEnviada={(codigo) => {
+            setTab("por_disenar");
+            setRecarga((n) => n + 1);
+            toast({ title: `Solicitud ${codigo} enviada a Diseño` });
+          }}
+        />
       )}
 
       {escribe && (

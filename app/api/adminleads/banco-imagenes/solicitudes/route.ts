@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireRoles } from "@/lib/auth/roles";
-import { ErrorFlyer, aprobarSolicitud, crearSolicitud, listarSolicitudes, pendientesPorRevisar } from "@/lib/banco-imagenes/solicitudes";
+import { ErrorFlyer, aprobarSolicitud, crearSolicitud, listarSolicitudes, pendientesPorRevisar, porDisenar } from "@/lib/banco-imagenes/solicitudes";
+import { datosDelPedido } from "@/lib/banco-imagenes/cuerpoSolicitud";
+import { esPais, paisDeCids } from "@/lib/banco-imagenes/tiposFlyer";
 import { ROLES_ADMIN_FLYERS, nombreDe, sedeDe, vendedorDe } from "@/lib/banco-imagenes/accesoSolicitudes";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +13,12 @@ export async function GET(request: NextRequest) {
   if (auth.error) return auth.error;
   try {
     const cids = sedeDe(auth.payload);
-    const estado = new URL(request.url).searchParams.get("estado");
+    const url = new URL(request.url);
+    // «Por diseñar» de Diseño: lo aprobado y sin hacer.
+    if (url.searchParams.get("vista") === "por_disenar") {
+      return NextResponse.json({ success: true, trabajos: await porDisenar(cids) });
+    }
+    const estado = url.searchParams.get("estado");
     const [solicitudes, pendientes] = await Promise.all([
       listarSolicitudes({ cids, estado: estado && estado !== "todas" ? estado : null }),
       pendientesPorRevisar(cids),
@@ -38,15 +45,12 @@ export async function POST(request: NextRequest) {
     const nombre = nombreDe(auth.payload);
     const cids = sedeDe(auth.payload);
     const creada = await crearSolicitud({
+      ...datosDelPedido(body),
       cids,
       vendedorId: uid,
       vendedorNombre: nombre,
-      tipo: "productos",
-      productos: Array.isArray(body?.productos) ? body.productos.map(Number) : [],
-      categoriaId: null,
-      urgencia: body?.urgencia === "alta" ? "alta" : "normal",
-      paraCuando: body?.paraCuando ? String(body.paraCuando) : null,
-      motivo: String(body?.motivo || ""),
+      // Marketing elige el país; sin elegir, el de su sede.
+      pais: esPais(body?.pais) ? body.pais : paisDeCids(auth.payload?.cids),
     });
     if (creada.estado === "pendiente") await aprobarSolicitud({ id: creada.id, cids, usuario: nombre });
     return NextResponse.json({ success: true, id: creada.id, codigo: creada.codigo });

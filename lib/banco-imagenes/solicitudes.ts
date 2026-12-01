@@ -1,5 +1,7 @@
 import { getConnection, query } from "@/lib/db";
 import { callOdooRPCEstricto } from "@/lib/odoo";
+import { almacenSede } from "@/lib/compras/datosOdoo";
+import { errorPromo, type DatosPromo, type Pais, type TipoFlyer, type TipoSolicitud } from "@/lib/banco-imagenes/tiposFlyer";
 
 /**
  * Solicitudes de flyers de los vendedores (Banco de Flyers).
@@ -48,14 +50,27 @@ export interface ItemFlyer {
   nota: string | null;
   /** Otros vendedores con este mismo producto abierto (solo si el ítem sigue pendiente). */
   otrosVendedores: number;
+  /** Producto nuevo (todavía no está en Odoo). */
+  skuNuevo: string | null;
+  precioRef: number | null;
+  llegaAprox: string | null;
+  referencia: string | null;
 }
 
 export interface SolicitudFlyer {
   id: number;
   codigo: string;
-  tipo: "productos" | "categoria";
+  tipo: TipoSolicitud;
   categoria: string | null;
   estado: EstadoSolicitudFlyer;
+  tipoFlyer: TipoFlyer;
+  pais: Pais;
+  marca: string | null;
+  tema: string | null;
+  precioPromo: string | null;
+  vigenteDesde: string | null;
+  vigenteHasta: string | null;
+  condiciones: string | null;
   urgencia: Urgencia;
   paraCuando: string | null;
   motivo: string;
@@ -155,12 +170,53 @@ export function asegurarTablas(): Promise<void> {
         created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
         INDEX (solicitud_id)
       )`);
+      await columnasDosPaises();
     })().catch((e) => {
       tablasListas = null; // se reintenta en la próxima llamada
       throw e;
     });
   }
   return tablasListas;
+}
+
+/** Agrega la columna si no está (MySQL no tiene ADD COLUMN IF NOT EXISTS). */
+async function columna(tabla: string, nombre: string, definicion: string) {
+  const r = await query(`SHOW COLUMNS FROM ${tabla} LIKE ?`, [nombre]);
+  if (!(r.rows as any[]).length) await query(`ALTER TABLE ${tabla} ADD COLUMN ${nombre} ${definicion}`);
+}
+
+/**
+ * Banco en los dos países (dic-2026): tipo y país de cada flyer, promoción y
+ * tipos de solicitud nuevos. Los flyers de antes quedan genéricos y para los
+ * dos países (`AMBOS`): así nadie deja de ver lo que ya veía.
+ */
+async function columnasDosPaises() {
+  await columna("product_images", "tipo", "VARCHAR(20) NOT NULL DEFAULT 'generico'");
+  await columna("product_images", "pais", "VARCHAR(5) NOT NULL DEFAULT 'AMBOS'");
+  await columna("product_images", "titulo", "VARCHAR(255) NULL");
+  await columna("product_images", "precio_promo", "VARCHAR(100) NULL");
+  await columna("product_images", "vigente_desde", "DATE NULL");
+  await columna("product_images", "vigente_hasta", "DATE NULL");
+  await columna("product_images", "solicitud_item_id", "INT NULL");
+  const tipo = await query("SHOW COLUMNS FROM flyer_solicitudes LIKE 'tipo'");
+  if (!String((tipo.rows as any[])[0]?.Type || "").includes("producto_nuevo")) {
+    await query(
+      "ALTER TABLE flyer_solicitudes MODIFY tipo ENUM('productos','categoria','marca','flyer_marca','producto_nuevo') NOT NULL",
+    );
+  }
+  await columna("flyer_solicitudes", "tipo_flyer", "VARCHAR(20) NOT NULL DEFAULT 'generico'");
+  await columna("flyer_solicitudes", "pais", "VARCHAR(5) NOT NULL DEFAULT 'VE'");
+  await columna("flyer_solicitudes", "marca", "VARCHAR(100) NULL");
+  await columna("flyer_solicitudes", "marca_id", "INT NULL");
+  await columna("flyer_solicitudes", "tema", "VARCHAR(255) NULL");
+  await columna("flyer_solicitudes", "precio_promo", "VARCHAR(100) NULL");
+  await columna("flyer_solicitudes", "vigente_desde", "DATE NULL");
+  await columna("flyer_solicitudes", "vigente_hasta", "DATE NULL");
+  await columna("flyer_solicitudes", "condiciones", "VARCHAR(500) NULL");
+  await columna("flyer_solicitud_items", "sku_nuevo", "VARCHAR(100) NULL");
+  await columna("flyer_solicitud_items", "precio_ref", "DECIMAL(12,2) NULL");
+  await columna("flyer_solicitud_items", "llega_aprox", "DATE NULL");
+  await columna("flyer_solicitud_items", "referencia", "VARCHAR(500) NULL");
 }
 
 async function evento(conn: any, solicitudId: number, ev: string, detalle: string | null, usuario: string | null) {
@@ -275,8 +331,9 @@ async function flyersDe(productos: { id: number; codigo: string | null }[]): Pro
   const codigos = productos.map((p) => claveCodigo(p.codigo)).filter(Boolean);
   const res = await query(
     `SELECT id, odoo_product_id, ${SQL_CODIGO("product_code")} AS codigo FROM product_images
-      WHERE odoo_product_id IN (${ids.map(() => "?").join(",")})
-      ${codigos.length ? `OR ${SQL_CODIGO("product_code")} IN (${codigos.map(() => "?").join(",")})` : ""}
+      WHERE COALESCE(tipo, 'generico') = 'generico'
+        AND (odoo_product_id IN (${ids.map(() => "?").join(",")})
+      ${codigos.length ? `OR ${SQL_CODIGO("product_code")} IN (${codigos.map(() => "?").join(",")})` : ""})
       ORDER BY created_at ASC`,
     [...ids, ...codigos],
   );
@@ -422,6 +479,10 @@ export async function listarSolicitudes(opts: {
       hechoAt: textoFecha(r.hecho_at),
       nota: r.nota || null,
       otrosVendedores: r.estado === "pendiente" && r.pendiente_id ? Number(r.otros) || 0 : 0,
+      skuNuevo: r.sku_nuevo || null,
+      precioRef: r.precio_ref == null ? null : Number(r.precio_ref),
+      llegaAprox: textoFecha(r.llega_aprox, true),
+      referencia: r.referencia || null,
     });
     porSolicitud.set(Number(r.solicitud_id), lista);
   }
@@ -434,6 +495,14 @@ export async function listarSolicitudes(opts: {
       tipo: r.tipo,
       categoria: r.categoria || null,
       estado: r.estado,
+      tipoFlyer: r.tipo_flyer === "promocional" ? "promocional" : "generico",
+      pais: r.pais === "PA" ? "PA" : "VE",
+      marca: r.marca || null,
+      tema: r.tema || null,
+      precioPromo: r.precio_promo || null,
+      vigenteDesde: textoFecha(r.vigente_desde, true),
+      vigenteHasta: textoFecha(r.vigente_hasta, true),
+      condiciones: r.condiciones || null,
       urgencia: r.urgencia,
       paraCuando: textoFecha(r.para_cuando, true),
       motivo: r.motivo,
@@ -528,7 +597,7 @@ async function filaDeProducto(conn: any, p: ProductoOdoo, aprobada: boolean): Pr
   return { id: Number(fila.id), estado };
 }
 
-async function insertarItem(conn: any, solicitudId: number, p: ProductoOdoo, pendienteId: number) {
+async function insertarItem(conn: any, solicitudId: number, p: ProductoOdoo, pendienteId: number | null) {
   await conn.execute(
     `INSERT INTO flyer_solicitud_items (solicitud_id, pendiente_id, odoo_product_id, product_code, nombre, marca, categoria)
      VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -556,25 +625,78 @@ async function validarProductos(ids: number[], vendedorId: number | null): Promi
   return productos;
 }
 
+/** Un producto que todavía no está en Odoo (llega en un contenedor). */
+export type ProductoNuevo = {
+  nombre: string;
+  sku: string;
+  marca: string;
+  categoria: string;
+  precio: number | null;
+  llegaAprox: string | null;
+  referencia: string;
+};
+
 export async function crearSolicitud(opts: {
   cids: number | null;
   vendedorId: number;
   vendedorNombre: string;
-  tipo: "productos" | "categoria";
+  tipo: TipoSolicitud;
   productos: number[];
   categoriaId: number | null;
   urgencia: Urgencia;
   paraCuando: string | null;
   motivo: string;
+  /** Genérico (el de siempre) o promocional (precio de oferta y vigencia). */
+  tipoFlyer?: TipoFlyer;
+  promo?: DatosPromo | null;
+  /** País de quien pide: sale de su sede, no lo elige. */
+  pais?: Pais;
+  /** Tipo marca: la marca (spiff.brand) y, opcional, solo una categoría. */
+  marcaId?: number | null;
+  /** Flyer de marca: el tema y la marca (texto: puede ser «varias marcas»). */
+  tema?: string;
+  marcaTexto?: string;
+  productoNuevo?: ProductoNuevo | null;
 }): Promise<{ id: number; codigo: string; estado: EstadoSolicitudFlyer }> {
   const motivo = opts.motivo.trim();
   if (!motivo) throw new ErrorFlyer("Indica para qué es: el cliente o la campaña");
   if (opts.paraCuando && !/^\d{4}-\d{2}-\d{2}$/.test(opts.paraCuando)) throw new ErrorFlyer("Fecha inválida");
+  const tipoFlyer: TipoFlyer = opts.tipoFlyer === "promocional" ? "promocional" : "generico";
+  const promocional = tipoFlyer === "promocional";
+  if (promocional) {
+    const err = errorPromo(opts.promo);
+    if (err) throw new ErrorFlyer(err);
+  }
+  const pais: Pais = opts.pais === "PA" ? "PA" : "VE";
 
   let productos: ProductoOdoo[] = [];
   let categoria: { id: number; nombre: string } | null = null;
+  let marca: { id: number | null; nombre: string } | null = null;
+  let tema: string | null = null;
+  let nuevo: ProductoNuevo | null = null;
   if (opts.tipo === "productos") {
-    productos = await validarProductos(opts.productos, opts.vendedorId);
+    // Un promocional se pide aunque el producto ya tenga su flyer genérico.
+    productos = promocional ? await leerProductosValidos(opts.productos) : await validarProductos(opts.productos, opts.vendedorId);
+  } else if (opts.tipo === "marca") {
+    if (!opts.marcaId) throw new ErrorFlyer("Elige una marca");
+    const m = await callOdooRPCEstricto<any[]>("spiff.brand", "search_read", [[["id", "=", opts.marcaId]]], { fields: ["id", "name"] });
+    if (!m?.length) throw new ErrorFlyer("La marca no existe en Odoo", 404);
+    marca = { id: Number(m[0].id), nombre: String(m[0].name) };
+    if (opts.categoriaId) {
+      const cat = await callOdooRPCEstricto<any[]>("product.category", "search_read", [[["id", "=", opts.categoriaId]]], { fields: ["id", "name"] });
+      if (cat?.length) categoria = { id: Number(cat[0].id), nombre: String(cat[0].name) };
+    }
+  } else if (opts.tipo === "flyer_marca") {
+    tema = String(opts.tema || "").trim();
+    if (!tema) throw new ErrorFlyer("Indica el tema del flyer");
+    marca = { id: null, nombre: String(opts.marcaTexto || "").trim() || "Varias marcas" };
+    // Los productos sugeridos son opcionales: van como referencia de la pieza.
+    if (opts.productos.length) productos = await leerProductosValidos(opts.productos);
+  } else if (opts.tipo === "producto_nuevo") {
+    const n = opts.productoNuevo;
+    if (!n || !n.nombre.trim() || !n.sku.trim()) throw new ErrorFlyer("Indica el nombre y el código del producto nuevo");
+    if (n.llegaAprox && !/^\d{4}-\d{2}-\d{2}$/.test(n.llegaAprox)) throw new ErrorFlyer("Fecha de llegada inválida");
+    nuevo = { ...n, nombre: n.nombre.trim(), sku: n.sku.trim() };
   } else {
     if (!opts.categoriaId) throw new ErrorFlyer("Elige una categoría");
     const cat = await callOdooRPCEstricto<any[]>("product.category", "search_read", [[["id", "=", opts.categoriaId]]], {
@@ -591,11 +713,13 @@ export async function crearSolicitud(opts: {
     if (dup.rows?.[0]) throw new ErrorFlyer(`Ya pediste esa categoría en ${dup.rows[0].codigo}`);
   }
 
+  await asegurarTablas();
   return enTransaccion(async (conn) => {
     const [ins] = await conn.execute(
       `INSERT INTO flyer_solicitudes
-         (tipo, categoria, categoria_id, urgencia, para_cuando, motivo, vendedor_id, vendedor_nombre, company_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         (tipo, categoria, categoria_id, urgencia, para_cuando, motivo, vendedor_id, vendedor_nombre, company_id,
+          tipo_flyer, pais, marca, marca_id, tema, precio_promo, vigente_desde, vigente_hasta, condiciones)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         opts.tipo,
         categoria?.nombre ?? null,
@@ -606,6 +730,15 @@ export async function crearSolicitud(opts: {
         opts.vendedorId,
         opts.vendedorNombre.slice(0, 255),
         opts.cids,
+        tipoFlyer,
+        pais,
+        marca?.nombre.slice(0, 100) ?? null,
+        marca?.id ?? null,
+        tema?.slice(0, 255) ?? null,
+        promocional ? opts.promo!.precio.trim().slice(0, 100) : null,
+        promocional ? opts.promo!.desde : null,
+        promocional ? opts.promo!.hasta : null,
+        promocional ? opts.promo!.condiciones.trim().slice(0, 500) || null : null,
       ],
     );
     const id = Number(ins.insertId);
@@ -613,15 +746,51 @@ export async function crearSolicitud(opts: {
     const codigo = `FS-${String(id).padStart(4, "0")}`;
 
     // Lo que ya estaba aprobado para otro vendedor no necesita aprobación de nuevo.
-    let todasAprobadas = productos.length > 0;
-    for (const p of productos) {
-      const fila = await filaDeProducto(conn, p, false);
-      if (fila.estado !== "en_desarrollo") todasAprobadas = false;
-      await insertarItem(conn, id, p, fila.id);
+    // Solo el genérico de un producto se comparte (una fila por producto); el
+    // promocional, el flyer de marca y el producto nuevo son piezas propias.
+    const compartido = opts.tipo === "productos" && !promocional;
+    let todasAprobadas = compartido && productos.length > 0;
+    if (opts.tipo === "flyer_marca") {
+      await conn.execute(
+        `INSERT INTO flyer_solicitud_items (solicitud_id, nombre, marca, referencia) VALUES (?, ?, ?, ?)`,
+        [id, tema!.slice(0, 255), marca!.nombre.slice(0, 100), productos.map((p) => p.codigo || p.nombre).join(", ").slice(0, 500) || null],
+      );
+    } else if (nuevo) {
+      await conn.execute(
+        `INSERT INTO flyer_solicitud_items (solicitud_id, product_code, sku_nuevo, nombre, marca, categoria, precio_ref, llega_aprox, referencia)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          nuevo.sku.slice(0, 100),
+          nuevo.sku.slice(0, 100),
+          nuevo.nombre.slice(0, 255),
+          nuevo.marca.trim().slice(0, 100) || null,
+          nuevo.categoria.trim().slice(0, 255) || null,
+          nuevo.precio && nuevo.precio > 0 ? nuevo.precio : null,
+          nuevo.llegaAprox,
+          nuevo.referencia.trim().slice(0, 500) || null,
+        ],
+      );
+    } else {
+      for (const p of productos) {
+        if (!compartido) {
+          await insertarItem(conn, id, p, null);
+          continue;
+        }
+        const fila = await filaDeProducto(conn, p, false);
+        if (fila.estado !== "en_desarrollo") todasAprobadas = false;
+        await insertarItem(conn, id, p, fila.id);
+      }
     }
     const estado: EstadoSolicitudFlyer = todasAprobadas ? "en_desarrollo" : "pendiente";
     await conn.execute("UPDATE flyer_solicitudes SET codigo = ?, estado = ? WHERE id = ?", [codigo, estado, id]);
-    await evento(conn, id, "creada", categoria ? `Categoría ${categoria.nombre}` : `${productos.length} productos`, opts.vendedorNombre);
+    const detalle =
+      opts.tipo === "marca" ? `Marca ${marca!.nombre}${categoria ? ` · ${categoria.nombre}` : ""}`
+      : opts.tipo === "flyer_marca" ? `Flyer de marca: ${tema}`
+      : nuevo ? `Producto nuevo ${nuevo.sku}`
+      : categoria ? `Categoría ${categoria.nombre}`
+      : `${productos.length} productos`;
+    await evento(conn, id, "creada", `${detalle}${promocional ? " (promocional)" : ""}`, opts.vendedorNombre);
     if (todasAprobadas) await evento(conn, id, "aprobada", "Ya estaban en desarrollo para otros vendedores", null);
     return { id, codigo, estado };
   });
@@ -719,15 +888,24 @@ export async function aprobarSolicitud(opts: { id: number; cids: number | null; 
   const previa = (await query("SELECT * FROM flyer_solicitudes WHERE id = ?", [opts.id])).rows?.[0];
   let expandidos: ProductoOdoo[] = [];
   let recortado = false;
-  if (previa?.tipo === "categoria" && previa.categoria_id) {
-    const rows = await callOdooRPCEstricto<any[]>(
-      "product.product",
-      "search_read",
-      [[["sale_ok", "=", true], ["categ_id", "child_of", Number(previa.categoria_id)]]],
-      { fields: CAMPOS_PRODUCTO, limit: 2000 },
-    );
-    const todos = (rows || []).map(aProducto);
-    const flyers = await flyersDe(todos);
+  const promocional = previa?.tipo_flyer === "promocional";
+  const expande = (previa?.tipo === "categoria" && previa.categoria_id) || (previa?.tipo === "marca" && previa.marca_id);
+  if (expande) {
+    const dominio: any[] = [["sale_ok", "=", true]];
+    if (previa.categoria_id) dominio.push(["categ_id", "child_of", Number(previa.categoria_id)]);
+    if (previa.tipo === "marca") dominio.push(["spiff_brand_id", "=", Number(previa.marca_id)]);
+    const rows = await callOdooRPCEstricto<any[]>("product.product", "search_read", [dominio], {
+      fields: CAMPOS_PRODUCTO,
+      limit: 2000,
+    });
+    let todos = (rows || []).map(aProducto);
+    // Una marca se pide para lo que hay: solo los productos con existencia en la sede.
+    if (previa.tipo === "marca") {
+      const { stock } = await almacenSede(Number(previa.company_id) || 9);
+      todos = todos.filter((p) => (stock.get(p.id)?.fisico ?? 0) > 0);
+    }
+    // El genérico solo hace falta donde no hay; el promocional se hace igual.
+    const flyers = promocional ? new Map<number, number>() : await flyersDe(todos);
     expandidos = todos.filter((p) => !flyers.has(p.id));
     recortado = expandidos.length > MAX_POR_CATEGORIA;
     expandidos = expandidos.slice(0, MAX_POR_CATEGORIA);
@@ -741,10 +919,14 @@ export async function aprobarSolicitud(opts: { id: number; cids: number | null; 
       [opts.usuario.slice(0, 255), opts.id],
     );
 
-    if (s.tipo === "categoria") {
+    if (s.tipo === "categoria" || s.tipo === "marca") {
       const [ya] = await conn.execute("SELECT COUNT(*) AS n FROM flyer_solicitud_items WHERE solicitud_id = ?", [opts.id]);
       if (Number(ya[0].n) === 0) {
         for (const p of expandidos) {
+          if (promocional) {
+            await insertarItem(conn, opts.id, p, null);
+            continue;
+          }
           const fila = await filaDeProducto(conn, p, true);
           await insertarItem(conn, opts.id, p, fila.id);
         }
@@ -760,8 +942,8 @@ export async function aprobarSolicitud(opts: { id: number; cids: number | null; 
       conn,
       opts.id,
       "aprobada",
-      s.tipo === "categoria"
-        ? `${expandidos.length} productos sin flyer${recortado ? ` (solo los primeros ${MAX_POR_CATEGORIA})` : ""}`
+      s.tipo === "categoria" || s.tipo === "marca"
+        ? `${expandidos.length} productos${promocional ? "" : " sin flyer"}${recortado ? ` (solo los primeros ${MAX_POR_CATEGORIA})` : ""}`
         : null,
       opts.usuario,
     );
@@ -961,4 +1143,138 @@ export async function pendientesPorRevisar(cids: number | null): Promise<number>
     cids !== null ? [cids] : [],
   );
   return Number(r.rows?.[0]?.n) || 0;
+}
+
+// ─── Banco en los dos países (dic-2026) ──────────────────────────────────────
+
+/** Productos de Odoo por id, sin las reglas del genérico (para un promocional o de referencia). */
+async function leerProductosValidos(ids: number[]): Promise<ProductoOdoo[]> {
+  if (ids.length === 0) throw new ErrorFlyer("Agrega al menos un producto");
+  if (ids.length > MAX_PRODUCTOS) throw new ErrorFlyer(`Máximo ${MAX_PRODUCTOS} productos por solicitud`);
+  if (ids.some((id) => !Number.isInteger(id) || id <= 0)) throw new ErrorFlyer("Producto inválido");
+  const unicos = [...new Set(ids)];
+  const productos = await leerProductosOdoo(unicos);
+  if (productos.length !== unicos.length) throw new ErrorFlyer("Algún producto ya no está en Odoo", 404);
+  return productos;
+}
+
+/** Marcas de Odoo (spiff.brand) con productos a la venta, para pedir una completa. */
+export async function marcasOdoo(): Promise<{ id: number; nombre: string; productos: number }[]> {
+  const grupos = await callOdooRPCEstricto<any[]>(
+    "product.product",
+    "read_group",
+    [[["sale_ok", "=", true], ["spiff_brand_id", "!=", false]], ["spiff_brand_id"], ["spiff_brand_id"]],
+    { lazy: true },
+  );
+  return (grupos || [])
+    .filter((g) => Array.isArray(g.spiff_brand_id))
+    .map((g) => ({ id: Number(g.spiff_brand_id[0]), nombre: String(g.spiff_brand_id[1]), productos: Number(g.spiff_brand_id_count) || 0 }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+}
+
+/**
+ * Un flyer subido desde «Por diseñar» para un ítem concreto (promocional,
+ * flyer de marca o producto nuevo, que no comparten fila de trabajo): ese
+ * ítem queda hecho y su solicitud, si no le falta nada, publicada.
+ */
+export async function marcarItemConFlyer(opts: {
+  itemId: number;
+  productImageId: number;
+  usuario: string | null;
+}): Promise<ResultadoMarcar> {
+  return enTransaccion(async (conn) => {
+    const [r] = await conn.execute(
+      "SELECT id, solicitud_id, nombre, estado FROM flyer_solicitud_items WHERE id = ? FOR UPDATE",
+      [opts.itemId],
+    );
+    const it = r[0];
+    if (!it || it.estado !== "pendiente") return { conAvance: [], completadas: [] };
+    await conn.execute(
+      "UPDATE flyer_solicitud_items SET estado = 'hecho', product_image_id = ?, hecho_at = NOW() WHERE id = ?",
+      [opts.productImageId, opts.itemId],
+    );
+    await evento(conn, Number(it.solicitud_id), "item_hecho", it.nombre, opts.usuario);
+    const completadas = await completarSiListas(conn, [Number(it.solicitud_id)], opts.usuario);
+    return { conAvance: completadas.length ? [] : [Number(it.solicitud_id)], completadas };
+  });
+}
+
+export type TrabajoDiseno = {
+  /** Ítem de la solicitud (para subir el flyer de ese ítem); null = fila compartida por producto. */
+  itemId: number | null;
+  pendienteId: number | null;
+  tipo: TipoSolicitud;
+  tipoFlyer: TipoFlyer;
+  pais: Pais;
+  odooProductId: number | null;
+  productCode: string | null;
+  nombre: string;
+  marca: string | null;
+  categoria: string | null;
+  precioPromo: string | null;
+  vigenteDesde: string | null;
+  vigenteHasta: string | null;
+  condiciones: string | null;
+  referencia: string | null;
+  urgencia: Urgencia;
+  paraCuando: string | null;
+  solicitudes: { id: number; codigo: string; vendedor: string }[];
+};
+
+/**
+ * «Por diseñar» de Diseño: solo lo aprobado y sin hacer. Los genéricos de un
+ * producto salen una vez aunque los pidan varios vendedores; lo demás, un
+ * renglón por ítem. Primero lo urgente y lo de fecha más cercana.
+ */
+export async function porDisenar(cids: number | null): Promise<TrabajoDiseno[]> {
+  await asegurarTablas();
+  const sede = cids !== null ? " AND s.company_id = ?" : "";
+  const r = await query(
+    `SELECT i.id AS item_id, i.pendiente_id, i.odoo_product_id, i.product_code, i.nombre, i.marca, i.categoria, i.referencia,
+            s.id AS solicitud_id, s.codigo, s.vendedor_nombre, s.tipo, s.tipo_flyer, s.pais, s.urgencia,
+            DATE_FORMAT(s.para_cuando, '%Y-%m-%d') AS para_cuando, s.precio_promo,
+            DATE_FORMAT(s.vigente_desde, '%Y-%m-%d') AS vigente_desde, DATE_FORMAT(s.vigente_hasta, '%Y-%m-%d') AS vigente_hasta,
+            s.condiciones
+       FROM flyer_solicitud_items i
+       JOIN flyer_solicitudes s ON s.id = i.solicitud_id
+      WHERE i.estado = 'pendiente' AND s.estado = 'en_desarrollo'${sede}
+      ORDER BY s.id`,
+    cids !== null ? [cids] : [],
+  );
+  const porClave = new Map<string, TrabajoDiseno>();
+  for (const x of r.rows as any[]) {
+    const clave = x.pendiente_id ? `p${x.pendiente_id}` : `i${x.item_id}`;
+    const t = porClave.get(clave) || {
+      itemId: x.pendiente_id ? null : Number(x.item_id),
+      pendienteId: x.pendiente_id ? Number(x.pendiente_id) : null,
+      tipo: x.tipo,
+      tipoFlyer: x.tipo_flyer === "promocional" ? "promocional" : "generico",
+      pais: x.pais === "PA" ? "PA" : "VE",
+      odooProductId: x.odoo_product_id ? Number(x.odoo_product_id) : null,
+      productCode: x.product_code || null,
+      nombre: x.nombre,
+      marca: x.marca || null,
+      categoria: x.categoria || null,
+      precioPromo: x.precio_promo || null,
+      vigenteDesde: x.vigente_desde || null,
+      vigenteHasta: x.vigente_hasta || null,
+      condiciones: x.condiciones || null,
+      referencia: x.referencia || null,
+      urgencia: "normal" as Urgencia,
+      paraCuando: null as string | null,
+      solicitudes: [] as TrabajoDiseno["solicitudes"],
+    };
+    if (x.urgencia === "alta") t.urgencia = "alta";
+    if (x.para_cuando && (!t.paraCuando || x.para_cuando < t.paraCuando)) t.paraCuando = x.para_cuando;
+    if (!t.solicitudes.some((s) => s.id === Number(x.solicitud_id))) {
+      t.solicitudes.push({ id: Number(x.solicitud_id), codigo: x.codigo, vendedor: x.vendedor_nombre });
+    }
+    porClave.set(clave, t);
+  }
+  return [...porClave.values()].sort(
+    (a, b) =>
+      (a.urgencia === "alta" ? 0 : 1) - (b.urgencia === "alta" ? 0 : 1) ||
+      (a.paraCuando || "9999").localeCompare(b.paraCuando || "9999") ||
+      b.solicitudes.length - a.solicitudes.length,
+  );
 }
