@@ -15,6 +15,13 @@ import { leerJson } from "@/lib/adminleads/material-pop/respuesta";
 
 type ExitKind = "cliente" | "interno" | "evento" | "campana";
 
+/** Salida que llega armada: desde el catálogo (producto) o desde Sugeridos (cliente y material). */
+export type SalidaPreparada = {
+  id: number | null;
+  cliente?: { id: number; name: string; vat: string; email: string; phone: string };
+  vendedor?: string;
+};
+
 const KINDS: { id: ExitKind; label: string; icon: React.ElementType }[] = [
   { id: "cliente", label: "Cliente", icon: UserRound },
   { id: "interno", label: "Uso interno", icon: PackageMinus },
@@ -33,8 +40,8 @@ export function ExitsTab({
   preseleccion,
 }: {
   products: PopProduct[];
-  /** Producto elegido desde la tarjeta del catálogo (botón Entrada/Salida). */
-  preseleccion?: { id: number } | null;
+  /** Producto elegido desde la tarjeta del catálogo, o cliente y material desde Sugeridos. */
+  preseleccion?: SalidaPreparada | null;
   onDone: () => Promise<void> | void;
   onGoToCatalog: () => void;
 }) {
@@ -45,7 +52,13 @@ export function ExitsTab({
 
   useEffect(() => {
     if (!preseleccion) return;
-    setLines([{ productId: preseleccion.id, quantity: "" }]);
+    setLines([preseleccion.id ? { productId: preseleccion.id, quantity: "" } : lineaVacia()]);
+    if (preseleccion.cliente) {
+      setKind("cliente");
+      setPotencial(false);
+      setClient(preseleccion.cliente);
+    }
+    if (preseleccion.vendedor) setVendedor(preseleccion.vendedor);
   }, [preseleccion]);
   const [location, setLocation] = useState<"office" | "warehouse">("office");
   const [useOtherLocation, setUseOtherLocation] = useState(false);

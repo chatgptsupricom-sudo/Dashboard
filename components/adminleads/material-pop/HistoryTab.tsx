@@ -17,6 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { leerJson } from "@/lib/adminleads/material-pop/respuesta";
+import { EfectoPop } from "./EfectoPop";
 
 const TYPE_META: Record<PopMovementType, { label: string; icon: React.ElementType; cls: string }> = {
   entry: {
@@ -151,6 +152,7 @@ export function HistoryTab({ onGoToCatalog }: { onGoToCatalog: () => void }) {
 
   return (
     <div className="space-y-4">
+      <EfectoPop />
       {/* Filtros */}
       <div className="flex flex-wrap items-end gap-2">
         <div className="relative min-w-[180px] flex-1 lg:max-w-xs">

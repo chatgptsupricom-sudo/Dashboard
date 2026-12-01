@@ -10,12 +10,14 @@ import {
   Package,
   PackageMinus,
   PackagePlus,
+  Sparkles,
   Users,
 } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { CatalogTab } from "./CatalogTab";
 import { EntriesTab } from "./EntriesTab";
-import { ExitsTab } from "./ExitsTab";
+import { ExitsTab, type SalidaPreparada } from "./ExitsTab";
+import { SugeridosTab } from "./SugeridosTab";
 import { HistoryTab } from "./HistoryTab";
 import { AlertsTab } from "./AlertsTab";
 import { BrandClientsTab } from "./BrandClientsTab";
@@ -30,7 +32,7 @@ import { leerJson } from "@/lib/adminleads/material-pop/respuesta";
 import { cn } from "@/lib/utils";
 import { esRolContenido } from "@/lib/auth/marketingContenido";
 
-const TABS = ["catalog", "inventory", "entries", "exits", "history", "requests", "brand-clients", "alerts"];
+const TABS = ["catalog", "inventory", "entries", "exits", "history", "requests", "brand-clients", "sugeridos", "alerts"];
 
 const SOMBRA = "shadow-[0_1px_2px_rgba(15,23,42,.04),0_10px_30px_rgba(15,23,42,.06)]";
 
@@ -47,7 +49,7 @@ export function MaterialPopPage() {
   const [importOpen, setImportOpen] = useState(false);
   // Botón Entrada/Salida de una tarjeta: abre la pestaña con el producto puesto.
   const [preEntrada, setPreEntrada] = useState<{ id: number } | null>(null);
-  const [preSalida, setPreSalida] = useState<{ id: number } | null>(null);
+  const [preSalida, setPreSalida] = useState<SalidaPreparada | null>(null);
   const { user } = useAuthStore();
   // Inventario físico: solo el adminLeads de Valencia (y el SuperAdmin). BI y
   // Marketing y Electrodomésticos ven el módulo pero no ajustan stock.
@@ -287,6 +289,10 @@ export function MaterialPopPage() {
               <Users className="h-4 w-4" />
               Clientes por marca
             </TabsTrigger>
+            <TabsTrigger value="sugeridos" className={trigger}>
+              <Sparkles className="h-4 w-4" />
+              Sugeridos
+            </TabsTrigger>
             <TabsTrigger value="alerts" className={trigger}>
               <AlertTriangle className="h-4 w-4" />
               Alertas
@@ -359,6 +365,20 @@ export function MaterialPopPage() {
 
         <TabsContent value="brand-clients">
           <BrandClientsTab />
+        </TabsContent>
+
+        <TabsContent value="sugeridos">
+          <SugeridosTab
+            puedeEscribir={veInventario}
+            onPrepararEntrega={(s) => {
+              setPreSalida({
+                id: s.material?.id ?? null,
+                cliente: { id: s.partnerId, name: s.cliente, vat: s.rif, email: s.email, phone: s.telefono },
+                vendedor: s.vendedor,
+              });
+              setTab("exits");
+            }}
+          />
         </TabsContent>
 
         <TabsContent value="alerts">
