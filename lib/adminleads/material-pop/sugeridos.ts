@@ -153,11 +153,26 @@ async function compras(
   return { compras: out, clientes, marcasPop };
 }
 
-/** Empresa (commercial_partner_id) de cada contacto de Odoo que guarda el POP. */
-async function empresasDe(ids: number[]): Promise<Map<number, number>> {
-  const mapa = new Map<number, number>();
-  const leidos = await readEnLotes("res.partner", ids, ["commercial_partner_id"]);
-  for (const id of ids) mapa.set(id, Number(leidos.get(id)?.commercial_partner_id?.[0]) || id);
+/**
+ * Clave de cliente para cruzar el POP con las facturas: el RIF (sin guiones,
+ * espacios ni puntos) del contacto o de su empresa; sin RIF, la empresa
+ * (`commercial_partner_id`). En Odoo un mismo cliente puede tener dos fichas
+ * de empresa (ej. «INVERSIONES H.K. 2309, C.A.» y «… ASTA»): el material se le
+ * entrega a una y se le factura a la otra.
+ */
+async function clavesCliente(ids: number[]): Promise<Map<number, string>> {
+  const unicos = [...new Set(ids.filter((x) => Number.isInteger(x) && x > 0))];
+  const leidos = await readEnLotes("res.partner", unicos, ["vat", "commercial_partner_id"]);
+  const empresas = [...new Set([...leidos.values()].map((p) => Number(p.commercial_partner_id?.[0])).filter((x) => x && !leidos.has(x)))];
+  const deEmpresa = empresas.length ? await readEnLotes("res.partner", empresas, ["vat"]) : new Map<number, any>();
+  const rif = (v: unknown) => (typeof v === "string" ? v.toUpperCase().replace(/[^A-Z0-9]/g, "") : "");
+  const mapa = new Map<number, string>();
+  for (const id of unicos) {
+    const p = leidos.get(id) || {};
+    const empresa = Number(p.commercial_partner_id?.[0]) || id;
+    const r = rif(p.vat) || rif((leidos.get(empresa) || deEmpresa.get(empresa))?.vat);
+    mapa.set(id, r.length >= 6 ? `R${r}` : `P${empresa}`);
+  }
   return mapa;
 }
 
@@ -267,14 +282,16 @@ export async function sugeridos(cids: number | null, companyIds: number[]): Prom
     reservadoPorProducto(cids),
   ]);
 
-  // Último POP por empresa y marca, y si alguna vez recibió un exhibidor de esa marca.
-  const empresa = await empresasDe([
-    ...new Set([...(pops.rows as any[]), ...(abiertas.rows as any[])].map((r) => Number(r.client_id))),
+  // Último POP por cliente (RIF) y marca, y si alguna vez recibió un exhibidor de esa marca.
+  const claveDe = await clavesCliente([
+    ...[...(pops.rows as any[]), ...(abiertas.rows as any[]), ...(descartes.rows as any[])].map((r) => Number(r.client_id)),
+    ...lista.map((c) => c.partnerId),
   ]);
+  const cl = (id: number) => claveDe.get(id) ?? `P${id}`;
   const ultimoPop = new Map<string, { fecha: string; exhibidor: boolean }>();
-  const popReciente = new Set<number>();
+  const popReciente = new Set<string>();
   for (const r of pops.rows as any[]) {
-    const id = empresa.get(Number(r.client_id)) ?? Number(r.client_id);
+    const id = cl(Number(r.client_id));
     const k = `${id}|${normalizar(r.marca)}`;
     const previo = ultimoPop.get(k);
     ultimoPop.set(k, {
@@ -283,8 +300,8 @@ export async function sugeridos(cids: number | null, companyIds: number[]): Prom
     });
     if (r.ultimo && diasEntre(r.ultimo, hoy) < DIAS_POP_RECIENTE) popReciente.add(id);
   }
-  const conSolicitud = new Set((abiertas.rows as any[]).map((r) => empresa.get(Number(r.client_id)) ?? Number(r.client_id)));
-  const descartados = new Set((descartes.rows as any[]).map((r) => `${r.client_id}|${normalizar(r.marca)}`));
+  const conSolicitud = new Set((abiertas.rows as any[]).map((r) => cl(Number(r.client_id))));
+  const descartados = new Set((descartes.rows as any[]).map((r) => `${cl(Number(r.client_id))}|${normalizar(r.marca)}`));
 
   // Material de cada marca con su stock libre.
   const materiales = new Map<string, { id: number; nombre: string; libre: number; exhibidor: boolean }[]>();
@@ -304,7 +321,8 @@ export async function sugeridos(cids: number | null, companyIds: number[]): Prom
   type Acum = { partnerId: number; marca: string; m90: number; m12: number; f90: Set<number> };
   const porClave = new Map<string, Acum>();
   for (const c of lista) {
-    const k = `${c.partnerId}|${normalizar(c.marca)}`;
+    // Dos fichas con el mismo RIF son un cliente: se suman en la primera que aparece.
+    const k = `${cl(c.partnerId)}|${normalizar(c.marca)}`;
     const a = porClave.get(k) || { partnerId: c.partnerId, marca: c.marca, m90: 0, m12: 0, f90: new Set<number>() };
     a.m12 += c.monto;
     if (c.fecha >= hace90) {
@@ -327,9 +345,10 @@ export async function sugeridos(cids: number | null, companyIds: number[]): Prom
     const p12 = percentiles(filas.map((f) => f.m12));
     for (const f of filas) {
       if (!(f.m90 > 0)) continue;
-      if (conSolicitud.has(f.partnerId) || popReciente.has(f.partnerId)) continue;
-      if (descartados.has(`${f.partnerId}|${m}`)) continue;
-      const pop = ultimoPop.get(`${f.partnerId}|${m}`);
+      const id = cl(f.partnerId);
+      if (conSolicitud.has(id) || popReciente.has(id)) continue;
+      if (descartados.has(`${id}|${m}`)) continue;
+      const pop = ultimoPop.get(`${id}|${m}`);
       const ratio = ratioTendencia(f.m90, f.m12, diasHistoria);
       const e = {
         percentil90: p90(f.m90),
@@ -428,22 +447,33 @@ export async function efectoPop(cids: number | null, companyIds: number[]) {
     cids !== null ? [desdeEntregas, cids] : [desdeEntregas],
   );
   const entregasDb = r.rows as any[];
-  const empresa = await empresasDe([...new Set(entregasDb.map((e) => Number(e.client_id)))]);
-  for (const e of entregasDb) e.client_id = empresa.get(Number(e.client_id)) ?? Number(e.client_id);
-  const partnerIds = [...new Set(entregasDb.map((e) => Number(e.client_id)))];
+  // Las compras se buscan por RIF: el material pudo ir a otra ficha del mismo cliente.
+  const claveEntrega = await clavesCliente(entregasDb.map((e) => Number(e.client_id)));
+  const rifs = [...new Set([...claveEntrega.values()].filter((k) => k.startsWith("R")).map((k) => k.slice(1)))];
+  const conRif = rifs.length
+    ? ((await searchReadPaginado("res.partner", [["vat", "!=", false], ["customer_rank", ">", 0]], ["vat"])) as any[])
+        .filter((p) => rifs.includes(String(p.vat).toUpperCase().replace(/[^A-Z0-9]/g, "")))
+        .map((p) => Number(p.id))
+    : [];
+  const partnerIds = [...new Set([...entregasDb.map((e) => Number(e.client_id)), ...conRif])];
+  const claveDe = await clavesCliente(partnerIds);
+  const cl = (id: number) => claveDe.get(id) ?? `P${id}`;
+  const empresasDeEntregas = await readEnLotes("res.partner", partnerIds, ["commercial_partner_id"]);
+  const comerciales = [...new Set(partnerIds.map((id) => Number(empresasDeEntregas.get(id)?.commercial_partner_id?.[0]) || id))];
   const desdeCompras = iso(new Date(Date.parse(desdeEntregas) - VENTANA_EFECTO * DIA_MS));
-  const { compras: lista } = await compras(cids, companyIds, desdeCompras, hoy, partnerIds);
+  const { compras: lista } = await compras(cids, companyIds, desdeCompras, hoy, comerciales);
+  const claveCompra = await clavesCliente(lista.map((c) => c.partnerId));
 
   const porClienteMarca = new Map<string, Compra[]>();
   for (const c of lista) {
-    const k = `${c.partnerId}|${normalizar(c.marca)}`;
+    const k = `${claveCompra.get(c.partnerId) ?? `P${c.partnerId}`}|${normalizar(c.marca)}`;
     porClienteMarca.set(k, [...(porClienteMarca.get(k) || []), c]);
   }
   const suma = (cs: Compra[], desde: string, hasta: string) =>
     cs.filter((c) => c.fecha >= desde && c.fecha < hasta).reduce((s, c) => s + c.monto, 0);
 
   const entregas: EntregaEfecto[] = entregasDb.map((e) => {
-    const cs = porClienteMarca.get(`${e.client_id}|${normalizar(e.marca)}`) || [];
+    const cs = porClienteMarca.get(`${cl(Number(e.client_id))}|${normalizar(e.marca)}`) || [];
     const ini = iso(new Date(Date.parse(e.fecha) - VENTANA_EFECTO * DIA_MS));
     const fin = iso(new Date(Date.parse(e.fecha) + VENTANA_EFECTO * DIA_MS));
     const pendiente = fin > hoy;
