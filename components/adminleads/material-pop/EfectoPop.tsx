@@ -109,6 +109,8 @@ export function EfectoPop() {
                       <td className="whitespace-nowrap px-3 py-2 text-right">
                         {e.pendiente ? (
                           <span className="text-xs text-slate-400">Aún no cumple 90 días</span>
+                        ) : e.sinDatosAntes ? (
+                          <span className="text-xs text-slate-400">Sin ventas en Odoo antes</span>
                         ) : e.variacion === null ? (
                           <span className="text-xs text-slate-400">Antes no compraba</span>
                         ) : (

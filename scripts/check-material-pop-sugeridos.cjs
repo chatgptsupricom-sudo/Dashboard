@@ -13,7 +13,9 @@ new Function("require", "module", "exports", js)(require, m, m.exports);
 const { ratioTendencia, tendenciaDe, percentiles, puntaje, motivo, porQue, variacion, resumenEfecto } = m.exports;
 
 // Tendencia: 90 días contra el promedio trimestral de 12 meses.
-assert.strictEqual(ratioTendencia(100, 400), 1);
+assert.strictEqual(ratioTendencia(100, 400, 360), 1);
+// Con solo 240 días de datos el promedio de 90 días es 150, no 100.
+assert.strictEqual(Math.round(ratioTendencia(100, 400, 240) * 1000), 667);
 assert.strictEqual(ratioTendencia(50, 0), null);
 assert.strictEqual(tendenciaDe(1.2), "creciendo");
 assert.strictEqual(tendenciaDe(1), "estable");

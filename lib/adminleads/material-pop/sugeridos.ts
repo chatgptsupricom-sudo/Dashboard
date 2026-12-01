@@ -9,6 +9,7 @@ import {
   searchReadPaginado,
 } from "@/lib/adminleads/material-pop/clientesMarca";
 import { reservadoPorProducto } from "@/lib/adminleads/material-pop/requests";
+import { CORTE_ODOO } from "@/lib/smartbit";
 import {
   DIAS_DESCARTE,
   DIAS_POP_RECIENTE,
@@ -76,7 +77,9 @@ async function compras(
     ["move_id.invoice_date", "<=", hasta],
     ...terminosSinIC("move_id.commercial_partner_id"),
   ];
-  const porPartner = partnerIds ? [["partner_id", "in", partnerIds]] : [];
+  // Todo por la empresa (commercial_partner_id): el material se le entrega a un
+  // contacto y la factura sale a la empresa, o al revés.
+  const porPartner = partnerIds ? [["move_id.commercial_partner_id", "in", partnerIds]] : [];
 
   const anotar = (partnerId: number, nombre: string, vendedor: string, fecha: string | null) => {
     const c = clientes.get(partnerId);
@@ -88,18 +91,19 @@ async function compras(
     const lineas = await searchReadPaginado(
       "account.move.line",
       [...base, ["display_type", "=", "product"], ["product_id", "in", [...marcaDeProducto.keys()]], ...porPartner],
-      ["move_id", "partner_id", "product_id", "price_subtotal"],
+      ["move_id", "product_id", "price_subtotal"],
     );
     const moves = await readEnLotes("account.move", lineas.map((l) => l.move_id?.[0]), [
+      "commercial_partner_id",
       "move_type",
       "invoice_date",
       "invoice_user_id",
       "company_id",
     ]);
     for (const l of lineas) {
-      const pid = l.partner_id?.[0];
-      if (!pid || clienteExcluido(l.partner_id?.[1] || "")) continue;
       const mv = moves.get(l.move_id?.[0]) || {};
+      const pid = mv.commercial_partner_id?.[0];
+      if (!pid || clienteExcluido(mv.commercial_partner_id?.[1] || "")) continue;
       if (esVendedorExcluido(mv.invoice_user_id?.[1], mv.company_id?.[0])) continue;
       const fecha = soloFecha(mv.invoice_date);
       if (!fecha) continue;
@@ -112,7 +116,7 @@ async function compras(
         moveId: l.move_id?.[0],
         factura,
       });
-      anotar(pid, l.partner_id?.[1] || "", mv.invoice_user_id?.[1] || "", fecha);
+      anotar(pid, mv.commercial_partner_id?.[1] || "", mv.invoice_user_id?.[1] || "", fecha);
     }
   }
 
@@ -120,9 +124,9 @@ async function compras(
     const dominio = base.map((t) => (Array.isArray(t) && typeof t[0] === "string" && t[0].startsWith("move_id.")
       ? [t[0].slice("move_id.".length), t[1], t[2]]
       : t));
-    if (partnerIds) dominio.push(["partner_id", "in", partnerIds]);
+    if (partnerIds) dominio.push(["commercial_partner_id", "in", partnerIds]);
     const facturas = await searchReadPaginado("account.move", dominio, [
-      "partner_id",
+      "commercial_partner_id",
       "invoice_date",
       "amount_untaxed_signed",
       "move_type",
@@ -130,8 +134,8 @@ async function compras(
       "company_id",
     ]);
     for (const f of facturas) {
-      const pid = f.partner_id?.[0];
-      if (!pid || clienteExcluido(f.partner_id?.[1] || "")) continue;
+      const pid = f.commercial_partner_id?.[0];
+      if (!pid || clienteExcluido(f.commercial_partner_id?.[1] || "")) continue;
       if (esVendedorExcluido(f.invoice_user_id?.[1], f.company_id?.[0])) continue;
       const fecha = soloFecha(f.invoice_date);
       if (!fecha) continue;
@@ -143,10 +147,18 @@ async function compras(
         moveId: f.id,
         factura: f.move_type !== "out_refund",
       });
-      anotar(pid, f.partner_id?.[1] || "", f.invoice_user_id?.[1] || "", fecha);
+      anotar(pid, f.commercial_partner_id?.[1] || "", f.invoice_user_id?.[1] || "", fecha);
     }
   }
   return { compras: out, clientes, marcasPop };
+}
+
+/** Empresa (commercial_partner_id) de cada contacto de Odoo que guarda el POP. */
+async function empresasDe(ids: number[]): Promise<Map<number, number>> {
+  const mapa = new Map<number, number>();
+  const leidos = await readEnLotes("res.partner", ids, ["commercial_partner_id"]);
+  for (const id of ids) mapa.set(id, Number(leidos.get(id)?.commercial_partner_id?.[0]) || id);
+  return mapa;
 }
 
 // ─── Descartes ───────────────────────────────────────────────────────────────
@@ -255,14 +267,23 @@ export async function sugeridos(cids: number | null, companyIds: number[]): Prom
     reservadoPorProducto(cids),
   ]);
 
-  // Último POP por cliente y marca, y si alguna vez recibió un exhibidor de esa marca.
+  // Último POP por empresa y marca, y si alguna vez recibió un exhibidor de esa marca.
+  const empresa = await empresasDe([
+    ...new Set([...(pops.rows as any[]), ...(abiertas.rows as any[])].map((r) => Number(r.client_id))),
+  ]);
   const ultimoPop = new Map<string, { fecha: string; exhibidor: boolean }>();
   const popReciente = new Set<number>();
   for (const r of pops.rows as any[]) {
-    ultimoPop.set(`${r.client_id}|${normalizar(r.marca)}`, { fecha: r.ultimo, exhibidor: Number(r.exhibidor) === 1 });
-    if (r.ultimo && diasEntre(r.ultimo, hoy) < DIAS_POP_RECIENTE) popReciente.add(Number(r.client_id));
+    const id = empresa.get(Number(r.client_id)) ?? Number(r.client_id);
+    const k = `${id}|${normalizar(r.marca)}`;
+    const previo = ultimoPop.get(k);
+    ultimoPop.set(k, {
+      fecha: previo && previo.fecha > r.ultimo ? previo.fecha : r.ultimo,
+      exhibidor: Boolean(previo?.exhibidor) || Number(r.exhibidor) === 1,
+    });
+    if (r.ultimo && diasEntre(r.ultimo, hoy) < DIAS_POP_RECIENTE) popReciente.add(id);
   }
-  const conSolicitud = new Set((abiertas.rows as any[]).map((r) => Number(r.client_id)));
+  const conSolicitud = new Set((abiertas.rows as any[]).map((r) => empresa.get(Number(r.client_id)) ?? Number(r.client_id)));
   const descartados = new Set((descartes.rows as any[]).map((r) => `${r.client_id}|${normalizar(r.marca)}`));
 
   // Material de cada marca con su stock libre.
@@ -275,6 +296,9 @@ export async function sugeridos(cids: number | null, companyIds: number[]): Prom
       { id: Number(r.id), nombre: String(r.name), libre, exhibidor: esExhibidor(String(r.name), r.categoria) },
     ]);
   }
+
+  // Días del año con ventas en Odoo: antes del corte no hay.
+  const diasHistoria = diasEntre(hace365 > CORTE_ODOO ? hace365 : CORTE_ODOO, hoy);
 
   // Montos por cliente y marca.
   type Acum = { partnerId: number; marca: string; m90: number; m12: number; f90: Set<number> };
@@ -306,7 +330,7 @@ export async function sugeridos(cids: number | null, companyIds: number[]): Prom
       if (conSolicitud.has(f.partnerId) || popReciente.has(f.partnerId)) continue;
       if (descartados.has(`${f.partnerId}|${m}`)) continue;
       const pop = ultimoPop.get(`${f.partnerId}|${m}`);
-      const ratio = ratioTendencia(f.m90, f.m12);
+      const ratio = ratioTendencia(f.m90, f.m12, diasHistoria);
       const e = {
         percentil90: p90(f.m90),
         percentil12: p12(f.m12),
@@ -372,6 +396,8 @@ export type EntregaEfecto = {
   variacion: number | null;
   /** Todavía no pasaron 90 días desde la entrega. */
   pendiente: boolean;
+  /** Los 90 días de antes caen antes del corte de Odoo: no hay con qué comparar. */
+  sinDatosAntes: boolean;
 };
 
 const cacheEfecto = new Map<string, { dia: string; datos: any }>();
@@ -402,6 +428,8 @@ export async function efectoPop(cids: number | null, companyIds: number[]) {
     cids !== null ? [desdeEntregas, cids] : [desdeEntregas],
   );
   const entregasDb = r.rows as any[];
+  const empresa = await empresasDe([...new Set(entregasDb.map((e) => Number(e.client_id)))]);
+  for (const e of entregasDb) e.client_id = empresa.get(Number(e.client_id)) ?? Number(e.client_id);
   const partnerIds = [...new Set(entregasDb.map((e) => Number(e.client_id)))];
   const desdeCompras = iso(new Date(Date.parse(desdeEntregas) - VENTANA_EFECTO * DIA_MS));
   const { compras: lista } = await compras(cids, companyIds, desdeCompras, hoy, partnerIds);
@@ -419,6 +447,7 @@ export async function efectoPop(cids: number | null, companyIds: number[]) {
     const ini = iso(new Date(Date.parse(e.fecha) - VENTANA_EFECTO * DIA_MS));
     const fin = iso(new Date(Date.parse(e.fecha) + VENTANA_EFECTO * DIA_MS));
     const pendiente = fin > hoy;
+    const sinDatosAntes = ini < CORTE_ODOO;
     const antes = Math.round(suma(cs, ini, e.fecha) * 100) / 100;
     const despues = pendiente ? null : Math.round(suma(cs, e.fecha, fin) * 100) / 100;
     return {
@@ -429,12 +458,13 @@ export async function efectoPop(cids: number | null, companyIds: number[]) {
       material: String(e.material || ""),
       antes,
       despues,
-      variacion: despues === null || !(antes > 0) ? null : Math.round((despues / antes - 1) * 1000) / 1000,
+      variacion: despues === null || sinDatosAntes || !(antes > 0) ? null : Math.round((despues / antes - 1) * 1000) / 1000,
       pendiente,
+      sinDatosAntes,
     };
   });
 
-  const medidas = entregas.filter((e) => !e.pendiente);
+  const medidas = entregas.filter((e) => !e.pendiente && !e.sinDatosAntes);
   const datos = {
     entregas,
     resumen: resumenEfecto(medidas.map((e) => ({ material: e.material, antes: e.antes, despues: e.despues ?? 0 }))),
