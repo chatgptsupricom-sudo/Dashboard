@@ -94,6 +94,17 @@ export function MaterialPopPage() {
   useEffect(() => {
     const inicial = new URLSearchParams(window.location.search).get("tab");
     if (inicial && TABS.includes(inicial)) setTab(inicial);
+    // «Armar pedido de POP» desde Clientes de Marketing deja la salida armada aquí.
+    try {
+      const armada = sessionStorage.getItem("pop-salida-preparada");
+      if (armada) {
+        sessionStorage.removeItem("pop-salida-preparada");
+        setPreSalida(JSON.parse(armada));
+        setTab("exits");
+      }
+    } catch {
+      /* sin sessionStorage: se abre sin armar */
+    }
   }, []);
 
   // Contador de solicitudes por revisar, para que la pestaña avise sin tener

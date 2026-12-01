@@ -73,6 +73,7 @@ import {
   Package,
   Radar,
   BarChart3 as IconoKpiContenido,
+  UsersRound as IconoClientesMarketing,
   Palette,
   PieChart,
   Store,
@@ -488,6 +489,7 @@ export function Sidebar({
     // Competencia en redes (lib/marketing/competencia.ts): vive en /adminleads.
     { id: "competencia_redes", label: "Competencia en redes", icon: Radar, slug: "/adminleads/competencia", absoluteHref: true },
     { id: "kpi_contenido", label: "KPI de contenido", icon: IconoKpiContenido, slug: "/adminleads/kpi-contenido", absoluteHref: true },
+    { id: "clientes_marketing", label: "Clientes", icon: IconoClientesMarketing, slug: "/adminleads/clientes", absoluteHref: true },
     { id: "catalogo_disenador", label: "Productos", icon: Boxes, slug: "/productos" },
     // "Packing List": calendario de lo que llego y va a llegar al almacen, solo
     // fecha y productos.
@@ -639,7 +641,7 @@ export function Sidebar({
   ];
   // Sorteo de clientes y Opiniones (encuesta a clientes) van en Marketing, y
   // Reportes Comerciales en Ventas: sueltos alargaban la lista del superAdmin.
-  const marketingSuperAdminIds = ["catalogo_disenos", "material_pop", "competencia_redes", "kpi_contenido", "sorteo_caracas", "opiniones"];
+  const marketingSuperAdminIds = ["catalogo_disenos", "material_pop", "competencia_redes", "kpi_contenido", "clientes_marketing", "sorteo_caracas", "opiniones"];
   const ventasSuperAdminIds = ["reportes_comerciales", "semaforo_clientes", "cupo_credito", "perfiles_clientes", "crear_cliente", "mercancia_valencia"];
 
   const isSellerPausado =
@@ -1953,6 +1955,9 @@ export function Sidebar({
                           : []),
                         ...(allowedSections.includes("kpi_contenido")
                           ? [{ label: "KPI de contenido", href: `/${locale}/adminleads/kpi-contenido` }]
+                          : []),
+                        ...(allowedSections.includes("clientes_marketing")
+                          ? [{ label: "Clientes de mercadeo", href: `/${locale}/adminleads/clientes` }]
                           : []),
                         ...(allowedSections.includes("sorteo_caracas")
                           ? [{ label: t("sorteo_caracas"), href: `${basePath}/sorteo` }]
