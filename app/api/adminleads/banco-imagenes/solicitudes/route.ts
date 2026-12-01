@@ -3,7 +3,7 @@ import { requireRoles } from "@/lib/auth/roles";
 import { ErrorFlyer, aprobarSolicitud, crearSolicitud, listarSolicitudes, pendientesPorRevisar, porDisenar } from "@/lib/banco-imagenes/solicitudes";
 import { datosDelPedido } from "@/lib/banco-imagenes/cuerpoSolicitud";
 import { esPais, paisDeCids } from "@/lib/banco-imagenes/tiposFlyer";
-import { ROLES_ADMIN_FLYERS, nombreDe, sedeDe, vendedorDe } from "@/lib/banco-imagenes/accesoSolicitudes";
+import { ROLES_ADMIN_FLYERS, nombreDe, sedeDe, sedeUnica, vendedorDe } from "@/lib/banco-imagenes/accesoSolicitudes";
 
 export const dynamic = "force-dynamic";
 
@@ -46,7 +46,8 @@ export async function POST(request: NextRequest) {
     const cids = sedeDe(auth.payload);
     const creada = await crearSolicitud({
       ...datosDelPedido(body),
-      cids,
+      // Nace en la sede de quien pide (Marketing y Contenido ve las dos de Venezuela).
+      cids: sedeUnica(auth.payload),
       vendedorId: uid,
       vendedorNombre: nombre,
       // Marketing elige el país; sin elegir, el de su sede.

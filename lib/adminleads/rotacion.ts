@@ -1,4 +1,5 @@
 import { callOdooRPC } from "@/lib/odoo";
+import { esRolMarketingContenido } from "@/lib/auth/marketingContenido";
 import { almacenSede, costos, ultimaVenta } from "@/lib/compras/datosOdoo";
 import { FIN_CARGA_INICIAL } from "@/lib/gerente-marca/tipos";
 import { IDS_SEDES, listasPrincipales } from "@/lib/calidad-odoo/odoo";
@@ -360,6 +361,11 @@ export function resolverCompanies(payload: any, sede?: string | null): number[] 
     if (sede === "9" || sede === "10") return [Number(sede)];
     if (sede === "venezuela") return [9, 10];
     return rol === "superadmin" ? [7, 9, 10] : [9, 10];
+  }
+  // Marketing y Contenido lleva el contenido de Venezuela: Valencia y Caracas.
+  if (esRolMarketingContenido(rol)) {
+    if (sede === "9" || sede === "10") return [Number(sede)];
+    return [9, 10];
   }
   // AdminLeads de Panamá con las tres sedes elegidas (lib/adminleads/sucursal.ts).
   if (sedeElegida(payload) === "todas") {

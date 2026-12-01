@@ -423,18 +423,15 @@ export async function estadoFlyers(
 // ─── Listar ──────────────────────────────────────────────────────────────────
 
 export async function listarSolicitudes(opts: {
-  cids: number | null;
+  cids: SedeFlyers;
   vendedorId?: number | null;
   estado?: string | null;
   id?: number;
 }): Promise<SolicitudFlyer[]> {
   await asegurarTablas();
-  const params: any[] = [];
-  let where = "WHERE 1=1";
-  if (opts.cids !== null) {
-    where += " AND s.company_id = ?";
-    params.push(opts.cids);
-  }
+  const [condicion, deSede] = condSede("s.company_id", opts.cids);
+  const params: any[] = [...deSede];
+  let where = "WHERE 1=1" + condicion;
   if (opts.vendedorId) {
     where += " AND s.vendedor_id = ?";
     params.push(opts.vendedorId);
@@ -520,15 +517,19 @@ export async function listarSolicitudes(opts: {
   });
 }
 
+/** Sede(s) de la bandeja: una, varias (Marketing y Contenido: Valencia y Caracas) o null = todas. */
+export type SedeFlyers = number | number[] | null;
+
+function condSede(columna: string, cids: SedeFlyers): [string, number[]] {
+  if (cids === null) return ["", []];
+  const lista = Array.isArray(cids) ? cids : [cids];
+  return [` AND ${columna} IN (${lista.map(() => "?").join(",")})`, lista];
+}
+
 /** Filas por diseñar con su demanda, para la vista "Por producto" del admin. */
-export async function porProducto(cids: number | null) {
+export async function porProducto(cids: SedeFlyers) {
   await asegurarTablas();
-  const params: any[] = [];
-  let sede = "";
-  if (cids !== null) {
-    sede = " AND s.company_id = ?";
-    params.push(cids);
-  }
+  const [sede, params] = condSede("s.company_id", cids) as [string, any[]];
   const res = await query(
     `SELECT p.id, p.odoo_product_id, p.product_code, p.nombre, p.estado,
             s.id AS solicitud_id, s.codigo, s.vendedor_nombre, s.urgencia, s.para_cuando, s.estado AS estado_solicitud
@@ -821,13 +822,10 @@ async function soltarItems(conn: any, solicitudId: number) {
   }
 }
 
-async function bloquearSolicitud(conn: any, id: number, cids: number | null, vendedorId?: number | null) {
-  const params: any[] = [id];
-  let where = "id = ?";
-  if (cids !== null) {
-    where += " AND company_id = ?";
-    params.push(cids);
-  }
+async function bloquearSolicitud(conn: any, id: number, cids: SedeFlyers, vendedorId?: number | null) {
+  const [condicion, deSede] = condSede("company_id", cids);
+  const params: any[] = [id, ...deSede];
+  let where = "id = ?" + condicion;
   if (vendedorId) {
     where += " AND vendedor_id = ?";
     params.push(vendedorId);
@@ -837,7 +835,7 @@ async function bloquearSolicitud(conn: any, id: number, cids: number | null, ven
   return rows[0];
 }
 
-export async function cancelarSolicitud(opts: { id: number; cids: number | null; vendedorId: number; usuario: string }) {
+export async function cancelarSolicitud(opts: { id: number; cids: SedeFlyers; vendedorId: number; usuario: string }) {
   await enTransaccion(async (conn) => {
     const s = await bloquearSolicitud(conn, opts.id, opts.cids, opts.vendedorId);
     if (s.estado !== "pendiente") throw new ErrorFlyer("Solo se cancela una solicitud que nadie ha revisado");
@@ -847,7 +845,7 @@ export async function cancelarSolicitud(opts: { id: number; cids: number | null;
   });
 }
 
-export async function rechazarSolicitud(opts: { id: number; cids: number | null; motivo: string; usuario: string }) {
+export async function rechazarSolicitud(opts: { id: number; cids: SedeFlyers; motivo: string; usuario: string }) {
   const motivo = opts.motivo.trim();
   if (!motivo) throw new ErrorFlyer("Escribe el motivo: lo ve el vendedor");
   await enTransaccion(async (conn) => {
@@ -882,7 +880,7 @@ async function completarSiListas(conn: any, ids: number[], usuario: string | nul
   return completas;
 }
 
-export async function aprobarSolicitud(opts: { id: number; cids: number | null; usuario: string }) {
+export async function aprobarSolicitud(opts: { id: number; cids: SedeFlyers; usuario: string }) {
   // La categoría se expande antes de la transacción: leer Odoo con filas bloqueadas las tendría esperando.
   await asegurarTablas();
   const previa = (await query("SELECT * FROM flyer_solicitudes WHERE id = ?", [opts.id])).rows?.[0];
@@ -980,16 +978,16 @@ export async function descartarPendiente(opts: { pendienteId: number; nota: stri
 export async function descartarItem(opts: {
   solicitudId: number;
   itemId: number;
-  cids: number | null;
+  cids: SedeFlyers;
   nota: string;
   usuario: string;
 }): Promise<ResultadoMarcar> {
   await asegurarTablas();
-  const sede = opts.cids !== null ? " AND s.company_id = ?" : "";
+  const [sede, deSede] = condSede("s.company_id", opts.cids);
   const r = await query(
     `SELECT i.id, i.pendiente_id, i.estado, i.nombre FROM flyer_solicitud_items i JOIN flyer_solicitudes s ON s.id = i.solicitud_id
       WHERE i.id = ? AND i.solicitud_id = ?${sede}`,
-    opts.cids !== null ? [opts.itemId, opts.solicitudId, opts.cids] : [opts.itemId, opts.solicitudId],
+    [opts.itemId, opts.solicitudId, ...deSede],
   );
   const item = r.rows?.[0];
   if (!item) throw new ErrorFlyer("Producto no encontrado", 404);
@@ -1006,7 +1004,7 @@ export async function descartarItem(opts: {
 }
 
 /** El admin suma productos a una solicitud (no repite los que ya trae ni los que tienen flyer). */
-export async function agregarItems(opts: { id: number; cids: number | null; productos: number[]; usuario: string }) {
+export async function agregarItems(opts: { id: number; cids: SedeFlyers; productos: number[]; usuario: string }) {
   const productos = await validarProductos(opts.productos, null);
   await enTransaccion(async (conn) => {
     const s = await bloquearSolicitud(conn, opts.id, opts.cids);
@@ -1136,12 +1134,10 @@ export async function tocaAvisoAvance(id: number): Promise<boolean> {
 }
 
 /** Cuántas solicitudes por revisar tiene la sede (contador de la pestaña). */
-export async function pendientesPorRevisar(cids: number | null): Promise<number> {
+export async function pendientesPorRevisar(cids: SedeFlyers): Promise<number> {
   await asegurarTablas();
-  const r = await query(
-    `SELECT COUNT(*) AS n FROM flyer_solicitudes WHERE estado = 'pendiente'${cids !== null ? " AND company_id = ?" : ""}`,
-    cids !== null ? [cids] : [],
-  );
+  const [sede, params] = condSede("company_id", cids);
+  const r = await query(`SELECT COUNT(*) AS n FROM flyer_solicitudes WHERE estado = 'pendiente'${sede}`, params);
   return Number(r.rows?.[0]?.n) || 0;
 }
 
@@ -1226,9 +1222,9 @@ export type TrabajoDiseno = {
  * producto salen una vez aunque los pidan varios vendedores; lo demás, un
  * renglón por ítem. Primero lo urgente y lo de fecha más cercana.
  */
-export async function porDisenar(cids: number | null): Promise<TrabajoDiseno[]> {
+export async function porDisenar(cids: SedeFlyers): Promise<TrabajoDiseno[]> {
   await asegurarTablas();
-  const sede = cids !== null ? " AND s.company_id = ?" : "";
+  const [sede, deSede] = condSede("s.company_id", cids);
   const r = await query(
     `SELECT i.id AS item_id, i.pendiente_id, i.odoo_product_id, i.product_code, i.nombre, i.marca, i.categoria, i.referencia,
             s.id AS solicitud_id, s.codigo, s.vendedor_nombre, s.tipo, s.tipo_flyer, s.pais, s.urgencia,
@@ -1239,7 +1235,7 @@ export async function porDisenar(cids: number | null): Promise<TrabajoDiseno[]> 
        JOIN flyer_solicitudes s ON s.id = i.solicitud_id
       WHERE i.estado = 'pendiente' AND s.estado = 'en_desarrollo'${sede}
       ORDER BY s.id`,
-    cids !== null ? [cids] : [],
+    deSede,
   );
   const porClave = new Map<string, TrabajoDiseno>();
   for (const x of r.rows as any[]) {

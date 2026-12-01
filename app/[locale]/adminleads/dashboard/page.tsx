@@ -25,7 +25,7 @@ const PRESETS = [
   { label: "12 meses", meses: 12 },
 ];
 
-// SuperAdmin e Inteligencia de Negocio eligen sede (resolverCompanies).
+// SuperAdmin, Inteligencia de Negocio y Marketing y Contenido eligen sede (resolverCompanies).
 const SEDES = [
   { label: "Valencia y Caracas", valor: "venezuela" },
   { label: "Valencia", valor: "9" },
@@ -38,7 +38,7 @@ export default function AdminLeadsDashboardPage() {
   const [desde, setDesde] = useState(hace3Meses());
   const [hasta, setHasta] = useState(hoy());
   const { user } = useAuthStore();
-  const eligeSede = veTodasLasSedes(user?.role);
+  const eligeSede = veTodasLasSedes(user?.role) || esRolMarketingContenido(user?.role);
   const [sede, setSede] = useState("venezuela");
   const sedeParam = eligeSede ? sede : undefined;
 

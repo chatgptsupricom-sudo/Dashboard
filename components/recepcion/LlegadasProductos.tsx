@@ -1,5 +1,6 @@
 "use client";
 
+import { esRolMarketingContenido } from "@/lib/auth/marketingContenido";
 import { useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { ChevronLeft, ChevronRight, Loader2, PackageCheck, Search, Truck, X } from "lucide-react";
@@ -82,7 +83,8 @@ export default function LlegadasProductos() {
   const [pidiendo, setPidiendo] = useState<Producto | null>(null);
   const puedePedir = usePuedePedirFlyer();
   const { user } = useAuthStore();
-  const esSuperAdmin = String(user?.role || "").toLowerCase().trim() === "superadmin";
+  // Eligen Valencia o Caracas: el SuperAdmin y Marketing y Contenido (lleva las dos sedes).
+  const esSuperAdmin = String(user?.role || "").toLowerCase().trim() === "superadmin" || esRolMarketingContenido(user?.role);
   // Sede que se mira: la del SuperAdmin la elige él; la de los demás la dice la API (su cids).
   const [sedeElegida, setSedeElegida] = useState<Sede>(9);
   const [sede, setSede] = useState<number | null>(null);

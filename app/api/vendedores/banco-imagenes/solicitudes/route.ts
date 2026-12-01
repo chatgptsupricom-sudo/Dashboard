@@ -3,7 +3,7 @@ import { requireRoles } from "@/lib/auth/roles";
 import { getPublicOrigin } from "@/lib/publicOrigin";
 import { ErrorFlyer, cancelarSolicitud, crearSolicitud, listarSolicitudes } from "@/lib/banco-imagenes/solicitudes";
 import { avisarFlyer } from "@/lib/banco-imagenes/avisoSolicitud";
-import { ROLES_VENDEDOR_FLYERS, nombreDe, sedeDe, vendedorDe } from "@/lib/banco-imagenes/accesoSolicitudes";
+import { ROLES_VENDEDOR_FLYERS, nombreDe, sedeUnica, vendedorDe } from "@/lib/banco-imagenes/accesoSolicitudes";
 import { datosDelPedido } from "@/lib/banco-imagenes/cuerpoSolicitud";
 import { paisDeCids } from "@/lib/banco-imagenes/tiposFlyer";
 
@@ -42,7 +42,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const creada = await crearSolicitud({
       ...datosDelPedido(body),
-      cids: sedeDe(s.payload),
+      cids: sedeUnica(s.payload),
       vendedorId: s.vendedorId!,
       vendedorNombre: nombreDe(s.payload),
       // El vendedor pide para el país de su sede: no lo elige.
