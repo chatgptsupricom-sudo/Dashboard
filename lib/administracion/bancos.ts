@@ -1349,7 +1349,7 @@ async function ajustarMontoEnOdoo(
   if (!(await pendientesDelDiario(cuenta)).includes(apunte.account_id?.[0])) {
     return { error: `${apunte.move_id?.[1] || "Ese asiento"} no está en una cuenta de pendientes de este banco` };
   }
-  const asiento = (await leer("account.move", [["id", "=", apunte.move_id[0]]], ["name", "state", "move_type", "line_ids"]))[0];
+  const asiento = (await leer("account.move", [["id", "=", apunte.move_id[0]]], ["name", "state", "move_type", "line_ids", "ref"]))[0];
   const nombre = String(asiento?.name || apunte.move_id[1] || "");
   if (!asiento || asiento.move_type !== "entry" || asiento.state !== "posted") return { error: `${nombre} no es un asiento contable publicado` };
   const lineas = await leer("account.move.line", [["move_id", "=", asiento.id]], ["amount_currency", "balance"]);
@@ -1361,10 +1361,21 @@ async function ajustarMontoEnOdoo(
   if (!ajustePermitido(mov.monto, antesAc)) {
     return { error: `${nombre} es por ${cifra(Math.abs(antesAc))} y el banco por ${cifra(nuevo)}: solo se corrige una diferencia de hasta 1 %` };
   }
-  // Misma tasa: el USD de cada linea se escala en la misma proporcion.
+  // Misma tasa: el USD de cada linea se escala en la misma proporcion. Salvo en una pata de una transferencia interna
+  // («TRANSF/nnnnn - Send|Receive»): su USD lo fija la transferencia (la otra pata + el diferencial) y solo se corrigen
+  // los Bs, que despues pasan al diferencial (cuadrarTransferencia). Escalando el USD, la transitoria quedaba descuadrada
+  // en USD y no se podia cuadrar (Valencia, TRANSF/00013: Bs 984.999,70 a 985.800,00 dejo Bs 800,30 y $1,66, nov-2026).
+  const esPataTransferencia = /^TRANSF\/\d+ - (Send|Receive)$/i.test(String(asiento.ref || "").trim());
   const factor = nuevo / Math.abs(antesAc);
   const montos = (f: number) =>
-    lineas.map((l) => [1, l.id, { amount_currency: Math.round(Number(l.amount_currency) * f * 100) / 100, balance: Math.round(Number(l.balance) * f * 100) / 100 }]);
+    lineas.map((l) => [
+      1,
+      l.id,
+      {
+        amount_currency: Math.round(Number(l.amount_currency) * f * 100) / 100,
+        balance: esPataTransferencia ? Number(l.balance) : Math.round(Number(l.balance) * f * 100) / 100,
+      },
+    ]);
   // Que cuadre al centimo: la otra linea es la contraria de la del apunte.
   const cuadrar = (cmds: any[]) => {
     const [a, b] = cmds[0][1] === -id ? [cmds[0], cmds[1]] : [cmds[1], cmds[0]];
