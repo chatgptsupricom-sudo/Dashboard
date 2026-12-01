@@ -16,12 +16,15 @@ export type Tendencia = "creciendo" | "estable" | "bajando" | "sin_historia";
 export type Motivo = "compra_fuerte" | "reactivar" | "creciendo" | "tiempo" | "buen_cliente";
 
 /**
- * Ritmo de los últimos 90 días contra su promedio trimestral de 12 meses
- * (monto12 ÷ 4). null = no compró en 12 meses.
+ * Ritmo de los últimos 90 días contra su promedio de 90 días en el año
+ * (monto12 × 90 ÷ días con datos). `diasHistoria` = días del año que tienen
+ * ventas en Odoo (desde el corte de Smartbit son menos de 365: sin esto, todos
+ * salían «creciendo»). null = no compró en el año.
  */
-export function ratioTendencia(monto90: number, monto12: number): number | null {
+export function ratioTendencia(monto90: number, monto12: number, diasHistoria = 365): number | null {
   if (!(monto12 > 0)) return null;
-  return Math.max(0, monto90) / (monto12 / 4);
+  const dias = Math.min(365, Math.max(90, diasHistoria));
+  return Math.max(0, monto90) / ((monto12 * 90) / dias);
 }
 
 /** ±15 %, como los segmentos de clientes de la guía. */
@@ -108,7 +111,7 @@ export function porQue(m: Motivo, marca: string, e: EntradaPuntaje): string {
     case "reactivar":
       return `Fue de los que más compró ${marca} en el año, pero en los últimos 90 días bajó (${pct(e.ratio ?? 0)} frente a su promedio).`;
     case "creciendo":
-      return `Sus compras de ${marca} van ${pct(e.ratio ?? 1)} frente a su promedio trimestral del año.`;
+      return `Sus compras de ${marca} de los últimos 90 días van ${pct(e.ratio ?? 1)} frente a su promedio del año.`;
     case "tiempo":
       return `Lleva ${e.diasSinPop} días sin recibir material de ${marca} y sigue comprando.`;
     default:
