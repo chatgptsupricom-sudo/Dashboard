@@ -63,7 +63,7 @@
        Con «reducir movimiento» no se mueve ni reproduce video (queda el primer cuadro). */
     const supri = (() => {
         const escena = $(".supri-escena");
-        if (!escena) return { decir() {}, estado() {} };
+        if (!escena) return { decir() {}, estado() {}, hablar() {} };
         const escenario = $(".supri-escenario", escena);
         const globo = $(".supri-globo", escena);
         const videos = $$(".supri-video", escena);
@@ -226,7 +226,31 @@
         }
         // Saluda al aparecer (el navegador deja reproducir videos sin sonido).
         setTimeout(hablar, 600);
-        return { decir, estado };
+        return { decir, estado, hablar };
+    })();
+
+    // Carrusel del acceso: lo que trae la cuenta. Cambia solo cada 6 s (no con «reducir movimiento», ni con el
+    // puntero encima); los puntos lo mueven. En cada cambio Supri habla.
+    (() => {
+        const slides = $$(".acceso-slide");
+        const puntos = $$(".acceso-puntos button");
+        if (!slides.length) return;
+        let i = 0;
+        let quieto = false;
+        const ir = (n, hablar = true) => {
+            i = (n + slides.length) % slides.length;
+            slides.forEach((s, k) => { s.classList.toggle("activa", k === i); s.setAttribute("aria-hidden", String(k !== i)); });
+            puntos.forEach((p, k) => { p.classList.toggle("activo", k === i); p.setAttribute("aria-current", String(k === i)); });
+            if (hablar) supri.hablar();
+        };
+        puntos.forEach((p, k) => p.addEventListener("click", () => ir(k)));
+        const carrusel = $(".acceso-carrusel");
+        carrusel.addEventListener("pointerenter", () => { quieto = true; });
+        carrusel.addEventListener("pointerleave", () => { quieto = false; });
+        setInterval(() => {
+            if (quieto || acceso.hidden || document.hidden || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+            ir(i + 1);
+        }, 6000);
     })();
 
     const panel = $(".panel-cliente");

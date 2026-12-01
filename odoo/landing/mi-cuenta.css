@@ -30,10 +30,6 @@
    tarjetas de vidrio a distintas profundidades. El escenario se inclina con el puntero (--rx / --ry desde
    mi-cuenta.js). Estados: .supri-esconde (persianas cerradas: contraseña), .supri-asoma (a medias: «Mostrar»),
    .supri-salta (clic o paso nuevo), .supri-niega (error). */
-.supri-lado { gap: 14px; }
-.acceso .cuenta-fila { align-items: center; }
-.acceso .cuenta-lado { position: static; }
-.acceso .cuenta-titulo { font-size: clamp(32px, 2vw + 16px, 50px); max-width: 16ch; }
 .supri-escena { position: relative; margin-top: 6px; perspective: 1200px; }
 .supri-escenario {
     --rx: 0deg; --ry: 0deg;
@@ -115,19 +111,6 @@
 .supri-cubo-2 { right: 10%; top: 12%; --t: 38px; --z: 70px; animation-duration: 11s; animation-direction: reverse; --icono: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='3' width='14' height='18' rx='2'/%3E%3Cpath d='M9 8h6M9 12h6M9 16h3'/%3E%3C/svg%3E"); }
 .supri-cubo-3 { right: 16%; bottom: 20%; --t: 54px; --z: 140px; animation-duration: 13s; --icono: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 7h11v10H3zM14 10h4l3 3v4h-7z'/%3E%3Ccircle cx='7' cy='18' r='1.8'/%3E%3Ccircle cx='17' cy='18' r='1.8'/%3E%3C/svg%3E"); }
 .supri-cubo.supri-gira { animation-duration: 1.2s; }
-/* Tarjetas de vidrio */
-.supri-chip {
-    position: absolute; display: flex; align-items: center; gap: 10px; padding: 10px 14px 10px 10px; border-radius: 16px;
-    background: rgba(255, 255, 255, .78); color: #0B0D12; border: 1px solid rgba(255, 255, 255, .9);
-    box-shadow: 0 18px 40px -18px rgba(2, 40, 180, .45); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
-    font-size: 13px; line-height: 1.25; white-space: nowrap; animation: supri-chip 5s ease-in-out infinite;
-}
-.supri-chip svg { width: 34px; height: 34px; flex: 0 0 auto; padding: 7px; border-radius: 10px; background: #0239EE; fill: none; stroke: #fff; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.supri-chip strong { display: block; font-size: 13.5px; }
-.supri-chip small { color: #565C68; font-size: 12px; }
-.supri-chip-1 { left: 4%; top: 42%; --z: 90px; }
-.supri-chip-2 { right: 4%; top: 46%; --z: 120px; animation-delay: -1.7s; }
-.supri-chip-3 { left: 6%; bottom: 8%; --z: 70px; animation-delay: -3.2s; }
 /* Globo: al lado de la cabeza, como historieta */
 .supri-globo {
     position: absolute; z-index: 5; left: 50%; top: 5%; width: min(250px, 46%); margin: 0 0 0 9%;
@@ -151,28 +134,10 @@
 @keyframes supri-cubo { from { transform: translateZ(var(--z, 80px)) rotateX(-22deg) rotateY(0deg) translateY(0); } 50% { transform: translateZ(var(--z, 80px)) rotateX(-22deg) rotateY(180deg) translateY(-10px); } to { transform: translateZ(var(--z, 80px)) rotateX(-22deg) rotateY(360deg) translateY(0); } }
 @keyframes supri-salto { 0% { translate: -50% 0; } 40% { translate: -50% -26px; } 70% { translate: -50% 3px; } 100% { translate: -50% 0; } }
 @keyframes supri-no { 0%, 100% { rotate: 0deg; } 20% { rotate: -4deg; } 40% { rotate: 4deg; } 60% { rotate: -3deg; } 80% { rotate: 2deg; } }
-@keyframes supri-chip { 0%, 100% { transform: translateZ(var(--z)) translateY(0); } 50% { transform: translateZ(var(--z)) translateY(-9px); } }
 @keyframes supri-globo { from { transform: translateZ(150px) scale(.7) rotate(-4deg); opacity: 0; } to { transform: translateZ(150px); opacity: 1; } }
-@media (max-width: 960px) {
-    .supri-escenario { height: 340px; }
-    .supri-chip { font-size: 12px; padding: 8px 12px 8px 8px; }
-    .supri-chip svg { width: 28px; height: 28px; padding: 5px; }
-    .supri-chip small { display: none; }
-}
-@media (max-width: 640px) {
-    /* En el teléfono: franja corta con Supri a la derecha y el globo a su lado; el formulario aparece enseguida */
-    .acceso .cuenta-nota { display: none; }
-    .supri-escenario { height: 230px; border-radius: 24px; }
-    .supri-marco { left: 72%; height: 104%; bottom: 0; }
-    .supri-aro { left: 72%; width: 46%; bottom: 3%; }
-    .supri-chip, .supri-cubo-2, .supri-cubo-3 { display: none; }
-    .supri-cubo-1 { left: 7%; top: auto; bottom: 12%; --t: 38px; }
-    .supri-globo { left: 4%; top: 10%; width: 52%; margin: 0; border-radius: 18px 18px 4px 18px; font-size: 13.5px; }
-}
 @media (prefers-reduced-motion: reduce) {
     .supri-escenario { transform: none; transition: none; }
-    .supri-piso span, .supri-aro, .supri-cubo, .supri-chip, .acceso .acceso-tarjeta::before, .supri-marco, .supri-globo { animation: none !important; }
-    .supri-chip { transform: none; }
+    .supri-piso span, .supri-aro, .supri-cubo, .acceso .acceso-tarjeta::before, .supri-marco, .supri-globo { animation: none !important; }
 }
 .codigo-entrada { font: 600 26px "JetBrains Mono", monospace !important; letter-spacing: .4em; text-align: center; padding-left: calc(14px + .4em) !important; }
 .reglas-clave { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--gris); font-size: 13px; }
@@ -1167,4 +1132,76 @@ body.perfil-solo-lectura #pp-empresa button,
 body.perfil-solo-lectura #pp-sucursales button { display: none; }
 @media (max-width: 960px) {
     .usuarios-rejilla { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ------------------------------------------------------------------ Acceso: tarjeta partida con los colores del logo
+   Fondo en dos tonos (franja con el degradé del logo, #0062B4 → #0A8FC8, y abajo la banda clara); en el medio una
+   tarjeta: formulario a la izquierda y, a la derecha, Supri en su estudio 3D con un carrusel de lo que trae la cuenta. */
+.acceso.cuenta-portada {
+    --logo-1: #0062B4; --logo-2: #0A8FC8;
+    background: linear-gradient(115deg, var(--logo-1) 0%, var(--logo-2) 100%) top / 100% 54% no-repeat, var(--banda);
+    padding-bottom: 72px;
+}
+.acceso.cuenta-portada::before { display: none; }
+.acceso .migas, .acceso .migas a, .acceso .migas span { color: rgba(255, 255, 255, .85); }
+.acceso .migas svg { stroke: rgba(255, 255, 255, .7); }
+.acceso-caja {
+    position: relative; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr); max-width: 1080px; margin: 22px auto 0;
+    border-radius: 30px; overflow: hidden; background: var(--superficie); border: 1px solid var(--linea);
+    box-shadow: 0 60px 120px -50px rgba(0, 40, 110, .55); animation: entra-tarjeta .7s var(--curva) both;
+}
+/* Formulario: sin la tarjeta propia (la caja es la tarjeta) */
+.acceso-caja .acceso-tarjeta {
+    max-width: none; justify-self: stretch; align-self: center; padding: 52px 56px; border: 0; border-radius: 0; background: none;
+    box-shadow: none; animation: none;
+}
+.acceso-caja .acceso-tarjeta::before { display: none; }
+.acceso-caja .cuenta-form-titulo { font-size: 30px; }
+.acceso-caja .cuenta-boton { background: linear-gradient(115deg, var(--logo-1), var(--logo-2)); color: #fff; border: 0; box-shadow: 0 16px 30px -14px rgba(0, 98, 180, .8); transition: transform .2s, box-shadow .2s; }
+.acceso-caja .cuenta-boton:hover { transform: translateY(-1px); box-shadow: 0 20px 34px -14px rgba(0, 98, 180, .95); }
+.acceso-caja .enlace-acento { color: var(--logo-1); }
+.acceso-caja input:focus { border-color: var(--logo-2); box-shadow: 0 0 0 4px color-mix(in srgb, var(--logo-2) 18%, transparent); }
+/* Lado de Supri */
+.acceso-arte {
+    position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 8px; padding: 26px 34px 30px; text-align: center;
+    background: radial-gradient(80% 60% at 50% 40%, #FFFFFF 0%, transparent 70%), linear-gradient(160deg, #EAF4FC 0%, #D8E9F7 100%);
+    border-left: 1px solid var(--linea);
+}
+.acceso-arte .supri-escena { margin: 0; }
+.acceso-arte .supri-escenario { height: 380px; }
+.acceso-arte .supri-piso span { background-image: linear-gradient(rgba(0, 98, 180, .35) 2px, transparent 2px), linear-gradient(90deg, rgba(0, 98, 180, .35) 2px, transparent 2px); }
+.acceso-arte .supri-cubo i { background: linear-gradient(135deg, var(--logo-2), var(--logo-1)); }
+.acceso-arte .supri-cubo i:nth-child(5) { background: linear-gradient(135deg, #3DFF8A, #1BC46A); }
+.acceso-arte .supri-cubo-1 { left: 6%; top: 12%; }
+.acceso-arte .supri-cubo-2 { right: auto; left: 12%; top: 52%; }
+.acceso-arte .supri-cubo-3 { right: 9%; bottom: 14%; }
+.acceso-arte .supri-globo { border-color: var(--logo-1); }
+/* Carrusel */
+.acceso-carrusel { display: grid; gap: 14px; justify-items: center; }
+.acceso-slides { display: grid; width: 100%; max-width: 420px; }
+.acceso-slide { grid-area: 1 / 1; opacity: 0; translate: 0 10px; transition: opacity .45s, translate .45s var(--curva); pointer-events: none; }
+.acceso-slide.activa { opacity: 1; translate: 0 0; pointer-events: auto; }
+.acceso-slide h2 { font-size: 22px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.25; text-wrap: balance; }
+.acceso-slide p { margin-top: 6px; color: var(--gris); font-size: 14.5px; line-height: 1.5; text-wrap: pretty; }
+.acceso-puntos { display: flex; gap: 8px; }
+.acceso-puntos button { width: 22px; height: 6px; padding: 0; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--logo-1) 25%, transparent); cursor: pointer; transition: width .3s var(--curva), background .3s; }
+.acceso-puntos button.activo { width: 44px; background: linear-gradient(90deg, var(--logo-1), var(--logo-2)); }
+:root[data-tema="oscuro"] .acceso.cuenta-portada { --logo-1: #0A6FCC; --logo-2: #1AA3DA; background: linear-gradient(115deg, #06305E 0%, #0B5A86 100%) top / 100% 54% no-repeat, var(--banda); }
+:root[data-tema="oscuro"] .acceso-arte { background: radial-gradient(80% 60% at 50% 40%, rgba(26, 163, 218, .18) 0%, transparent 70%), linear-gradient(160deg, #0E1B2C 0%, #10263F 100%); }
+@media (max-width: 900px) {
+    .acceso-caja { grid-template-columns: minmax(0, 1fr); }
+    /* En el teléfono y la tableta: primero Supri (compacto) y enseguida el formulario */
+    .acceso-arte { order: -1; border-left: 0; border-bottom: 1px solid var(--linea); padding: 14px 16px 10px; }
+    .acceso-arte .supri-escenario { height: 230px; }
+    .acceso-carrusel { display: none; }
+    .acceso-caja .acceso-tarjeta { padding: 28px 22px 30px; }
+    .acceso-arte .supri-marco { left: 72%; height: 104%; bottom: 0; }
+    .acceso-arte .supri-aro { left: 72%; width: 46%; bottom: 3%; }
+    .acceso-arte .supri-cubo-2, .acceso-arte .supri-cubo-3 { display: none; }
+    .acceso-arte .supri-cubo-1 { left: 7%; top: auto; bottom: 12%; --t: 38px; }
+    .acceso-arte .supri-globo { left: 4%; top: 10%; width: 52%; margin: 0; border-radius: 18px 18px 4px 18px; font-size: 13.5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .acceso-caja { animation: none; }
+    .acceso-slide { transition: none; }
 }
