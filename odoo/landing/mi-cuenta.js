@@ -56,6 +56,85 @@
 
     /* ---------------------------------------------------------------- Acceso */
     const acceso = $(".acceso");
+    /* ---- Supri en el acceso: el escenario se inclina con el puntero y Supri le habla al cliente según lo que hace.
+       Se esconde mientras escribe la contraseña, se asoma si la muestra, niega con la cabeza si hay un error y salta
+       al cambiar de paso o si lo tocan. Decoración (aria-hidden): el formulario tiene sus propios avisos. */
+    const supri = (() => {
+        const escena = $(".supri-escena");
+        if (!escena) return { decir() {}, estado() {} };
+        const escenario = $(".supri-escenario", escena);
+        const globo = $(".supri-globo", escena);
+        const quieto = window.matchMedia("(prefers-reduced-motion: reduce)");
+        const FRASES = {
+            hola: "¡Hola! Soy Supri. Entra y te muestro tus pedidos y facturas.",
+            correo: "Escribe el correo de tu empresa.",
+            correoListo: "¡Perfecto! Ahora tu contraseña.",
+            clave: "Tranquilo, no estoy mirando.",
+            ver: "¡Ups! Ahora sí se ve… me tapo los ojos.",
+            entrando: "Buscando tu cuenta…",
+            error: "Uy, algo no cuadró. Revisa y prueba otra vez.",
+            sesion: "Tu sesión se cerró. ¡Entra de nuevo y seguimos!",
+            codigo: "Te mando un código a tu correo para confirmar que eres tú.",
+            codigoListo: "¡Llegó! Escribe los 6 números que te mandé.",
+            nueva: "Una contraseña con letras y números, ¡y listo!",
+            toque: ["¡Grrr! Digo… ¡hola!", "Soy el aliado que respalda tu tienda.", "¿Sabías que puedes repetir un pedido con un clic?", "Con tu cuenta ves tus precios de distribuidor."],
+        };
+        let toques = 0;
+        const decir = (clave) => {
+            const texto = Array.isArray(FRASES[clave]) ? FRASES[clave][toques++ % FRASES[clave].length] : FRASES[clave];
+            if (!texto || globo.textContent === texto) return;
+            globo.textContent = texto;
+            globo.classList.remove("supri-habla");
+            void globo.offsetWidth; // reinicia la animación
+            globo.classList.add("supri-habla");
+        };
+        const mover = (clase, ms) => {
+            escena.classList.remove(clase);
+            void escena.offsetWidth;
+            escena.classList.add(clase);
+            setTimeout(() => escena.classList.remove(clase), ms);
+        };
+        const estado = (que) => {
+            escena.classList.toggle("supri-esconde", que === "esconde");
+            escena.classList.toggle("supri-asoma", que === "asoma");
+            if (que === "salta") mover("supri-salta", 650);
+            if (que === "niega") mover("supri-niega", 550);
+        };
+        // Inclinación 3D con el puntero (en todo el acceso, no solo encima del escenario).
+        let pendiente = 0;
+        acceso.addEventListener("pointermove", (ev) => {
+            if (quieto.matches || ev.pointerType === "touch") return;
+            cancelAnimationFrame(pendiente);
+            pendiente = requestAnimationFrame(() => {
+                const r = escenario.getBoundingClientRect();
+                const x = Math.max(-1, Math.min(1, (ev.clientX - (r.left + r.width / 2)) / (window.innerWidth / 2)));
+                const y = Math.max(-1, Math.min(1, (ev.clientY - (r.top + r.height / 2)) / (window.innerHeight / 2)));
+                escenario.style.setProperty("--ry", `${(x * 12).toFixed(2)}deg`);
+                escenario.style.setProperty("--rx", `${(-y * 8).toFixed(2)}deg`);
+            });
+        });
+        acceso.addEventListener("pointerleave", () => { escenario.style.setProperty("--rx", "0deg"); escenario.style.setProperty("--ry", "0deg"); });
+        $(".supri-img", escena).addEventListener("click", () => { estado("salta"); decir("toque"); });
+        // Lo que va haciendo el cliente en los campos del acceso
+        const correo = $("#a-correo");
+        const clave = $("#a-clave");
+        correo.addEventListener("focus", () => { estado(""); decir(correo.value.includes("@") ? "correoListo" : "correo"); });
+        correo.addEventListener("input", () => { if (/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(correo.value.trim())) decir("correoListo"); });
+        clave.addEventListener("focus", () => { estado(clave.type === "text" ? "asoma" : "esconde"); decir(clave.type === "text" ? "ver" : "clave"); });
+        clave.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== clave && !document.activeElement?.classList.contains("clave-ver")) estado(""); }, 0));
+        // Después del botón de siempre (que cambia el tipo del campo): por eso en el siguiente turno.
+        $(".clave-ver", clave.parentElement).addEventListener("click", () => setTimeout(() => {
+            const visible = clave.type === "text";
+            estado(visible ? "asoma" : "esconde");
+            decir(visible ? "ver" : "clave");
+        }, 0));
+        for (const id of ["#c-clave", "#c-clave2"]) {
+            const x = $(id);
+            if (x) { x.addEventListener("focus", () => { estado("esconde"); decir("clave"); }); x.addEventListener("blur", () => estado("")); }
+        }
+        return { decir, estado };
+    })();
+
     const panel = $(".panel-cliente");
     const pasos = $$(".acceso-paso");
     let modo = "crear";
@@ -65,8 +144,10 @@
         const p = pasos.find((x) => x.dataset.paso === nombre);
         for (const f of $$(".cuenta-fallo", p)) f.hidden = true;
         if (enfocar) $("input:not([type=checkbox])", p)?.focus();
+        supri.estado(nombre === "entrar" ? "" : "salta");
+        supri.decir(nombre === "codigo" ? "codigo" : nombre === "clave" ? "codigoListo" : "hola");
     };
-    const fallo = (form, texto) => { const f = $(".cuenta-fallo", form); f.textContent = texto; f.hidden = !texto; };
+    const fallo = (form, texto) => { const f = $(".cuenta-fallo", form); f.textContent = texto; f.hidden = !texto; if (texto) { const sesion = /sesi[oó]n/i.test(texto); if (!sesion) supri.estado("niega"); supri.decir(sesion ? "sesion" : "error"); } };
     const ocupado = (form, si, texto) => {
         const b = $(".cuenta-boton", form);
         b.disabled = si;
@@ -121,6 +202,7 @@
         if (!correo || !clave) { fallo(formEntrar, "Escribe tu correo y tu contraseña."); return; }
         fallo(formEntrar, "");
         ocupado(formEntrar, true, "Entrando…");
+        supri.decir("entrando");
         const r = await llamar("entrar", { metodo: "POST", cuerpo: { correo, clave, recordar: formEntrar.recordar.checked }, sesion: false });
         ocupado(formEntrar, false, "Entrar");
         if (r.ok && r.datos.token) { $("#a-clave").value = ""; entrarCon(r.datos.token, formEntrar.recordar.checked); return; }

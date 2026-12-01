@@ -23,6 +23,119 @@
 }
 .acceso-volver:hover { color: var(--tinta); background: var(--superficie-2); }
 .acceso-volver svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ------------------------------------------------------------------ Acceso: Supri en un escenario 3D
+   El fondo del escenario es el mismo azul de las fotos de Supri (#0239EE arriba, un poco más claro en el suelo),
+   así la foto se funde. Se inclina con el puntero (--rx / --ry desde mi-cuenta.js); cada capa va a otra
+   profundidad (translateZ). Estados de Supri: .supri-esconde (contraseña), .supri-asoma (mostrar contraseña),
+   .supri-salta (clic o paso nuevo), .supri-niega (error). */
+.supri-lado { gap: 14px; }
+/* En el acceso, la tarjeta queda centrada frente al escenario (no pegada arriba) y el título es más corto. */
+.acceso .cuenta-fila { align-items: center; }
+.acceso .cuenta-lado { position: static; }
+.acceso .cuenta-titulo { font-size: clamp(32px, 2vw + 16px, 50px); max-width: 16ch; }
+.supri-escena { position: relative; margin-top: 6px; perspective: 1100px; }
+.supri-escenario {
+    --rx: 0deg; --ry: 0deg;
+    position: relative; height: clamp(340px, 30vw, 430px); border-radius: 32px; overflow: hidden;
+    background: linear-gradient(180deg, #0239EE 0%, #023AEC 60%, #0A45D8 100%);
+    box-shadow: 0 50px 90px -50px rgba(2, 40, 180, .75), inset 0 0 0 1px rgba(255, 255, 255, .12);
+    transform: rotateX(var(--rx)) rotateY(var(--ry)); transform-style: preserve-3d;
+    transition: transform .25s ease-out;
+}
+.supri-halo {
+    position: absolute; left: 50%; top: 38%; width: 70%; aspect-ratio: 1; translate: -50% -50%; border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(120, 255, 170, .28), rgba(120, 255, 170, 0) 70%);
+    transform: translateZ(-40px); animation: supri-late 4s ease-in-out infinite;
+}
+.supri-circuitos { position: absolute; bottom: 0; width: 42%; height: 100%; transform: translateZ(-20px); }
+.supri-circuitos-izq { left: 0; }
+.supri-circuitos-der { right: 0; transform: translateZ(-20px) scaleX(-1); }
+.supri-circuitos path { fill: none; stroke: #3DFF8A; stroke-width: 3; stroke-linecap: round; stroke-dasharray: 14 520; filter: drop-shadow(0 0 6px #3DFF8A); animation: supri-corriente 4.5s linear infinite; opacity: .85; }
+.supri-circuitos path:nth-child(2) { animation-delay: -1.2s; }
+.supri-circuitos path:nth-child(3) { animation-delay: -2.4s; }
+.supri-circuitos circle { fill: #0239EE; stroke: #3DFF8A; stroke-width: 3; filter: drop-shadow(0 0 6px #3DFF8A); }
+.supri-suelo {
+    position: absolute; left: 50%; bottom: 18px; width: 46%; height: 26px; translate: -50% 0; border-radius: 50%;
+    background: radial-gradient(closest-side, rgba(0, 10, 60, .45), transparent); transform: translateZ(10px);
+    animation: supri-sombra 3.6s ease-in-out infinite;
+}
+.supri-img {
+    position: absolute; left: 50%; bottom: -6%; height: 106%; width: auto; translate: -50% 0;
+    transform: translateZ(40px); transform-origin: 50% 100%; cursor: pointer; user-select: none; -webkit-user-drag: none;
+    /* Los bordes de la foto se funden con el escenario */
+    -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 22%, #000 78%, transparent 100%), linear-gradient(180deg, transparent 0, #000 12%, #000 100%);
+    -webkit-mask-composite: source-in; mask-image: linear-gradient(90deg, transparent 0, #000 22%, #000 78%, transparent 100%), linear-gradient(180deg, transparent 0, #000 12%, #000 100%); mask-composite: intersect;
+    animation: supri-flota 3.6s ease-in-out infinite;
+    transition: bottom .55s cubic-bezier(.34, 1.4, .64, 1), filter .3s;
+}
+.supri-esconde .supri-img { bottom: -78%; }
+.supri-asoma .supri-img { bottom: -48%; }
+.supri-salta .supri-img { animation: supri-salto .6s cubic-bezier(.34, 1.4, .64, 1) 1, supri-flota 3.6s ease-in-out .6s infinite; }
+.supri-niega .supri-img { animation: supri-no .5s ease-in-out 1, supri-flota 3.6s ease-in-out .5s infinite; }
+.supri-chip {
+    position: absolute; display: flex; align-items: center; gap: 10px; padding: 10px 14px 10px 10px; border-radius: 16px;
+    background: rgba(255, 255, 255, .88); color: #0B0D12; box-shadow: 0 18px 40px -18px rgba(0, 10, 60, .7);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); font-size: 13px; line-height: 1.25; white-space: nowrap;
+    animation: supri-chip 5s ease-in-out infinite;
+}
+.supri-chip svg { width: 34px; height: 34px; flex: 0 0 auto; padding: 7px; border-radius: 10px; background: #0239EE; fill: none; stroke: #fff; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.supri-chip strong { display: block; font-size: 13.5px; }
+.supri-chip small { color: #565C68; font-size: 12px; }
+.supri-chip-1 { left: 5%; top: 9%; --z: 90px; }
+.supri-chip-2 { right: 5%; top: 33%; --z: 120px; animation-delay: -1.7s; }
+.supri-chip-3 { left: 7%; bottom: 14%; --z: 70px; animation-delay: -3.2s; }
+.supri-globo {
+    position: relative; z-index: 2; margin: -22px 18px 0; padding: 14px 18px; border-radius: 18px; background: var(--superficie); color: var(--tinta);
+    border: 1px solid var(--linea); box-shadow: 0 24px 50px -30px var(--sombra); font-size: 15px; font-weight: 700; line-height: 1.45;
+    transition: transform .3s cubic-bezier(.34, 1.4, .64, 1);
+}
+.supri-globo::before {
+    content: ""; position: absolute; left: 50%; top: -9px; width: 18px; height: 18px; translate: -50% 0; rotate: 45deg;
+    background: var(--superficie); border-left: 1px solid var(--linea); border-top: 1px solid var(--linea);
+}
+.supri-globo.supri-habla { animation: supri-globo .35s cubic-bezier(.34, 1.4, .64, 1); }
+/* La tarjeta del formulario con un borde de luz que gira despacio */
+.acceso .acceso-tarjeta { isolation: isolate; }
+.acceso .acceso-tarjeta::before {
+    content: ""; position: absolute; inset: -1px; z-index: -1; border-radius: inherit; padding: 1px;
+    background: conic-gradient(from var(--giro, 0deg), transparent 0 70%, #3DFF8A 80%, #0239EE 90%, transparent 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask-composite: exclude;
+    animation: supri-borde 6s linear infinite; opacity: .9;
+}
+@property --giro { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+@keyframes supri-borde { to { --giro: 360deg; } }
+@keyframes supri-flota { 0%, 100% { translate: -50% 0; } 50% { translate: -50% -10px; } }
+@keyframes supri-sombra { 0%, 100% { scale: 1; opacity: 1; } 50% { scale: .86; opacity: .7; } }
+@keyframes supri-salto { 0% { translate: -50% 0; } 40% { translate: -50% -36px; scale: 1.03 .97; } 70% { translate: -50% 4px; scale: .98 1.02; } 100% { translate: -50% 0; } }
+@keyframes supri-no { 0%, 100% { rotate: 0deg; } 20% { rotate: -5deg; } 40% { rotate: 5deg; } 60% { rotate: -4deg; } 80% { rotate: 3deg; } }
+@keyframes supri-chip { 0%, 100% { transform: translateZ(var(--z)) translateY(0); } 50% { transform: translateZ(var(--z)) translateY(-9px); } }
+@keyframes supri-late { 0%, 100% { opacity: .8; scale: 1; } 50% { opacity: 1; scale: 1.06; } }
+@keyframes supri-corriente { from { stroke-dashoffset: 534; } to { stroke-dashoffset: 0; } }
+@keyframes supri-globo { from { transform: scale(.94) translateY(6px); } to { transform: none; } }
+@media (max-width: 960px) {
+    .supri-escenario { height: 300px; }
+    .supri-chip { font-size: 12px; padding: 8px 12px 8px 8px; }
+    .supri-chip svg { width: 28px; height: 28px; padding: 5px; }
+    .supri-chip small { display: none; }
+}
+@media (max-width: 640px) {
+    /* En el teléfono va primero el formulario: Supri queda como una franja corta con su globo */
+    .acceso .cuenta-nota { display: none; }
+    .supri-escenario { height: 180px; border-radius: 24px; }
+    .supri-img { height: 175%; bottom: -92%; left: 64%; }
+    .supri-esconde .supri-img { bottom: -165%; }
+    .supri-asoma .supri-img { bottom: -132%; }
+    .supri-chip-2, .supri-chip-3 { display: none; }
+    .supri-chip-1 { top: 50%; left: 5%; translate: 0 -50%; }
+    .supri-globo { font-size: 14px; margin: -18px 10px 0; }
+    .supri-globo::before { left: 64%; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .supri-escenario { transform: none; transition: none; }
+    .supri-img, .supri-chip, .supri-halo, .supri-suelo, .supri-circuitos path, .acceso .acceso-tarjeta::before { animation: none !important; }
+    .supri-chip { transform: none; }
+}
 .codigo-entrada { font: 600 26px "JetBrains Mono", monospace !important; letter-spacing: .4em; text-align: center; padding-left: calc(14px + .4em) !important; }
 .reglas-clave { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--gris); font-size: 13px; }
 .reglas-clave li { display: inline-flex; align-items: center; gap: 6px; transition: color .2s; }
