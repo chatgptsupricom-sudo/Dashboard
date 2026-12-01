@@ -179,10 +179,15 @@ export function asegurarTablas(): Promise<void> {
   return tablasListas;
 }
 
-/** Agrega la columna si no está (MySQL no tiene ADD COLUMN IF NOT EXISTS). */
+/**
+ * Agrega la columna si no está (MySQL no tiene ADD COLUMN IF NOT EXISTS).
+ * Sin `LIKE ?`: un SHOW no acepta parámetros en una sentencia preparada.
+ */
 async function columna(tabla: string, nombre: string, definicion: string) {
-  const r = await query(`SHOW COLUMNS FROM ${tabla} LIKE ?`, [nombre]);
-  if (!(r.rows as any[]).length) await query(`ALTER TABLE ${tabla} ADD COLUMN ${nombre} ${definicion}`);
+  const r = await query(`SHOW COLUMNS FROM ${tabla}`);
+  if (!(r.rows as any[]).some((c) => String(c.Field) === nombre)) {
+    await query(`ALTER TABLE ${tabla} ADD COLUMN ${nombre} ${definicion}`);
+  }
 }
 
 /**
