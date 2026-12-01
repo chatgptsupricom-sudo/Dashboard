@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ListChecks, MessageSquare, Play, UserRound } from "lucide-react";
+import { Ban, Check, Eye, ListChecks, MessageSquare, Play, UserRound } from "lucide-react";
 import { useState } from "react";
 import {
   type Actividad,
@@ -63,6 +63,51 @@ export function ChipVence({
       {v.texto}
     </span>
   );
+}
+
+/** Chips de las etiquetas (#ventas). */
+export function ChipsEtiquetas({ etiquetas }: { etiquetas: string[] }) {
+  return (
+    <>
+      {etiquetas.map((e) => (
+        <span key={e} className="rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-700">
+          #{e}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/** Chip de En curso / En revisión / Bloqueada (pendiente y culminada no llevan). */
+export function ChipEstado({ act }: { act: Actividad }) {
+  if (act.status === "in-progress")
+    return <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">En curso</span>;
+  if (act.status === "review")
+    return (
+      <span
+        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-violet-50 px-2 py-0.5 text-[11px] font-semibold text-violet-700"
+        title={act.puede_revisar ? "Ábrela para aprobarla o devolverla" : "Espera que quien la asignó la apruebe"}
+      >
+        <Eye size={11} /> En revisión
+      </span>
+    );
+  if (act.status === "blocked")
+    return (
+      <span
+        className="inline-flex shrink-0 items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[11px] font-semibold text-red-700"
+        title={act.bloqueo_motivo ?? undefined}
+      >
+        <Ban size={11} /> Bloqueada
+      </span>
+    );
+  return null;
+}
+
+/** El círculo culmina (o aprueba, si está en revisión y la revisa quien mira). */
+export function circuloDeshabilitado(act: Actividad): boolean {
+  if (act.status === "blocked") return true;
+  if (act.status === "review") return !act.puede_revisar;
+  return !act.puede_editar;
 }
 
 export function progresoChecklist(lista: ItemChecklist[]) {
@@ -140,7 +185,7 @@ export function FilaActividad({
       >
         <BotonCulminar
           culminada={culminada}
-          deshabilitado={!act.puede_editar}
+          deshabilitado={circuloDeshabilitado(act)}
           onClick={() => onCambiar(act.id, { status: culminada ? "pending" : "culminated" })}
         />
         <div className="min-w-0 flex-1">
@@ -152,11 +197,9 @@ export function FilaActividad({
             >
               {act.title}
             </p>
-            {act.status === "in-progress" ? (
-              <span className="shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700">
-                En curso
-              </span>
-            ) : !culminada && act.puede_editar ? (
+            {act.status !== "pending" ? (
+              <ChipEstado act={act} />
+            ) : act.puede_editar ? (
               <button
                 type="button"
                 onClick={(e) => {
@@ -173,6 +216,7 @@ export function FilaActividad({
           <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
             <ChipVence fecha={act.due_date} hoy={hoy} culminada={culminada} culminadaEl={act.completed_at} />
             <ChipPrioridad prioridad={act.priority} />
+            <ChipsEtiquetas etiquetas={act.etiquetas} />
             {total > 0 && (
               <button
                 type="button"

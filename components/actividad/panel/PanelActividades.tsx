@@ -24,15 +24,15 @@ import { useAuthStore } from "@/lib/stores/auth.store";
 import { connectSocket } from "@/lib/socket-client";
 import {
   type Actividad,
+  type Estado,
   type PersonaVisible,
-  type Prioridad,
   NOMBRE_SEDE,
   fechaCaracas,
   grupoDe,
 } from "@/lib/actividades/tipos";
 import Equipo from "./Equipo";
 import FormActividad, { type DatosFormulario } from "./FormActividad";
-import MiDia from "./MiDia";
+import MiDia, { type NuevaRapida } from "./MiDia";
 import Tablero from "./Tablero";
 
 type Vista = "dia" | "tablero" | "equipo";
@@ -110,6 +110,7 @@ export default function PanelActividades() {
   });
   const [vista, setVista] = useState<Vista>("dia");
   const [buscar, setBuscar] = useState("");
+  const [etiqueta, setEtiqueta] = useState("");
   const [version, setVersion] = useState(0);
   const [form, setForm] = useState<{
     abierto: boolean;
@@ -187,18 +188,25 @@ export default function PanelActividades() {
     };
   }, [yo, mutate]);
 
+  const etiquetas = useMemo(
+    () => [...new Set((data?.actividades ?? []).flatMap((a) => a.etiquetas))].sort((a, b) => a.localeCompare(b, "es")),
+    [data],
+  );
+
   const actividades = useMemo(() => {
-    const lista = data?.actividades ?? [];
-    const q = buscar.trim().toLowerCase();
+    let lista = data?.actividades ?? [];
+    if (etiqueta) lista = lista.filter((a) => a.etiquetas.includes(etiqueta));
+    const q = buscar.trim().toLowerCase().replace(/^#/, "");
     if (!q) return lista;
     return lista.filter(
       (a) =>
         a.title.toLowerCase().includes(q) ||
         (a.description ?? "").toLowerCase().includes(q) ||
         (a.user_name ?? "").toLowerCase().includes(q) ||
+        a.etiquetas.some((e) => e.includes(q)) ||
         a.checklist.some((i) => i.texto.toLowerCase().includes(q)),
     );
-  }, [data, buscar]);
+  }, [data, buscar, etiqueta]);
 
   const conteo = useMemo(() => {
     const c = { vencidas: 0, hoy: 0, enCurso: 0, hechas: 0 };
@@ -265,10 +273,16 @@ export default function PanelActividades() {
         cambios,
       );
       await reemplazar(actividad);
-      if (
+      if (cambios.status === "culminated" && actividad.status === "review" && antes?.status !== "review") {
+        toast({
+          title: "Enviada a revisión",
+          description: "Quien la asignó tiene que aprobarla.",
+        });
+      } else if (
         deshacer &&
         antes &&
         cambios.status === "culminated" &&
+        actividad.status === "culminated" &&
         antes.status !== "culminated"
       ) {
         toast({
@@ -296,20 +310,25 @@ export default function PanelActividades() {
 
   const destino = typeof quien === "number" ? quien : yo;
 
-  const crearRapida = async (d: {
-    title: string;
-    due_date: string | null;
-    priority: Prioridad;
-  }) => {
+  const crearRapida = async (d: NuevaRapida) => {
     try {
+      const para = d.user_id ?? destino;
       const { actividad } = await pedir("/api/activities/panel", "POST", {
         ...d,
-        user_id: destino,
+        user_id: para,
       });
-      await mutate(
-        (x) => (x ? { ...x, actividades: [actividad, ...x.actividades] } : x),
-        { revalidate: false },
-      );
+      if (para === destino) {
+        await mutate(
+          (x) => (x ? { ...x, actividades: [actividad, ...x.actividades] } : x),
+          { revalidate: false },
+        );
+      } else {
+        void mutate();
+        toast({
+          title: `Asignada a ${personas.find((p) => p.id === para)?.name ?? "otra persona"}`,
+          description: actividad.title,
+        });
+      }
       setVersion((v) => v + 1);
       return true;
     } catch (e: any) {
@@ -330,6 +349,7 @@ export default function PanelActividades() {
       due_date: d.due_date,
       priority: d.priority,
       checklist: d.checklist,
+      etiquetas: d.etiquetas,
       // Solo quien asigna elige la persona (una fila vieja sin dueño no se reasigna sola).
       ...(permisos?.puedeAsignar ? { user_id: d.user_id } : {}),
       ...(form.actividad ? { status: d.status } : {}),
@@ -347,6 +367,23 @@ export default function PanelActividades() {
       }
       // La actividad pudo cambiar de persona: se vuelve a leer la lista.
       void mutate();
+      setVersion((v) => v + 1);
+      return true;
+    } catch (e: any) {
+      toast({
+        variant: "destructive",
+        title: "No se pudo guardar",
+        description: e.message,
+      });
+      return false;
+    }
+  };
+
+  /** Aprobar, devolver, bloquear o desbloquear desde el formulario. */
+  const cambiarEstado = async (id: number, cuerpo: { status: Estado; motivo?: string }) => {
+    try {
+      const { actividad } = await pedir(`/api/activities/panel/${id}`, "PATCH", cuerpo);
+      await reemplazar(actividad);
       setVersion((v) => v + 1);
       return true;
     } catch (e: any) {
@@ -392,7 +429,7 @@ export default function PanelActividades() {
       ? null
       : quienEsOtro
         ? `Asignar a ${nombreQuien ?? "esta persona"}: escribe y presiona Enter`
-        : "¿Qué tienes que hacer? Escribe y presiona Enter";
+        : "¿Qué tienes que hacer? Ej.: Llamar a Canon mañana #ventas !alta";
 
   const porSede = useMemo(() => {
     const m = new Map<string, PersonaVisible[]>();
@@ -498,6 +535,21 @@ export default function PanelActividades() {
                 ))}
               </select>
             )}
+            {etiquetas.length > 0 && (
+              <select
+                value={etiqueta}
+                onChange={(e) => setEtiqueta(e.target.value)}
+                className="max-w-[180px] rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-400"
+                aria-label="Filtrar por etiqueta"
+              >
+                <option value="">Todas las etiquetas</option>
+                {etiquetas.map((e) => (
+                  <option key={e} value={e}>
+                    #{e}
+                  </option>
+                ))}
+              </select>
+            )}
             <div className="relative">
               <Search
                 size={15}
@@ -554,6 +606,7 @@ export default function PanelActividades() {
           hoy={hoy}
           mostrarPersona={quien === "asignadas"}
           altaRapida={textoAlta}
+          personas={permisos?.puedeAsignar ? personas : []}
           onAbrir={abrir}
           onCambiar={(id, c) => void cambiar(id, c)}
           onCrear={crearRapida}
@@ -585,9 +638,11 @@ export default function PanelActividades() {
         usuarioInicial={destino}
         personas={personas}
         puedeAsignar={!!permisos?.puedeAsignar}
+        puedeComentar={!!permisos && !permisos.soloLee}
         onCerrar={() => setForm((f) => ({ ...f, abierto: false }))}
         onGuardar={guardarForm}
         onBorrar={borrar}
+        onEstado={cambiarEstado}
       />
     </div>
   );
