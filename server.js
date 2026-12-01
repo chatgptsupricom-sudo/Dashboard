@@ -337,6 +337,29 @@ app.prepare().then(() => {
   console.log("> Cron programado: rotación de inventario, todos los días 6:30 (America/Caracas)");
 
   // ==========================================
+  // COMPETENCIA EN REDES (lib/marketing/competencia.ts)
+  // ==========================================
+
+  // Todos los días 6:15: foto de Instagram de cada cuenta que se sigue.
+  cron.schedule(
+    "15 6 * * *",
+    async () => {
+      try {
+        const response = await fetch(`http://localhost:${PORT}/api/cron/competencia-redes`, {
+          headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+        });
+        const data = await response.json();
+        if (response.ok) console.log("Competencia en redes:", data);
+        else console.error("Fallo la foto de Competencia en redes:", data);
+      } catch (error) {
+        console.error("Error de red en Competencia en redes:", error.message);
+      }
+    },
+    { scheduled: true, timezone: "America/Caracas" },
+  );
+  console.log("> Cron programado: Competencia en redes, todos los días 6:15 (America/Caracas)");
+
+  // ==========================================
   // HISTORIAL DEL CREDITO DE LOS CLIENTES (lib/cxc/historialCredito.ts)
   // ==========================================
 

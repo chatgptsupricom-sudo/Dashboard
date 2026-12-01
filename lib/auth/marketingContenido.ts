@@ -18,7 +18,7 @@ export function esRolMarketingContenido(rol: unknown): boolean {
 }
 
 /** Páginas de /adminleads que puede abrir (el resto es de Leads). */
-export const RUTAS_MARKETING_CONTENIDO = /\/adminleads\/(vista-custom|frecuencia-cpm|banco-imagenes|material-pop|dashboard|catalogo)(\/|$)/;
+export const RUTAS_MARKETING_CONTENIDO = /\/adminleads\/(vista-custom|frecuencia-cpm|banco-imagenes|material-pop|dashboard|catalogo|competencia)(\/|$)/;
 
 /** Adonde entra al iniciar sesión (y adonde vuelve si abre algo de Leads). */
 export const INICIO_MARKETING_CONTENIDO = "/adminleads/vista-custom";

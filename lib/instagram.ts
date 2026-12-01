@@ -275,6 +275,36 @@ export async function fichaInstagram(
   }
 }
 
+/**
+ * Datos públicos de otra cuenta para Competencia en redes (lib/marketing/competencia.ts): perfil y sus
+ * últimas 25 publicaciones con me gusta (no viene si los oculta) y comentarios. Sin alcance ni vistas:
+ * Instagram no los da de cuentas ajenas. `usuario` ya validado (normalizarUsuario).
+ */
+export async function cuentaCompetencia(
+  igUserId: string,
+  usuario: string,
+): Promise<{ cuenta: { usuario: string; nombre: string; foto: string | null; seguidores: number; publicaciones: number; media: any[] } | null; motivo: string }> {
+  try {
+    const data = await graphGet(igUserId, {
+      fields: `business_discovery.username(${usuario}){username,name,profile_picture_url,followers_count,media_count,media.limit(25){id,timestamp,media_type,like_count,comments_count,permalink,caption,media_url,thumbnail_url}}`,
+    });
+    const b = data.business_discovery || {};
+    return {
+      cuenta: {
+        usuario: String(b.username || usuario),
+        nombre: String(b.name || ""),
+        foto: b.profile_picture_url ? String(b.profile_picture_url) : null,
+        seguidores: parseInt(b.followers_count) || 0,
+        publicaciones: parseInt(b.media_count) || 0,
+        media: b.media?.data || [],
+      },
+      motivo: "",
+    };
+  } catch (err: any) {
+    return { cuenta: null, motivo: err?.message || "No se pudo leer la cuenta de Instagram" };
+  }
+}
+
 const EMPTY_METRICS: IgAccountMetrics = {
   views: 0,
   reach: 0,
