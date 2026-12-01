@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireRoles } from "@/lib/auth/roles";
+import { respuestaSedeNoPermitida, sedeDelToken } from "@/lib/auth/sedeRol";
 import { cobranzaPorVendedor } from "@/lib/cxc/cobranzaVendedores";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,10 @@ export async function GET(request: NextRequest) {
     const rol = String(auth.payload.role || "").toLowerCase().trim();
     const sp = request.nextUrl.searchParams;
     const param = parseInt(sp.get("company_id") || "", 10);
-    const companyId = rol === "superadmin" && Number.isFinite(param) ? param : Number(auth.payload.cids) || 9;
+    // Sin `cids` válido, Gerencia/Operaciones no ve nada (antes caía en Valencia).
+    const propia = sedeDelToken(auth.payload);
+    const companyId = rol === "superadmin" ? (Number.isFinite(param) ? param : propia ?? 9) : propia;
+    if (companyId === null) return respuestaSedeNoPermitida();
 
     const now = new Date();
     const mesParam = sp.get("mes") || "";

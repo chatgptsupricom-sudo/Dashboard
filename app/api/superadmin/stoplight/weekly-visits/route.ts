@@ -1,5 +1,6 @@
 import { query } from "@/lib/db";
 import { ROLES_BI } from "@/lib/auth/inteligenciaNegocio";
+import { respuestaSedeNoPermitida, sedeFijaPorRol } from "@/lib/auth/sedeRol";
 import { jwtVerify } from "jose";
 import { NextRequest, NextResponse } from "next/server";
 import { writeFile, unlink, mkdir } from "fs/promises";
@@ -86,7 +87,11 @@ export async function GET(request: NextRequest) {
     const url = new URL(request.url);
     const companyIdParam = url.searchParams.get("company_id");
     const mesParam = url.searchParams.get("mes");
-    const companyId = companyIdParam ? parseInt(companyIdParam, 10) : (payload.cids as number);
+    // Gerencia, Operaciones y CxC leen solo su sede, como el Stoplight
+    // (`empresaFija`); antes `?company_id=` dejaba ver las de otra sede.
+    const fija = sedeFijaPorRol(payload);
+    if (fija === null) return respuestaSedeNoPermitida();
+    const companyId = fija ?? (companyIdParam ? parseInt(companyIdParam, 10) : (payload.cids as number));
 
     const now = new Date();
     const mes = mesParam || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -139,10 +144,10 @@ export async function POST(request: NextRequest) {
     const client_name = formData.get("client_name") as string;
     const is_prospect = formData.get("is_prospect") === "true";
     const visit_date = formData.get("visit_date") as string;
-    // El gerente de operaciones no elige sede en el Stoplight: va a la suya.
-    const company_id = userRole === "gerente de operaciones"
-      ? Number(payload.cids)
-      : parseInt(formData.get("company_id") as string, 10);
+    // Gerencia, Operaciones y CxC no eligen sede en el Stoplight: va a la suya.
+    const fija = sedeFijaPorRol(payload);
+    if (fija === null) return respuestaSedeNoPermitida();
+    const company_id = fija ?? parseInt(formData.get("company_id") as string, 10);
 
     if (!seller_name || !client_name || !visit_date || !company_id) {
       return NextResponse.json({ error: "Faltan campos obligatorios" }, { status: 400 });
@@ -188,7 +193,8 @@ export async function DELETE(request: NextRequest) {
 
     const existing = await query(`SELECT photo_url, company_id FROM weekly_visits WHERE id = ?`, [id]);
     const row = existing.rows?.[0];
-    if (userRole === "gerente de operaciones" && row && Number(row.company_id) !== Number(payload.cids)) {
+    const fija = sedeFijaPorRol(payload);
+    if (fija !== undefined && row && Number(row.company_id) !== fija) {
       return NextResponse.json({ error: "Permisos insuficientes" }, { status: 403 });
     }
     if (row?.photo_url) {

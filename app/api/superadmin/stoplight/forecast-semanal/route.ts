@@ -1,6 +1,7 @@
 import { query } from "@/lib/db";
 import { ROL_BI } from "@/lib/auth/inteligenciaNegocio";
 import { requireRoles } from "@/lib/auth/roles";
+import { respuestaSedeNoPermitida, sedeFijaPorRol } from "@/lib/auth/sedeRol";
 import { NextRequest, NextResponse } from "next/server";
 
 const COMPANY_MAP: Record<string, number> = { valencia: 9, caracas: 10, panama: 7 };
@@ -39,7 +40,10 @@ export async function GET(request: NextRequest) {
     const mes = searchParams.get("mes") || "";
     const semanaIndex = searchParams.get("semana_index");
 
-    const companyId = COMPANY_MAP[empresa] || 9;
+    // Gerencia y Operaciones leen solo su sede (antes `?empresa=` elegía otra).
+    const fija = sedeFijaPorRol(auth.payload);
+    if (fija === null) return respuestaSedeNoPermitida();
+    const companyId = fija ?? (COMPANY_MAP[empresa] || 9);
 
     await ensureTable();
 
@@ -96,7 +100,10 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const { empresa, mes, semana_index, reunion_realizada, forecast_actualizado, quiebres_revisados, decisiones_registradas, notas } = body;
 
-    const companyId = COMPANY_MAP[empresa] || 9;
+    // Gerencia y Operaciones escriben solo en su sede.
+    const fija = sedeFijaPorRol(auth.payload);
+    if (fija === null) return respuestaSedeNoPermitida();
+    const companyId = fija ?? (COMPANY_MAP[empresa] || 9);
 
     await query(
       `INSERT INTO forecast_checklist (company_id, mes, semana_index, reunion_realizada, forecast_actualizado, quiebres_revisados, decisiones_registradas, notas)
