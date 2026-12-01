@@ -116,6 +116,7 @@ export const rolePermissions: RolePermissions = {
       "material_pop", // Inventario de Material POP (solo AdminLeads Valencia)
       "competencia_redes", // Competencia en redes: Instagram propio vs competidores (lib/marketing/competencia.ts)
       "kpi_contenido",
+      "clientes_marketing",
       "organigrama", // Organigrama y actividades de cada cargo (también rol Procesos)
       "flujogramas", // Flujogramas de procesos (también rol Procesos)
       "gerencia_marca", // Lo que ve cada Gerente de Marca y a quién se le asigna cada marca
@@ -225,6 +226,7 @@ export const rolePermissions: RolePermissions = {
       "frecuencia_cpm",
       "competencia_redes",
       "kpi_contenido",
+      "clientes_marketing",
       "material_pop", // Inventario de Material POP (solo AdminLeads Valencia)
     ],
   },
@@ -242,6 +244,7 @@ export const rolePermissions: RolePermissions = {
       "frecuencia_cpm",
       "competencia_redes",
       "kpi_contenido",
+      "clientes_marketing",
       "banco_imagenes",
       "material_pop",
       "sales_dashboard", // Rotación de productos (/adminleads/dashboard)
