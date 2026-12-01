@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ROL_BI } from "@/lib/auth/inteligenciaNegocio";
 import { query } from "@/lib/db";
 import { requireRoles } from "@/lib/auth/roles";
-import { productosParaFrecuencia, sedeDeUsuario } from "@/lib/customView/inventarioOdoo";
+import { productosParaFrecuenciaSedes, sedesDeUsuario } from "@/lib/customView/inventarioOdoo";
 import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 /**
@@ -82,9 +82,10 @@ export function rutasFrecuenciaMarca(marca: string, nombreOdoo: string) {
   async function catalogo(request: NextRequest) {
     const auth = await requireRoles(request, ROLES);
     if (auth.error) return auth.error;
-    const companyId = sedeDeUsuario(auth.payload?.cids);
+    const sedes = sedesDeUsuario(auth.payload);
+    const companyId = sedes[0];
     // Todo el portafolio, también lo agotado: el HTML actualiza el stock de cada SKU que recibe.
-    const products = await productosParaFrecuencia([["spiff_brand_id.name", "ilike", nombreOdoo]], companyId, {
+    const products = await productosParaFrecuenciaSedes([["spiff_brand_id.name", "ilike", nombreOdoo]], sedes, {
       soloConStock: false,
       limite: 3000,
     });

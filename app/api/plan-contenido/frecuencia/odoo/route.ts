@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ROL_BI } from "@/lib/auth/inteligenciaNegocio";
 import { requireRoles } from "@/lib/auth/roles";
-import { productosParaFrecuencia, sedeDeUsuario } from "@/lib/customView/inventarioOdoo";
+import { productosParaFrecuenciaSedes, sedesDeUsuario } from "@/lib/customView/inventarioOdoo";
 import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
     : [];
   if (!filtro.length) return NextResponse.json({ error: "Tipo de busqueda invalido" }, { status: 400 });
 
-  const products = await productosParaFrecuencia(filtro, sedeDeUsuario(auth.payload?.cids));
+  const products = await productosParaFrecuenciaSedes(filtro, sedesDeUsuario(auth.payload));
   if (!products) return NextResponse.json({ error: "No se pudo conectar con Odoo" }, { status: 502 });
   return NextResponse.json({ products });
 }

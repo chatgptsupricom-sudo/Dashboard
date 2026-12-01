@@ -6,7 +6,7 @@ import { esFacturaEspecial } from "@/lib/recepcion/flujo";
 import { CARACAS, VALENCIA, claveProducto, fraccionDeRenglon } from "@/lib/recepcion/repartoSedes";
 import { asegurarTablasReparto, fraccionesCaracas } from "@/lib/recepcion/repartoSedesDatos";
 import { NextRequest, NextResponse } from "next/server";
-import { ROL_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
+import { ROL_MARKETING_CONTENIDO, esRolMarketingContenido } from "@/lib/auth/marketingContenido";
 import { estadoFlyers, type EstadoFlyer } from "@/lib/banco-imagenes/solicitudes";
 import { callOdooRPC } from "@/lib/odoo";
 
@@ -116,7 +116,9 @@ export async function GET(request: NextRequest) {
 
   const rol = String(auth.payload?.role || "").toLowerCase().trim();
   const sede =
-    rol === "superadmin" ? Number(request.nextUrl.searchParams.get("cids") || VALENCIA) : Number(auth.payload?.cids);
+    rol === "superadmin" || esRolMarketingContenido(rol)
+      ? Number(request.nextUrl.searchParams.get("cids") || VALENCIA)
+      : Number(auth.payload?.cids);
   if (!SEDES_LLEGADAS.includes(sede)) {
     return NextResponse.json({ error: "Solo para Valencia y Caracas" }, { status: 403 });
   }

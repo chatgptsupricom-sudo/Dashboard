@@ -1,5 +1,6 @@
 import { almacenSede } from "@/lib/compras/datosOdoo";
 import { callOdooRPC } from "@/lib/odoo";
+import { esRolMarketingContenido } from "@/lib/auth/marketingContenido";
 
 /**
  * Productos vendibles de Odoo para los HTML de Frecuencia CPM, con el stock y
@@ -66,3 +67,35 @@ export async function productosParaFrecuencia(filtro: any[], companyId: number, 
 const SEDES = [9, 10, 7];
 /** Sede del usuario (superadmin y sin sede: Valencia). */
 export const sedeDeUsuario = (cids: unknown) => (SEDES.includes(Number(cids)) ? Number(cids) : 9);
+
+/** Sedes cuyo stock ve el usuario: Marketing y Contenido, Valencia y Caracas juntas. */
+export function sedesDeUsuario(payload: any): number[] {
+  return esRolMarketingContenido(payload?.role) ? [9, 10] : [sedeDeUsuario(payload?.cids)];
+}
+
+/**
+ * `productosParaFrecuencia` de varias sedes: existencia y reservado sumados,
+ * precio de la primera sede que lo tiene. Con una sede, lo mismo de siempre.
+ */
+export async function productosParaFrecuenciaSedes(
+  filtro: any[],
+  companyIds: number[],
+  opciones: { soloConStock?: boolean; limite?: number } = {},
+) {
+  if (companyIds.length === 1) return productosParaFrecuencia(filtro, companyIds[0], opciones);
+  const porSede = await Promise.all(companyIds.map((c) => productosParaFrecuencia(filtro, c, opciones)));
+  if (porSede.some((l) => l === null)) return null;
+  const juntos = new Map<number, NonNullable<(typeof porSede)[number]>[number]>();
+  for (const lista of porSede) {
+    for (const p of lista!) {
+      const ya = juntos.get(p.id);
+      if (!ya) juntos.set(p.id, { ...p });
+      else {
+        ya.stock += p.stock;
+        ya.reservado += p.reservado;
+        if (!ya.price) ya.price = p.price;
+      }
+    }
+  }
+  return [...juntos.values()].sort((a, b) => b.stock - a.stock).slice(0, opciones.limite ?? 500);
+}
