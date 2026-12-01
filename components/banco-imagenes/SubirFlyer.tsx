@@ -4,6 +4,15 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, Search, X } from "lucide-react";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/lib/stores/auth.store";
+import type { TrabajoDiseno } from "@/lib/banco-imagenes/solicitudes";
+import {
+  ETIQUETA_TIPO_FLYER,
+  errorPromo,
+  paisDeCids,
+  type PaisBanco,
+  type TipoFlyerBanco,
+} from "@/lib/banco-imagenes/tiposFlyer";
 
 interface OdooProduct {
   id: number;
@@ -22,7 +31,16 @@ export interface Vinculo {
   nombre: string;
   marca: string | null;
   categoria: string | null;
+  /** Desde «Por diseñar»: trae tipo, país y promoción, y el ítem que queda hecho. */
+  trabajo?: TrabajoDiseno;
 }
+
+const PAISES: [PaisBanco, string][] = [
+  ["VE", "Venezuela"],
+  ["PA", "Panamá"],
+  ["AMBOS", "Ambos"],
+];
+const promoVacia = { precio: "", desde: "", hasta: "" };
 
 const campo = "h-10 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm";
 const vacio = { odoo_product_id: null as number | null, product_code: "", model: "", brand: "", category: "", price: "" };
@@ -107,6 +125,13 @@ export function SubirFlyer({
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const elegido = useRef(false);
+  const { user } = useAuthStore();
+  const [tipo, setTipo] = useState<TipoFlyerBanco>("generico");
+  // null = el de por defecto: Ambos para «De marca», si no el país de la sesión.
+  const [pais, setPais] = useState<PaisBanco | null>(null);
+  const [titulo, setTitulo] = useState("");
+  const [promo, setPromo] = useState(promoVacia);
+  const paisEfectivo: PaisBanco = pais ?? (tipo === "marca" ? "AMBOS" : paisDeCids(user?.cids));
 
   // Al abrir: rellenado con el producto de la solicitud, o vacío.
   useEffect(() => {
@@ -115,6 +140,11 @@ export function SubirFlyer({
     setArchivo(null);
     setPreview("");
     setResultados([]);
+    const t = vinculo?.trabajo;
+    setTipo(t ? (t.tipoFlyer === "promocional" ? "promocional" : t.tipo === "flyer_marca" ? "marca" : "generico") : "generico");
+    setPais(t ? t.pais : null);
+    setTitulo(t?.tipo === "flyer_marca" ? t.nombre : "");
+    setPromo(t ? { precio: t.precioPromo || "", desde: t.vigenteDesde || "", hasta: t.vigenteHasta || "" } : promoVacia);
     if (!vinculo) {
       setForm(vacio);
       setQ("");
@@ -213,6 +243,11 @@ export function SubirFlyer({
   async function guardar() {
     if (!archivo) return setError("Falta la imagen del flyer");
     if (!usuario) return setError("No se pudo leer tu usuario: recarga la página");
+    if (tipo === "marca" && !titulo.trim()) return setError("Escribe el título del flyer de marca");
+    if (tipo === "promocional") {
+      const e = errorPromo({ precio: promo.precio, desde: promo.desde || null, hasta: promo.hasta || null, condiciones: "" });
+      if (e) return setError(e);
+    }
     setGuardando(true);
     setError(null);
     try {
@@ -225,6 +260,15 @@ export function SubirFlyer({
       if (form.brand) fd.append("brand", form.brand);
       if (form.category) fd.append("category", form.category);
       if (form.price) fd.append("price", form.price);
+      fd.append("tipo", tipo);
+      fd.append("pais", paisEfectivo);
+      if (tipo === "marca") fd.append("titulo", titulo.trim());
+      if (tipo === "promocional") {
+        fd.append("precio_promo", promo.precio.trim());
+        if (promo.desde) fd.append("vigente_desde", promo.desde);
+        fd.append("vigente_hasta", promo.hasta);
+      }
+      if (vinculo?.trabajo?.itemId) fd.append("solicitud_item_id", String(vinculo.trabajo.itemId));
       const r = await fetch("/api/adminleads/banco-imagenes", { method: "POST", body: fd });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || !d.success) return setError(d?.error || "No se pudo guardar el flyer");
@@ -235,6 +279,28 @@ export function SubirFlyer({
       setGuardando(false);
     }
   }
+
+  const opciones = <T extends string>(etiqueta: string, valores: [T, string][], valor: T, poner: (v: T) => void) => (
+    <div className="grid gap-1.5">
+      <span className="text-[13px] font-semibold">{etiqueta}</span>
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label={etiqueta}>
+        {valores.map(([v, t]) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={valor === v}
+            onClick={() => poner(v)}
+            className={cn(
+              "h-[34px] rounded-full border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-600",
+              valor === v && "border-transparent bg-blue-600 text-white",
+            )}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 
   const fila = (k: keyof typeof vacio, etiqueta: string, tipo = "text") => (
     <div className="grid gap-1.5">
@@ -334,6 +400,65 @@ export function SubirFlyer({
               </div>
             )}
           </div>
+
+          {opciones("Tipo", Object.entries(ETIQUETA_TIPO_FLYER) as [TipoFlyerBanco, string][], tipo, setTipo)}
+          {opciones("País", PAISES, paisEfectivo, setPais)}
+
+          {tipo === "marca" && (
+            <div className="grid gap-1.5">
+              <label htmlFor="sf-titulo" className="text-[13px] font-semibold">
+                Título
+              </label>
+              <input
+                id="sf-titulo"
+                value={titulo}
+                onChange={(e) => setTitulo(e.target.value)}
+                placeholder="Ej: Línea gamer ASUS"
+                className={campo}
+              />
+            </div>
+          )}
+
+          {tipo === "promocional" && (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="col-span-2 grid gap-1.5">
+                <label htmlFor="sf-promo" className="text-[13px] font-semibold">
+                  Precio de oferta
+                </label>
+                <input
+                  id="sf-promo"
+                  value={promo.precio}
+                  onChange={(e) => setPromo((p) => ({ ...p, precio: e.target.value }))}
+                  placeholder="Ej: 199,99"
+                  className={campo}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <label htmlFor="sf-desde" className="text-[13px] font-semibold">
+                  Vigente desde
+                </label>
+                <input
+                  id="sf-desde"
+                  type="date"
+                  value={promo.desde}
+                  onChange={(e) => setPromo((p) => ({ ...p, desde: e.target.value }))}
+                  className={campo}
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <label htmlFor="sf-hasta" className="text-[13px] font-semibold">
+                  Vigente hasta
+                </label>
+                <input
+                  id="sf-hasta"
+                  type="date"
+                  value={promo.hasta}
+                  onChange={(e) => setPromo((p) => ({ ...p, hasta: e.target.value }))}
+                  className={campo}
+                />
+              </div>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-2.5">
             {fila("model", "Modelo")}

@@ -15,11 +15,23 @@ import DescargaMultiple from "@/components/banco-imagenes/DescargaMultiple";
 import { EditorFlyer, dinero, type ProductImage } from "@/components/banco-imagenes/EditorFlyer";
 import { armarFlyer, descargarFlyer } from "@/lib/banco-imagenes/descargas";
 import { cn } from "@/lib/utils";
+import { useAuthStore } from "@/lib/stores/auth.store";
+import { ETIQUETA_TIPO_FLYER, type PaisBanco, type TipoFlyerBanco } from "@/lib/banco-imagenes/tiposFlyer";
 
 export const SOMBRA = "shadow-[0_1px_2px_rgba(15,23,42,.04),0_10px_30px_rgba(15,23,42,.06)]";
 const chip =
   "inline-flex h-[34px] items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-600";
 const chipOn = "border-transparent bg-blue-600 text-white";
+
+/** Lo que trae la API además de lo del editor (banco en los dos países). */
+type Flyer = ProductImage & {
+  tipo?: TipoFlyerBanco;
+  pais?: PaisBanco;
+  titulo?: string | null;
+  precio_promo?: string | null;
+  vigente_hasta?: string | null;
+};
+const fechaDia = (s: string) => s.slice(0, 10).split("-").reverse().join("-");
 
 const esNuevo = (fecha: string) => Date.now() - new Date(String(fecha).replace(" ", "T")).getTime() < 7 * 86400000;
 
@@ -47,7 +59,14 @@ export function GaleriaFlyers({
   /** Lo que va debajo de la galería; recibe cuántos flyers salieron. */
   pie?: (total: number) => ReactNode;
 }) {
-  const [imagenes, setImagenes] = useState<ProductImage[]>([]);
+  const { user } = useAuthStore();
+  const rol = String(user?.role || "").toLowerCase().trim();
+  // Al vendedor el servidor le deja solo su país y sin promociones vencidas.
+  const vendedor = rol === "vendedor" || rol === "seller";
+  const [tipo, setTipo] = useState<TipoFlyerBanco | "">("");
+  const [pais, setPais] = useState<"" | "VE" | "PA">("");
+  const [vencidos, setVencidos] = useState(false);
+  const [imagenes, setImagenes] = useState<Flyer[]>([]);
   const [cargando, setCargando] = useState(true);
   const [total, setTotal] = useState(0);
   const [pagina, setPagina] = useState(1);
@@ -76,7 +95,7 @@ export function GaleriaFlyers({
       .catch(() => {});
   }, [recarga, recargaPropia]);
 
-  useEffect(() => setPagina(1), [busqueda, marca, categoria, soloPrecio, orden]);
+  useEffect(() => setPagina(1), [busqueda, marca, categoria, soloPrecio, orden, tipo, pais, vencidos]);
 
   useEffect(() => {
     const p = new URLSearchParams({ page: String(pagina), limit: "24", orden });
@@ -84,6 +103,9 @@ export function GaleriaFlyers({
     if (marca) p.set("brand", marca);
     if (categoria) p.set("category", categoria);
     if (soloPrecio) p.set("precio", admin ? "sin" : "con");
+    if (tipo) p.set("tipo", tipo);
+    if (!vendedor && pais) p.set("pais", pais);
+    if (!vendedor && vencidos) p.set("vencidos", "1");
     let vigente = true;
     setCargando(true);
     // Un tecleo rápido no dispara una consulta por letra.
@@ -103,7 +125,7 @@ export function GaleriaFlyers({
       vigente = false;
       clearTimeout(t);
     };
-  }, [pagina, busqueda, marca, categoria, soloPrecio, orden, admin, recarga, recargaPropia]);
+  }, [pagina, busqueda, marca, categoria, soloPrecio, orden, admin, recarga, recargaPropia, tipo, pais, vencidos, vendedor]);
 
   const alternar = (img: ProductImage) =>
     setSeleccion((prev) => {
@@ -152,6 +174,9 @@ export function GaleriaFlyers({
   if (busqueda.trim()) activos.push(["q", `“${busqueda.trim()}”`, onQuitarBusqueda]);
   if (marca) activos.push(["marca", marca, () => setMarca("")]);
   if (categoria) activos.push(["categoria", categoria, () => setCategoria("")]);
+  if (tipo) activos.push(["tipo", ETIQUETA_TIPO_FLYER[tipo], () => setTipo("")]);
+  if (pais) activos.push(["pais", pais === "PA" ? "Panamá" : "Venezuela", () => setPais("")]);
+  if (vencidos) activos.push(["vencidos", "Con promociones vencidas", () => setVencidos(false)]);
   if (soloPrecio) activos.push(["precio", admin ? "Sin precio" : "Con precio", () => setSoloPrecio(false)]);
   const titulo = [marca, categoria].filter(Boolean).join(", ") || (busqueda.trim() ? "Resultados de la búsqueda" : "Todos los flyers");
 
@@ -195,6 +220,30 @@ export function GaleriaFlyers({
           ))}
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <span className="w-full flex-none text-xs font-semibold text-slate-400 sm:w-[72px]">Tipo</span>
+          {(["", "generico", "promocional", "marca"] as const).map((t) => (
+            <button key={t || "todos"} type="button" aria-pressed={tipo === t} onClick={() => setTipo(t)} className={cn(chip, tipo === t && chipOn)}>
+              {t ? ETIQUETA_TIPO_FLYER[t] : "Todos"}
+            </button>
+          ))}
+          {!vendedor && (
+            <>
+              <span className="ml-2 text-xs font-semibold text-slate-400">País</span>
+              {(
+                [
+                  ["", "Todos"],
+                  ["VE", "Venezuela"],
+                  ["PA", "Panamá"],
+                ] as const
+              ).map(([v, t]) => (
+                <button key={v || "todos"} type="button" aria-pressed={pais === v} onClick={() => setPais(v)} className={cn(chip, pais === v && chipOn)}>
+                  {t}
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <div className="flex flex-wrap items-center gap-1.5 text-[13px] text-slate-500">
             {activos.length === 0 ? (
               <span>Elige una marca o categoría, o escribe arriba.</span>
@@ -221,6 +270,17 @@ export function GaleriaFlyers({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+            {!vendedor && (
+              <label className="inline-flex cursor-pointer select-none items-center gap-2 text-[13px] text-slate-500">
+                <input
+                  type="checkbox"
+                  checked={vencidos}
+                  onChange={(e) => setVencidos(e.target.checked)}
+                  className="h-4 w-4 accent-blue-600"
+                />
+                Ver promociones vencidas
+              </label>
+            )}
             <label className="inline-flex cursor-pointer select-none items-center gap-2 text-[13px] text-slate-500">
               <input
                 type="checkbox"
@@ -325,6 +385,24 @@ export function GaleriaFlyers({
                       {conPrecio ? dinero(Number(img.price)) : "Sin precio"}
                     </span>
                   </div>
+                  {(img.tipo === "promocional" || img.tipo === "marca" || (img.pais && img.pais !== "AMBOS")) && (
+                    <div className="flex flex-wrap gap-1 px-3.5 pt-3">
+                      {img.tipo === "promocional" && (
+                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-700">
+                          Promocional{img.precio_promo ? ` ${img.precio_promo}` : ""}
+                          {img.vigente_hasta ? `, hasta ${fechaDia(img.vigente_hasta)}` : ""}
+                        </span>
+                      )}
+                      {img.tipo === "marca" && (
+                        <span className="max-w-full truncate rounded-full bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-600">
+                          De marca{img.titulo ? `: ${img.titulo}` : ""}
+                        </span>
+                      )}
+                      {img.pais && img.pais !== "AMBOS" && (
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">{img.pais}</span>
+                      )}
+                    </div>
+                  )}
                   <div className="grid gap-0.5 px-3.5 pb-1 pt-3">
                     <b className="truncate text-sm font-semibold text-slate-900" title={img.model || ""}>
                       {img.model || img.product_code || "Flyer"}
