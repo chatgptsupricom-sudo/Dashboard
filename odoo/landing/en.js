@@ -3,6 +3,7 @@
    con el valor de la pantalla (y se traducen si también están aquí). Para corregir una traducción, se cambia aquí;
    para un texto nuevo de la tienda, se agrega su línea. No van nombres de productos ni lo que se le manda al vendedor. */
 window.SUPRICOM_I18N && window.SUPRICOM_I18N.cargar({
+    "Modo privado": "Private mode",
     "¡Hola! Soy Supri. Entra y te muestro tus pedidos y facturas.": "Hi! I'm Supri. Sign in and I'll show you your orders and invoices.",
     "Escribe el correo de tu empresa.": "Type your company email.",
     "¡Perfecto! Ahora tu contraseña.": "Perfect! Now your password.",
