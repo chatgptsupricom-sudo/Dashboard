@@ -1140,7 +1140,7 @@
         try {
             const r = await fetch(`${apiClientes}/clientes/cotizacion`, {
                 method: "POST", credentials: "omit",
-                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+                headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, "X-Idioma": (window.SUPRICOM_I18N && window.SUPRICOM_I18N.idioma) === "en" ? "en" : "es" },
                 body: JSON.stringify({ sede: SEDE.id, clave: claveEnvio, nota: notaDirecto.value, lineas: [...cotizacion].map(([codigo, cantidad]) => ({ codigo, cantidad })) }),
             });
             const d = await r.json().catch(() => ({}));

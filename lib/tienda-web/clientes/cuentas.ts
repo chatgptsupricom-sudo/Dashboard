@@ -11,6 +11,10 @@
  *   `tienda-cliente`), con la versión de la cuenta: cambiar la contraseña cierra las sesiones abiertas.
  *
  * Tablas `tienda_clientes` y `tienda_codigos` (se crean solas). Se escribe con `db.execute` directo.
+ *
+ * Idioma: la tienda manda `X-Idioma: es|en` (idioma.js) en cada llamada de Mi cuenta. Se guarda en
+ * `tienda_clientes.idioma` (el último con que entró) y en `tienda_codigos.idioma`, y con él salen sus correos
+ * (código, avisos de pedidos, reclamos; los flujos de n8n eligen el texto). Columnas que se agregan solas.
  */
 import crypto from "crypto";
 import { promisify } from "util";
@@ -56,9 +60,27 @@ function asegurarTablas(): Promise<void> {
           KEY idx_correo (correo, creado_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
+      // Columnas que se agregaron después (idioma de los correos).
+      for (const [tabla, col, def] of [["tienda_clientes", "idioma", "VARCHAR(5) NULL"], ["tienda_codigos", "idioma", "VARCHAR(5) NULL"]] as const) {
+        const [cols]: any = await db.query(`SHOW COLUMNS FROM ${tabla} LIKE '${col}'`);
+        if (!cols?.length) await db.execute(`ALTER TABLE ${tabla} ADD COLUMN ${col} ${def}`);
+      }
     })().catch((e) => { tablasListas = null; throw e; });
   }
   return tablasListas;
+}
+
+export type Idioma = "es" | "en";
+/** El idioma que pidió la tienda (`X-Idioma`). null = no lo mandó (no se cambia lo guardado). */
+export function idiomaPedido(request: Request): Idioma | null {
+  const v = (request.headers.get("x-idioma") || "").trim().toLowerCase();
+  return v === "en" ? "en" : v === "es" ? "es" : null;
+}
+/** El idioma de los correos de un cliente: el último con que usó Mi cuenta (español si nunca lo dijo). */
+export async function idiomaDeCorreo(correo: string): Promise<Idioma> {
+  await asegurarTablas();
+  const [filas]: any = await db.execute("SELECT idioma FROM tienda_clientes WHERE correo = ?", [correo]);
+  return filas?.[0]?.idioma === "en" ? "en" : "es";
 }
 
 /* ------------------------------------------------------------------ Contraseñas */
@@ -88,7 +110,7 @@ export type ResultadoCodigo = "enviado" | "no-es-cliente" | "muchos";
  * ruta no le dice si el correo es de un cliente); aquí se distingue para el registro del servidor.
  * Hasta 3 códigos por correo cada hora; uno nuevo anula los anteriores.
  */
-export async function pedirCodigo(correo: string, ip: string): Promise<ResultadoCodigo> {
+export async function pedirCodigo(correo: string, ip: string, idioma: Idioma | null = null): Promise<ResultadoCodigo> {
   await asegurarTablas();
   const acceso = await accesoPorCorreo(correo);
   if (!acceso) return "no-es-cliente";
@@ -100,9 +122,9 @@ export async function pedirCodigo(correo: string, ip: string): Promise<Resultado
   await db.execute("UPDATE tienda_codigos SET usado_at = NOW(), codigo_envio = NULL WHERE correo = ? AND usado_at IS NULL", [correo]);
   const codigo = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
   const [res]: any = await db.execute(
-    `INSERT INTO tienda_codigos (correo, nombre, codigo_hash, codigo_envio, expira_at, ip)
-     VALUES (?, ?, ?, ?, NOW() + INTERVAL 15 MINUTE, ?)`,
-    [correo, (cliente.nombre || cliente.empresa).slice(0, 160), hashCodigo(correo, codigo), codigo, ip.slice(0, 64)],
+    `INSERT INTO tienda_codigos (correo, nombre, codigo_hash, codigo_envio, expira_at, ip, idioma)
+     VALUES (?, ?, ?, ?, NOW() + INTERVAL 15 MINUTE, ?, ?)`,
+    [correo, (cliente.nombre || cliente.empresa).slice(0, 160), hashCodigo(correo, codigo), codigo, ip.slice(0, 64), idioma || (await idiomaDeCorreo(correo))],
   );
   avisarCodigo(Number(res?.insertId));
   return "enviado";
@@ -154,8 +176,8 @@ async function firmarSesion(id: number, version: number, recordar: boolean): Pro
     .sign(claveSesion());
 }
 
-/** `rol`: titular (correo de su ficha en Odoo) o el permiso con que lo invitaron (tipos.ts `puede`). */
-export interface SesionCliente { id: number; correo: string; cliente: ClienteOdoo; rol: RolCliente }
+/** `rol`: titular (correo de su ficha en Odoo) o el permiso con que lo invitaron (tipos.ts `puede`). `idioma`: el de sus correos. */
+export interface SesionCliente { id: number; correo: string; cliente: ClienteOdoo; rol: RolCliente; idioma: Idioma }
 
 /**
  * La cuenta de un token (header `Authorization: Bearer`). null = sin sesión, vencida, cerrada por cambio
@@ -168,11 +190,19 @@ export async function sesionDe(request: Request): Promise<SesionCliente | null> 
     const { payload } = await jwtVerify(token, claveSesion(), { audience: AUDIENCIA });
     const id = Number(payload.sub);
     await asegurarTablas();
-    const [filas]: any = await db.execute("SELECT id, correo, version FROM tienda_clientes WHERE id = ?", [id]);
+    const [filas]: any = await db.execute("SELECT id, correo, version, idioma FROM tienda_clientes WHERE id = ?", [id]);
     const c = filas?.[0];
     if (!c || Number(c.version) !== Number(payload.v)) return null;
     const acceso = await accesoPorCorreo(String(c.correo));
-    return acceso ? { id, correo: String(c.correo), cliente: acceso.cliente, rol: acceso.rol } : null;
+    if (!acceso) return null;
+    // El idioma con que usa la tienda ahora: el de sus próximos correos.
+    const pedido = idiomaPedido(request);
+    let idioma: Idioma = c.idioma === "en" ? "en" : "es";
+    if (pedido && pedido !== c.idioma) {
+      await db.execute("UPDATE tienda_clientes SET idioma = ? WHERE id = ?", [pedido, id]);
+      idioma = pedido;
+    }
+    return { id, correo: String(c.correo), cliente: acceso.cliente, rol: acceso.rol, idioma };
   } catch {
     return null;
   }
