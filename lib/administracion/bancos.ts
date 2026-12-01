@@ -18,7 +18,6 @@ import {
   DIAS_CRUCE_EXACTO,
   cuentaSugerida,
   emparejarViejas,
-  esComision,
   errorPagos,
   errorPeriodo,
   leerFilasExcel,
@@ -1135,10 +1134,11 @@ export type Destino =
  * Transferencia interna entre cuentas propias: Odoo la deja en tres asientos con la
  * misma referencia («TRANSF/nnnnn - Send», «- Receive» y «- Exchange Diff») contra la
  * Cuenta Transitoria Diferencial Cambiario, que suma cero en Bs y en USD. Si se corrige
- * el monto de una pata (`ajustarMontoEnOdoo`), la transitoria queda con esa diferencia
- * en Bs (el USD sigue en cero, la tasa no cambia): se pasa al asiento de diferencial de
- * la misma transferencia, sin tocar su USD (Valencia, TRANSF/00001 nov-2026: Bs 1,55).
- * Sin asiento de diferencial, con USD descuadrado o si Odoo no lo deja, devuelve un aviso.
+ * el monto de una pata (`ajustarMontoEnOdoo`, a la misma tasa), la transitoria queda con
+ * esa diferencia en Bs y su equivalente en USD: las dos pasan al asiento de diferencial de
+ * la misma transferencia (Valencia, TRANSF/00001 nov-2026: Bs 1,55; TRANSF/00013: Bs 800,31
+ * y $1,66, el diferencial pasó de $456,89 a $458,55). Sin asiento de diferencial o si Odoo
+ * no lo deja, devuelve un aviso.
  */
 async function cuadrarTransferencia(
   cuenta: CuentaBanco,
@@ -1174,19 +1174,22 @@ async function cuadrarTransferencia(
   if (Math.abs(bs) < 0.005) return {};
   const aviso = { aviso: `La transferencia ${prefijo} quedó con Bs ${cifra(bs)} en la cuenta transitoria: ajústalo en Odoo` };
   const exch = asientos.filter((a) => /- Exchange Diff$/i.test(String(a.ref || "")));
-  if (Math.abs(usd) >= 0.01 || exch.length !== 1) return aviso;
+  if (exch.length !== 1) return aviso;
   const e = exch[0];
   const lineas = await leer("account.move.line", [["move_id", "=", e.id]], ["account_id", "amount_currency", "balance", "matched_debit_ids", "matched_credit_ids"]);
   const deTransitoria = lineas.find((l) => l.account_id?.[0] === transitoria);
   if (lineas.length !== 2 || !deTransitoria || lineas.some((l) => (l.matched_debit_ids || []).length || (l.matched_credit_ids || []).length)) {
     return aviso;
   }
-  // La diferencia sale de la transitoria y va a la otra linea del diferencial; el USD (balance) queda igual.
+  // La diferencia (Bs y USD) sale de la transitoria y va a la otra linea del diferencial (8.01.01.002).
   const comandos = (signo: number) =>
     lineas.map((l) => [
       1,
       l.id,
-      { amount_currency: r2(Number(l.amount_currency) + signo * (l.id === deTransitoria.id ? -bs : bs)), balance: Number(l.balance) },
+      {
+        amount_currency: r2(Number(l.amount_currency) + signo * (l.id === deTransitoria.id ? -bs : bs)),
+        balance: r2(Number(l.balance) + signo * (l.id === deTransitoria.id ? -usd : usd)),
+      },
     ]);
   const antes = Math.abs(Number(deTransitoria.amount_currency) || 0);
   try {
@@ -1203,12 +1206,15 @@ async function cuadrarTransferencia(
     return { aviso: `${aviso.aviso} (Odoo no dejó cambiar ${e.name}: ${String(err?.message || err).slice(0, 160)})` };
   }
   const despues = r2(Math.abs(Number(deTransitoria.amount_currency) - bs));
+  const usdAntes = Math.abs(Number(deTransitoria.balance) || 0);
+  const usdDespues = r2(Math.abs(Number(deTransitoria.balance) - usd));
+  const enUsd = Math.abs(usd) >= 0.005 ? ` y de $${cifra(usdAntes)} a $${cifra(usdDespues)}` : "";
   try {
     await rpc(cuenta.sede, "account.move", "message_post", [[e.id]], {
       body:
-        `Diferencia en Bs ajustada desde el panel (Conciliación bancaria) por ${escaparHtml(autor.nombre || autor.email)} ` +
-        `(${escaparHtml(autor.email)}): de ${cifra(antes)} a ${cifra(despues)}, porque el monto de la transferencia ${escaparHtml(prefijo)} ` +
-        "se corrigió al del banco. Así la cuenta transitoria queda en cero también en Bs; el monto en USD no cambia.",
+        `Diferencial ajustado desde el panel (Conciliación bancaria) por ${escaparHtml(autor.nombre || autor.email)} ` +
+        `(${escaparHtml(autor.email)}): de Bs ${cifra(antes)} a ${cifra(despues)}${enUsd}, porque el monto de la transferencia ` +
+        `${escaparHtml(prefijo)} se corrigió al del banco. Así la cuenta transitoria queda en cero en Bs y en USD.`,
       message_type: "comment",
       subtype_xmlid: "mail.mt_note",
       context: ctx,
@@ -1216,7 +1222,7 @@ async function cuadrarTransferencia(
   } catch {
     // la nota es informativa
   }
-  return { hecho: `${e.name}: diferencial de Bs ${cifra(antes)} a ${cifra(despues)}, transitoria en cero` };
+  return { hecho: `${e.name}: diferencial de Bs ${cifra(antes)} a ${cifra(despues)}${enUsd}, transitoria en cero` };
 }
 
 /**
@@ -1362,7 +1368,7 @@ async function ajustarMontoEnOdoo(
   if (!ajustePermitido(mov.monto, antesAc)) {
     return { error: `${nombre} es por ${cifra(Math.abs(antesAc))} y el banco por ${cifra(nuevo)}: solo se corrige una diferencia de hasta 1 %` };
   }
-  // Misma tasa: el USD de cada linea se escala en la misma proporcion.
+  // Misma tasa: el USD de cada linea se escala en la misma proporcion (la linea del banco se crea despues a esa tasa).
   const factor = nuevo / Math.abs(antesAc);
   const montos = (f: number) =>
     lineas.map((l) => [1, l.id, { amount_currency: Math.round(Number(l.amount_currency) * f * 100) / 100, balance: Math.round(Number(l.balance) * f * 100) / 100 }]);
@@ -1610,9 +1616,9 @@ export async function conciliarEnOdoo(
         `SELECT monto, descripcion, referencia FROM banco_movimientos WHERE journal_id = ? AND fecha BETWEEN ? AND ?`,
         [cuenta.id, `${mes}-01`, finMes],
       );
-      const montosComision = movsMes
-        .filter((r: any) => Number(r.monto) < 0 && esComision({ monto: Number(r.monto), descripcion: String(r.descripcion || ""), referencia: String(r.referencia || "") }))
-        .map((r: any) => Math.abs(Number(r.monto)));
+      // Cualquier salida del mes, no solo las que dicen «comisión»: el banco no siempre la nombra así (Caracas, asiento
+      // 411 «COMISION BANCARIA» Bs 557,90 del 03/08/2026, una sola comisión, frenaba las demás de agosto).
+      const montosComision = movsMes.filter((r: any) => Number(r.monto) < 0).map((r: any) => Math.abs(Number(r.monto)));
       const refsMes = movsMes.map((r: any) => String(r.referencia || "")).filter(Boolean);
       const deUnaOperacion = (a: any) =>
         (`${a.ref || ""} ${a.name || ""}`.match(/\d{6,}/g) || []).some((n) => refsMes.some((r: string) => mismaReferencia(r, n)));
