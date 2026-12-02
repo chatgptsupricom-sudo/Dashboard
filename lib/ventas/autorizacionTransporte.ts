@@ -1,7 +1,7 @@
 import { query } from "@/lib/db";
 
 /**
- * Foto de la autorización del cliente para que su mercancía salga en un
+ * Autorización del cliente (foto, PDF, Word o Excel) para que su mercancía salga en un
  * transporte externo (método "transporte" de lib/ventas/metodoRetiro.ts).
  * Es obligatoria para ese método: con ella Almacén y Seguridad dejan salir el
  * camión que no es de la empresa.
@@ -33,7 +33,15 @@ function asegurarTabla(): Promise<void> {
          INDEX idx_vmra_email (subido_email)
        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
     )
-      .then(() => undefined)
+      .then(async () => {
+        // Nació con mime VARCHAR(50) cuando solo eran fotos: el de Word/Excel
+        // (application/vnd.openxmlformats-…) no cabe.
+        const c = await query(`SHOW COLUMNS FROM ventas_metodo_retiro_autorizaciones LIKE 'mime'`);
+        const tipo = String((c.rows as any[])[0]?.Type || "").toLowerCase();
+        if (tipo === "varchar(50)") {
+          await query(`ALTER TABLE ventas_metodo_retiro_autorizaciones MODIFY mime VARCHAR(120) NOT NULL`);
+        }
+      })
       .catch((e) => {
         tabla = null;
         throw e;
@@ -42,12 +50,29 @@ function asegurarTabla(): Promise<void> {
   return tabla;
 }
 
+/** Extensión de cada tipo aceptado (para el nombre al descargarlo). */
+export const EXTENSION_AUTORIZACION: Record<string, string> = {
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/webp": "webp",
+  "application/pdf": "pdf",
+  "application/msword": "doc",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "docx",
+  "application/vnd.ms-excel": "xls",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "xlsx",
+};
+
+/** Las imágenes y el PDF se abren en el navegador; Word y Excel se descargan. */
+export const seVeEnNavegador = (mime: string) => mime.startsWith("image/") || mime === "application/pdf";
+
 /**
- * Tipo real de la imagen por sus primeros bytes, no por lo que diga el
- * navegador. Sin HEIC: Chrome no la muestra, y Almacén y Seguridad tienen que
- * poder verla (el iPhone la convierte a JPG al subirla desde el navegador).
+ * Tipo real del archivo por sus primeros bytes, no por lo que diga el
+ * navegador: foto (JPG, PNG, WEBP), PDF, Word o Excel. Word/Excel nuevos son
+ * un ZIP y los viejos un OLE: ahí la extensión dice cuál de los dos es.
+ * Sin HEIC: Chrome no la muestra, y Almacén y Seguridad tienen que poder verla
+ * (el iPhone la convierte a JPG al subirla desde el navegador).
  */
-export function mimeDeImagen(buf: Buffer): string | null {
+export function mimeDeAutorizacion(buf: Buffer, filename: string): string | null {
   if (buf.length < 12) return null;
   if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return "image/jpeg";
   if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return "image/png";
@@ -55,6 +80,21 @@ export function mimeDeImagen(buf: Buffer): string | null {
     buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 &&
     buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50
   ) return "image/webp";
+  if (buf[0] === 0x25 && buf[1] === 0x50 && buf[2] === 0x44 && buf[3] === 0x46) return "application/pdf";
+  const ext = (filename.split(".").pop() || "").toLowerCase();
+  if (buf[0] === 0x50 && buf[1] === 0x4b && buf[2] === 0x03 && buf[3] === 0x04) {
+    if (ext === "docx") return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    if (ext === "xlsx") return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    return null;
+  }
+  if (
+    buf[0] === 0xd0 && buf[1] === 0xcf && buf[2] === 0x11 && buf[3] === 0xe0 &&
+    buf[4] === 0xa1 && buf[5] === 0xb1 && buf[6] === 0x1a && buf[7] === 0xe1
+  ) {
+    if (ext === "doc") return "application/msword";
+    if (ext === "xls") return "application/vnd.ms-excel";
+    return null;
+  }
   return null;
 }
 
