@@ -359,7 +359,7 @@ const INSTRUCCIONES_ESTADO =
   "Pueden venir varias imagenes: son pedazos seguidos de la misma lista, con un poco de solape; una fila que sale " +
   "en dos pedazos va una sola vez. periodo_desde y periodo_hasta: las fechas 'YYYY-MM-DD' del periodo que cubre el " +
   "estado si lo dice (ej. 'Movimientos del 01/04/2026-30/04/2026', 'Desde ... Hasta ...'); si no lo dice, ''. " +
-  "saldo_inicial: el 'Saldo Inicial', 'Saldo Anterior', 'Beginning Balance' o 'Previous Balance' del estado y tiene_saldo_inicial = true; si no esta, 0 y false. " +
+  "saldo_inicial: el 'Saldo Inicial', 'Saldo Anterior', 'Saldo Mes Anterior', 'Beginning Balance' o 'Previous Balance' del estado y tiene_saldo_inicial = true; si no esta, 0 y false. " +
   "Si no es un estado de cuenta, devuelve la lista vacia.";
 
 const ESQUEMA_ESTADO = {
@@ -2541,8 +2541,15 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
   const delInicio = estados.rows.filter((e: any) => e.desde <= inicio);
   if (!saldos && lista.length && delInicio.length === 1) {
     const e = delInicio[0];
-    if (e.desde === inicio && e.saldo_inicial !== null) apertura = Number(e.saldo_inicial);
-    else if (e.desde === inicio && esExcel(e.archivo_nombre)) {
+    if (e.saldo_inicial !== null) {
+      // El estado puede arrancar antes del dia 1 (Bancaribe: «31/03/2026 al 30/04/2026»): su saldo inicial + lo de
+      // esos dias de su mismo archivo es el saldo con que arranco el mes.
+      const { rows } = await query(
+        "SELECT COALESCE(SUM(monto), 0) AS antes FROM banco_movimientos WHERE estado_id = ? AND journal_id = ? AND fecha < ?",
+        [e.id, cuenta.id, inicio],
+      );
+      apertura = Math.round((Number(e.saldo_inicial) + Number(rows[0]?.antes || 0)) * 100) / 100;
+    } else if (e.desde === inicio && esExcel(e.archivo_nombre)) {
       const { rows } = await query("SELECT archivo FROM banco_estados WHERE id = ? AND journal_id = ?", [e.id, cuenta.id]);
       if (rows[0]?.archivo) {
         const leido = await leerEstado(rows[0].archivo, e.archivo_nombre, "");
