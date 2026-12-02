@@ -12,8 +12,8 @@
     --acento: #1D4ED8;
     --banda: #E7EAF1;
     --banda-linea: #D3D8E3;
-    --cabecera: rgba(244, 245, 242, .82);
-    --cabecera-firme: rgba(244, 245, 242, .95);
+    --cabecera: rgba(255, 255, 255, .92); /* la barra de arriba, blanca */
+    --cabecera-firme: rgba(255, 255, 255, .98);
     --sombra: rgba(11, 13, 18, .28);
     --cierre: #0B0D12;
     --cierre-texto: #C3C7D1;
