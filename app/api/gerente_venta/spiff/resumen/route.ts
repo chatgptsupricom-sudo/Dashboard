@@ -1,26 +1,44 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireRoles } from "@/lib/auth/roles";
 import { ROL_BI } from "@/lib/auth/inteligenciaNegocio";
-import { eligeSedeSpiff, sedeDelSpiff } from "@/lib/spiff/acceso";
-import { respuestaSedeNoPermitida } from "@/lib/auth/sedeRol";
+import { ROLES_ADMINISTRACION, respuestaSedeNoPermitida } from "@/lib/auth/sedeRol";
+import { query } from "@/lib/db";
+import { editaReglasDe, eligeSedeSpiff, sedeDelSpiff } from "@/lib/spiff/acceso";
 import { calcularSpiffDelMes } from "@/lib/spiff/calculo";
 
 export const dynamic = "force-dynamic";
 
+/** DATE de MySQL (llega como Date local) a YYYY-MM-DD, sin pasar por UTC. */
+const dia = (v: any): string | null => {
+  if (!v) return null;
+  if (v instanceof Date) {
+    return `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, "0")}-${String(v.getDate()).padStart(2, "0")}`;
+  }
+  return String(v).slice(0, 10);
+};
+
 /**
- * Resumen de SPIFF de un mes: qué vendedor ganó spiff, cuánto, por qué
- * regla(s), y las reglas que se aplicaron ese mes. `?mes=YYYY-MM` (por
- * defecto el actual). La sede es la de `sedeDelSpiff` (superadmin y BI eligen
- * con `?company_id=`; gerencia, operaciones y el resto ven la suya).
+ * Todo lo de la sección Spiff para un mes y una sede, en una sola llamada:
+ *  - `data`: lo ganado por cada vendedor, regla por regla, con las facturas
+ *    (y sus líneas) que lo componen: el soporte para pagarlo.
+ *  - `reglas`: todas las reglas de la sede (vigentes, próximas, vencidas e
+ *    inactivas), para la pestaña Reglas.
+ *  - `puedeEditar`: si quien pide crea/edita reglas de esa sede.
+ *
+ * `?mes=YYYY-MM` (por defecto el actual). La sede es la de `sedeDelSpiff`:
+ * SuperAdmin, Gerencia, Operaciones y BI eligen con `?company_id=`;
+ * Administración queda en la de su `cids` (sin sede, 403); el resto, la suya.
  */
 export async function GET(request: NextRequest) {
-  const auth = await requireRoles(request, ["gerencia de ventas", "asistente de ventas", "gerente de operaciones", ROL_BI]);
+  const auth = await requireRoles(request, [
+    "gerencia de ventas", "asistente de ventas", "gerente de operaciones", ROL_BI, ...ROLES_ADMINISTRACION,
+  ]);
   if (auth.error) return auth.error;
 
   try {
     const sp = request.nextUrl.searchParams;
     const companyId = sedeDelSpiff(auth.payload, sp);
-    if (companyId === null) return respuestaSedeNoPermitida();
+    if (!companyId) return respuestaSedeNoPermitida();
 
     const now = new Date();
     const mesParam = sp.get("mes") || "";
@@ -28,8 +46,32 @@ export async function GET(request: NextRequest) {
       ? mesParam.split("-").map(Number)
       : [now.getFullYear(), now.getMonth() + 1];
 
-    const data = await calcularSpiffDelMes(companyId, anio, mes);
-    return NextResponse.json({ success: true, data, companyId, eligeSede: eligeSedeSpiff(auth.payload) });
+    const [data, reglas] = await Promise.all([
+      calcularSpiffDelMes(companyId, anio, mes, { conFacturas: true }),
+      query(
+        `SELECT id, company_id, brand_name, tipo, product_name, product_id, target_amount, spiff_amount,
+                modo, fecha_inicio, fecha_fin, active, created_at
+           FROM spiff_rules WHERE company_id = ? ORDER BY created_at DESC`,
+        [companyId],
+      ),
+    ]);
+
+    return NextResponse.json({
+      success: true,
+      data,
+      reglas: (reglas.rows as any[]).map((r) => ({
+        ...r,
+        target_amount: Number(r.target_amount) || 0,
+        spiff_amount: Number(r.spiff_amount) || 0,
+        product_id: r.product_id != null ? Number(r.product_id) : null,
+        active: Number(r.active) ? 1 : 0,
+        fecha_inicio: dia(r.fecha_inicio),
+        fecha_fin: dia(r.fecha_fin),
+      })),
+      companyId,
+      eligeSede: eligeSedeSpiff(auth.payload),
+      puedeEditar: editaReglasDe(auth.payload, companyId),
+    });
   } catch (error: any) {
     console.error("Error en resumen de spiff:", error.message);
     return NextResponse.json({ error: "Error interno" }, { status: 500 });

@@ -60,6 +60,17 @@ export interface FacturaSpiff {
   notaCredito: boolean;
   monto: number;
   cantidad: number;
+  /** `payment_state` de Odoo (paid, partial, not_paid, in_payment, reversed…). */
+  estadoPago: string;
+  /** Las líneas de la factura que cuentan para la regla (el resto no suma). */
+  lineas: LineaSpiff[];
+}
+
+export interface LineaSpiff {
+  codigo: string;
+  producto: string;
+  cantidad: number;
+  monto: number;
 }
 
 export interface OpcionesSpiff {
@@ -171,7 +182,7 @@ export async function calcularSpiff(
       ["invoice_date", "<=", fin],
       ["invoice_user_id", "!=", false],
     ]],
-    { fields: ["id", "name", "partner_id", "invoice_user_id", "invoice_date", "move_type", "amount_untaxed_signed"], limit: 20000 },
+    { fields: ["id", "name", "partner_id", "invoice_user_id", "invoice_date", "move_type", "amount_untaxed_signed", "payment_state"], limit: 20000 },
   )) || [];
   if (facturas.length === 0) return resultadoVacio;
 
@@ -218,7 +229,7 @@ export async function calcularSpiff(
         "product.product",
         "read",
         [productIds],
-        { fields: ["id", "name", "x_studio_marca"], context: { active_test: false } },
+        { fields: ["id", "name", "default_code", "x_studio_marca"], context: { active_test: false } },
       )) || [])
     : [];
   // Las reglas viejas sin product_id comparan por nombre, y ese nombre se
@@ -235,10 +246,10 @@ export async function calcularSpiff(
     )) || [];
     enIngles.forEach((p: any) => nombresEn.set(p.id, normalizar(p.name || "")));
   }
-  const infoProducto = new Map<number, { nombre: string; marca: string }>();
+  const infoProducto = new Map<number, { nombre: string; codigo: string; marca: string }>();
   productos.forEach((p: any) => {
     const m = p.x_studio_marca;
-    infoProducto.set(p.id, { nombre: p.name || "", marca: (Array.isArray(m) ? m[1] : m) || "" });
+    infoProducto.set(p.id, { nombre: p.name || "", codigo: p.default_code || "", marca: (Array.isArray(m) ? m[1] : m) || "" });
   });
 
   // vendido[vendedor][regla] = monto y cantidad
@@ -246,7 +257,7 @@ export async function calcularSpiff(
     monto: number;
     cantidad: number;
     productos: Map<string, { monto: number; cantidad: number }>;
-    facturas: Map<number, { monto: number; cantidad: number }>;
+    facturas: Map<number, { monto: number; cantidad: number; lineas: Map<number, LineaSpiff> }>;
   };
   const vendido = new Map<string, Map<number, Acc>>();
   for (const l of lineas) {
@@ -282,9 +293,13 @@ export async function calcularSpiff(
       pr.monto += monto;
       pr.cantidad += cantidad;
       acc.productos.set(prod.nombre, pr);
-      const fa = acc.facturas.get(f.id) ?? { monto: 0, cantidad: 0 };
+      const fa = acc.facturas.get(f.id) ?? { monto: 0, cantidad: 0, lineas: new Map() };
       fa.monto += monto;
       fa.cantidad += cantidad;
+      const li = fa.lineas.get(pid) ?? { codigo: prod.codigo, producto: prod.nombre, cantidad: 0, monto: 0 };
+      li.monto += monto;
+      li.cantidad += cantidad;
+      fa.lineas.set(pid, li);
       acc.facturas.set(f.id, fa);
       porRegla.set(r.id, acc);
       vendedor(v);
@@ -329,6 +344,10 @@ export async function calcularSpiff(
                     notaCredito: f?.move_type === "out_refund",
                     monto: Math.round(x.monto * 100) / 100,
                     cantidad: Math.round(x.cantidad * 100) / 100,
+                    estadoPago: f?.payment_state || "",
+                    lineas: [...x.lineas.values()]
+                      .map((l) => ({ ...l, monto: Math.round(l.monto * 100) / 100, cantidad: Math.round(l.cantidad * 100) / 100 }))
+                      .sort((a, b) => b.monto - a.monto),
                   };
                 })
                 .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.numero.localeCompare(a.numero)),

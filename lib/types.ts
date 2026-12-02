@@ -297,6 +297,7 @@ export const rolePermissions: RolePermissions = {
       "cxc_incobrables",
       "cxc_sobregiro",
       "cxc_facturado_detallado", // Facturado detallado: el reporte de Odoo de cualquier mes
+      "spiff", // Spiff de su sede, solo lectura, con las facturas de soporte para pagarlo
       "stoplight_reports",
       "integraciondepago",
       "referencia_comercial",
