@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/roles";
 import { sedeDelSpiff, veFacturasDeOtros } from "@/lib/spiff/acceso";
+import { respuestaSedeNoPermitida } from "@/lib/auth/sedeRol";
 import { calcularSpiffDelMes } from "@/lib/spiff/calculo";
 
 /**
@@ -33,6 +34,7 @@ export async function GET(request: NextRequest) {
     }
 
     const companyId = sedeDelSpiff(payload, sp);
+    if (companyId === null) return respuestaSedeNoPermitida();
     const resumen = await calcularSpiffDelMes(companyId, anio, mes, { incluirReglaId: reglaId, conFacturas: true });
     const vendedor = resumen.vendedores.find((v) => !v.excluido && v.nombre === nombre);
     if (vendedor && !veFacturasDeOtros(payload) && vendedor.userId !== Number(payload.uid)) {

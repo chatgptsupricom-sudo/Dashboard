@@ -227,6 +227,7 @@ export const rolePermissions: RolePermissions = {
     canViewAudit: false,
     // Sin "dashboard": su inicio es Salud Administrativa (/administracion).
     sections: [
+      "spiff", // Spiff de su sede, solo lectura, con las facturas de soporte para pagarlo
       "politicas", // Políticas y Acuerdos (lib/politicas)
       "salud_financiera",
       "gastos_presupuesto",
