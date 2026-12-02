@@ -458,4 +458,21 @@ assert.deepStrictEqual(redesEnHtml(`
   assert.strictEqual(dic["Despachado"], "Shipped");
   assert.strictEqual(dic["Hacer un reclamo"], "File a claim");
 }
+// Aviso de despacho: cómo salió (método del vendedor; si no, el tipo de entrega del egreso) y a quién le llega.
+{
+  const { salidaDespacho, destinatariosDespacho } = mk.exports;
+  assert.strictEqual(salidaDespacho("ruta", "ruta"), "ruta");
+  assert.strictEqual(salidaDespacho("transporte", "puerta"), "transporte");
+  assert.strictEqual(salidaDespacho("sucursal", "puerta"), "sucursal");
+  assert.strictEqual(salidaDespacho(null, "encomienda"), "encomienda");
+  assert.strictEqual(salidaDespacho(null, "puerta"), "sucursal");
+  assert.strictEqual(salidaDespacho("", null), "sucursal");
+  assert.deepStrictEqual(destinatariosDespacho([
+    { correo: "Compras@Cliente.com", activo: true },
+    { correo: "compras@cliente.com", activo: true }, // repetido
+    { correo: "nuevo@cliente.com", activo: false }, // no creó su acceso
+    { correo: "vendedor@supricom.com.ve", activo: true }, // interno
+    { correo: "jefe@cliente.com", activo: true },
+  ]), ["compras@cliente.com", "jefe@cliente.com"]);
+}
 console.log("tienda-web: todo bien");

@@ -558,3 +558,26 @@ export function pasosDespacho(d: DespachoPanel): { modo: string; pasos: PasoDesp
   const transporte = tipo === "ruta" ? [d.chofer_nombre ? `Chofer: ${d.chofer_nombre}` : "", d.placa_vehiculo ? `placa ${d.placa_vehiculo}` : ""].filter(Boolean).join(", ") : "";
   return { modo: MODO_DESPACHO[tipo] || "", pasos, transporte };
 }
+
+/* ------------------------------------------------------------------ Aviso de despacho */
+/**
+ * Cómo salió un despacho, para el correo «salió» (lib/tienda-web/clientes/avisoDespacho.ts): sale del método de
+ * retiro que cargó el vendedor (`ventas_metodo_retiro.metodo`) y, si no hay, del tipo de entrega del egreso.
+ * Ni el chofer ni la placa van al cliente (decidido dic-2026).
+ */
+export type SalidaDespacho = "ruta" | "sucursal" | "encomienda" | "transporte";
+export function salidaDespacho(metodo: string | null | undefined, tipoEntrega: string | null | undefined): SalidaDespacho {
+  if (metodo === "ruta" || metodo === "sucursal" || metodo === "encomienda" || metodo === "transporte") return metodo;
+  if (tipoEntrega === "ruta" || tipoEntrega === "encomienda") return tipoEntrega;
+  return "sucursal"; // "puerta" o sin dato: lo retiró en la sucursal
+}
+
+/** Quién recibe el aviso de una empresa: los usuarios de Mi cuenta que ya crearon su acceso, sin repetir ni internos. */
+export function destinatariosDespacho(usuarios: { correo: string; activo: boolean }[]): string[] {
+  const vistos = new Set<string>();
+  for (const u of usuarios) {
+    const c = String(u.correo || "").trim().toLowerCase();
+    if (u.activo && c.includes("@") && !esCorreoInterno(c)) vistos.add(c);
+  }
+  return [...vistos];
+}
