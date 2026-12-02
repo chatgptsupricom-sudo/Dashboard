@@ -1,17 +1,15 @@
 "use client";
-import SpiffManager from "@/components/spiff/spiff-manager";
-import { useTranslations } from "next-intl";
+import SpiffSeccion from "@/components/spiff/SpiffSeccion";
+import { useAuthStore } from "@/lib/stores/auth.store";
+import { esRolBI } from "@/lib/auth/inteligenciaNegocio";
 
+// La usan también Inteligencia de Negocio y Marketing y Electrodomésticos
+// (re-export), que solo leen.
 export default function SuperadminSpiffPage() {
-  const t = useTranslations("spiff");
-
+  const { user } = useAuthStore();
   return (
-    <div className="space-y-6 bg-slate-50/50 p-8 min-h-screen">
-      <SpiffManager
-        title={t("title")}
-        subtitle={t("subtitle")}
-        showCompanyFilter={true}
-      />
+    <div className="bg-slate-50/50 p-4 sm:p-8 min-h-screen">
+      <SpiffSeccion readonly={esRolBI(user?.role)} />
     </div>
   );
 }
