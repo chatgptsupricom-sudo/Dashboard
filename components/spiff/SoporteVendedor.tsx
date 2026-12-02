@@ -18,7 +18,8 @@ function Barra({ valor }: { valor: number }) {
   );
 }
 
-function TablaFacturas({ d, onAbrir }: { d: DetalleSpiff; onAbrir: (f: FacturaSpiff) => void }) {
+/** Facturas y NC de una regla; `onAbrir` (ver el detalle de la factura) es opcional. */
+export function TablaFacturas({ d, onAbrir }: { d: DetalleSpiff; onAbrir?: (f: FacturaSpiff) => void }) {
   const [abierta, setAbierta] = useState<number | null>(null);
   const facturas = d.facturas || [];
   if (facturas.length === 0) return <p className="text-xs text-slate-500">Sin facturas en el mes para esta regla.</p>;
@@ -56,7 +57,7 @@ function TablaFacturas({ d, onAbrir }: { d: DetalleSpiff; onAbrir: (f: FacturaSp
                   <td className={`px-3 py-2 text-right tabular-nums ${d.modo === "cantidad" ? "font-semibold" : ""}`}>{num(f.cantidad)}</td>
                   <td className={`px-3 py-2 text-right tabular-nums ${d.modo === "monto" ? "font-semibold" : ""}`}>{usd(f.monto)}</td>
                   <td className="px-2 py-2 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                    <button onClick={() => onAbrir(f)} title="Ver la factura" className="p-1 rounded hover:bg-slate-100 text-slate-500"><FileText size={13} /></button>
+                    {onAbrir && <button onClick={() => onAbrir(f)} title="Ver la factura" className="p-1 rounded hover:bg-slate-100 text-slate-500"><FileText size={13} /></button>}
                     <a href={enlaceFacturaOdoo(f.id)} target="_blank" rel="noreferrer" title="Abrir en Odoo" className="inline-block p-1 rounded hover:bg-slate-100 text-slate-500"><ExternalLink size={13} /></a>
                   </td>
                 </tr>

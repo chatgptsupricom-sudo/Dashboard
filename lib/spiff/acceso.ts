@@ -1,5 +1,5 @@
 import { ROLES_BI } from "@/lib/auth/inteligenciaNegocio";
-import { esRolAdministracion, sedeDelToken } from "@/lib/auth/sedeRol";
+import { sedeDelToken } from "@/lib/auth/sedeRol";
 
 /**
  * Roles que ven el Spiff de cualquier sede (con `?company_id=`). Gerencia de
@@ -10,18 +10,6 @@ const ROLES_ELIGEN_SEDE = ["superadmin", ...ROLES_BI];
 
 /** Roles que crean, editan y borran reglas (los gerentes, solo las de su sede). */
 const ROLES_EDITAN_REGLAS = ["superadmin", "gerencia de ventas", "gerente de operaciones"];
-
-/**
- * Roles que abren las facturas de cualquier vendedor de la sede (el soporte
- * del spiff); el resto solo las suyas. Administración las necesita para
- * pagarlo, de su sede.
- */
-const ROLES_VEN_FACTURAS_DE_OTROS = [
-  ...ROLES_ELIGEN_SEDE,
-  "gerencia de ventas",
-  "gerente de operaciones",
-  "asistente de ventas",
-];
 
 const rolDe = (payload: any) => String(payload?.role || "").toLowerCase().trim();
 
@@ -40,9 +28,6 @@ export function sedeDelSpiff(payload: any, sp: URLSearchParams): number | null {
   }
   return sedeDelToken(payload);
 }
-
-export const veFacturasDeOtros = (payload: any) =>
-  ROLES_VEN_FACTURAS_DE_OTROS.includes(rolDe(payload)) || esRolAdministracion(payload?.role);
 
 /** Si puede crear/editar reglas de esa sede: el SuperAdmin todas, los gerentes la suya. */
 export function editaReglasDe(payload: any, companyId: number): boolean {
