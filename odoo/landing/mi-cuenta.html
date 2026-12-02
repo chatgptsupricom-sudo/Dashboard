@@ -24,8 +24,8 @@
 <link rel="stylesheet" href="estilos.css?v=20261201a">
 <link rel="stylesheet" href="tienda.css?v=20261125o">
 <link rel="stylesheet" href="cuenta.css?v=20261130b">
-<link rel="stylesheet" href="mi-cuenta.css?v=20261201a">
-<script src="idioma.js?v=20261201a"></script>
+<link rel="stylesheet" href="mi-cuenta.css?v=20261201j">
+<script src="idioma.js?v=20261201d"></script>
 </head>
 <body data-pagina="mi-cuenta">
 <a class="saltar" href="#contenido">Saltar al contenido</a>
@@ -89,18 +89,10 @@
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
                 <span aria-current="page">Mi cuenta</span>
             </nav>
-            <div class="cuenta-fila">
-                <div class="cuenta-lado">
-                    <p class="cuenta-sobre">Mi cuenta</p>
-                    <h1 class="cuenta-titulo">Tus pedidos y facturas, en un solo lugar</h1>
-                    <p class="cuenta-nota">Para clientes de SUPRICOM. Entra con el correo que tenemos en la ficha de tu empresa o con el que te invitaron.</p>
-                    <ul class="cuenta-beneficios">
-                        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v10H3zM14 10h4l3 3v4h-7z"/><circle cx="7" cy="18" r="1.8"/><circle cx="17" cy="18" r="1.8"/></svg><span><strong>Sigue cada pedido</strong>De la cotización al despacho y la factura, con su detalle.</span></li>
-                        <li><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2.5"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span><strong>Tu estado de cuenta</strong>Lo que debes y lo vencido, por sede.</span></li>
-                        <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.3M20 12a8 8 0 0 1-14 5.3"/><path d="M18 3v4h-4M6 21v-4h4"/></svg><span><strong>Repite un pedido</strong>Pasa un pedido anterior a tu cotización con un clic.</span></li>
-                    </ul>
-                </div>
-
+            <h1 class="solo-lectores">Mi cuenta</h1>
+            <!-- Acceso: tarjeta partida. A la izquierda el formulario; a la derecha Supri (en video, recortado, en un
+                 estudio 3D) y un carrusel con lo que trae la cuenta. Colores del logo (#0062B4 → #0A8FC8). -->
+            <div class="acceso-caja">
                 <div class="cuenta-tarjeta acceso-tarjeta">
                     <!-- Entrar -->
                     <form class="acceso-paso" data-paso="entrar" novalidate aria-labelledby="t-entrar">
@@ -173,6 +165,39 @@
                         </div>
                         <p class="campo-ayuda campo-ancho">¿No te llega? Revisa la carpeta de spam. Si tu correo no está en la ficha de tu empresa, pídele a quien maneja la cuenta de tu empresa que te invite, a tu vendedor que lo agregue o <a href="cuenta.html" data-ir="cuenta.html">solicita una cuenta</a>.</p>
                     </form>
+                </div>
+                <div class="acceso-arte">
+                    <div class="supri-escena" aria-hidden="true">
+                        <div class="supri-escenario">
+                            <div class="supri-piso"><span></span></div>
+                            <span class="supri-aro"></span>
+                            <div class="supri-marco">
+                                <video class="supri-video" src="img/supri/habla-1.mp4" muted playsinline preload="auto"></video>
+                                <video class="supri-video" data-src="img/supri/habla-2.mp4" muted playsinline preload="none" hidden></video>
+                                <video class="supri-video" data-src="img/supri/habla-3.mp4" muted playsinline preload="none" hidden></video>
+                                <canvas class="supri-lienzo" width="540" height="960"></canvas>
+                                <div class="supri-persiana">
+                                    <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+                                    <p class="supri-privado"><svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2.5"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Modo privado</p>
+                                </div>
+                            </div>
+                            <div class="supri-cubo supri-cubo-1"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                            <div class="supri-cubo supri-cubo-2"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                            <div class="supri-cubo supri-cubo-3"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                            <p class="supri-globo">¡Hola! Soy Supri. Entra y te muestro tus pedidos y facturas.</p>
+                        </div>
+                    </div>
+                    <div class="acceso-carrusel">
+                        <div class="acceso-slides">
+                            <article class="acceso-slide activa"><h2>Tus pedidos y facturas, en un solo lugar</h2><p>Para clientes de SUPRICOM. Entra con el correo que tenemos en la ficha de tu empresa o con el que te invitaron.</p></article>
+                            <article class="acceso-slide" aria-hidden="true"><h2>Sigue cada pedido</h2><p>De la cotización al despacho y la factura, con su detalle.</p></article>
+                            <article class="acceso-slide" aria-hidden="true"><h2>Tu estado de cuenta</h2><p>Lo que debes y lo vencido, por sede.</p></article>
+                            <article class="acceso-slide" aria-hidden="true"><h2>Repite un pedido</h2><p>Pasa un pedido anterior a tu cotización con un clic.</p></article>
+                        </div>
+                        <div class="acceso-puntos" aria-label="Lo que trae tu cuenta">
+                            <button type="button" class="activo" aria-label="1 de 4"></button><button type="button" aria-label="2 de 4"></button><button type="button" aria-label="3 de 4"></button><button type="button" aria-label="4 de 4"></button>
+                        </div>
+                    </div>
                 </div>
             </div>
         </div>
@@ -593,6 +618,6 @@
 </div>
 
 <script src="datos.js?v=20261125o"></script>
-<script src="vivo.js?v=20261125o" data-despues="app.js?v=20261201a,mi-cuenta.js?v=20261201a"></script>
+<script src="vivo.js?v=20261125o" data-despues="app.js?v=20261201c,mi-cuenta.js?v=20261201i"></script>
 </body>
 </html>

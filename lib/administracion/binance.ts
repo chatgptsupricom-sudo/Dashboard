@@ -496,11 +496,13 @@ export function cruzar(bases: BaseComprobante[], pagos: PagoBinance[], origen: O
       // La hora del comprobante y la del estado de cuenta pueden venir en zonas
       // distintas (captura sacada en Panamá, UTC-5, o un comprobante que dice UTC
       // y la IA lo tomó como Caracas: nov-2026, 40.000 USDT a las 10:56 y en el
-      // estado 9:56). Si el monto sale una sola vez en la semana y está a menos
-      // de 13 h, es ese pago, pero lo confirma una persona.
+      // estado 9:56). Si el monto sale una sola vez a menos de 13 h, es ese pago,
+      // pero lo confirma una persona. Un pago igual mas lejos no puede ser este
+      // (dic-2026: 2500 USDT de Caracas a las 4:34 y en el estado 3:34 quedaba
+      // "No está en Binance" por otro 2500 de otro dia).
       if (!pago && origen === "estado") {
-        const iguales = pagos.filter((p) => mismoMonto(p, base));
-        if (iguales.length === 1 && !usados.has(iguales[0].id) && dt(iguales[0]) <= MARGEN_OTRA_ZONA_MS) {
+        const iguales = pagos.filter((p) => mismoMonto(p, base) && dt(p) <= MARGEN_OTRA_ZONA_MS);
+        if (iguales.length === 1 && !usados.has(iguales[0].id)) {
           pago = iguales[0];
           otraZona = true;
         }

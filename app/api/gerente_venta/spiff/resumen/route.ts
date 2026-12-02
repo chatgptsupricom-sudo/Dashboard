@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireRoles } from "@/lib/auth/roles";
 import { ROL_BI } from "@/lib/auth/inteligenciaNegocio";
 import { eligeSedeSpiff, sedeDelSpiff } from "@/lib/spiff/acceso";
+import { respuestaSedeNoPermitida } from "@/lib/auth/sedeRol";
 import { calcularSpiffDelMes } from "@/lib/spiff/calculo";
 
 export const dynamic = "force-dynamic";
@@ -9,8 +10,8 @@ export const dynamic = "force-dynamic";
 /**
  * Resumen de SPIFF de un mes: qué vendedor ganó spiff, cuánto, por qué
  * regla(s), y las reglas que se aplicaron ese mes. `?mes=YYYY-MM` (por
- * defecto el actual). La sede es la de `sedeDelSpiff` (superadmin, gerencia,
- * operaciones y BI eligen con `?company_id=`; el resto ve la suya).
+ * defecto el actual). La sede es la de `sedeDelSpiff` (superadmin y BI eligen
+ * con `?company_id=`; gerencia, operaciones y el resto ven la suya).
  */
 export async function GET(request: NextRequest) {
   const auth = await requireRoles(request, ["gerencia de ventas", "asistente de ventas", "gerente de operaciones", ROL_BI]);
@@ -19,6 +20,7 @@ export async function GET(request: NextRequest) {
   try {
     const sp = request.nextUrl.searchParams;
     const companyId = sedeDelSpiff(auth.payload, sp);
+    if (companyId === null) return respuestaSedeNoPermitida();
 
     const now = new Date();
     const mesParam = sp.get("mes") || "";

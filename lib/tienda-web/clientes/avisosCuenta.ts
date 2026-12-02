@@ -16,6 +16,7 @@
 import { db } from "@/lib/db";
 import { obtener } from "@/lib/notas-credito/solicitudes";
 import { etapaCliente, ETIQUETA_MOTIVO_CLIENTE, type MotivoCliente } from "@/lib/notas-credito/tipos";
+import { idiomaDeCorreo, type Idioma } from "./cuentas";
 
 export type AvisoCuenta = "reclamo_recibido" | "reclamo_aprobado" | "reclamo_resuelto" | "reclamo_rechazado" | "invitacion";
 const AVISO_DE_ETAPA: Record<string, AvisoCuenta> = { aprobada: "reclamo_aprobado", emitida: "reclamo_resuelto", rechazada: "reclamo_rechazado" };
@@ -42,6 +43,9 @@ function asegurarTablas(): Promise<void> {
           KEY idx_correo (correo, aviso, creado_at)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
+      // Idioma del correo (es/en): columna agregada después.
+      const [cols]: any = await db.query("SHOW COLUMNS FROM tienda_cuenta_avisos LIKE 'idioma'");
+      if (!cols?.length) await db.execute("ALTER TABLE tienda_cuenta_avisos ADD COLUMN idioma VARCHAR(5) NULL");
       await db.execute(`
         CREATE TABLE IF NOT EXISTS tienda_reclamos (
           solicitud_id INT PRIMARY KEY,
@@ -66,11 +70,11 @@ export const hayCorreos = () => Boolean(process.env.N8N_TIENDA_AVISOS_WEBHOOK_UR
 
 const corto = (v: unknown, n: number) => String(v ?? "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, n);
 
-async function registrar(f: { correo: string; aviso: AvisoCuenta; numero?: string; nombre?: string; empresa?: string; referencia?: string; resumen?: string; nota?: string; enlace?: string }): Promise<number> {
+async function registrar(f: { correo: string; aviso: AvisoCuenta; idioma: Idioma; numero?: string; nombre?: string; empresa?: string; referencia?: string; resumen?: string; nota?: string; enlace?: string }): Promise<number> {
   const [r]: any = await db.execute(
-    `INSERT INTO tienda_cuenta_avisos (correo, aviso, numero, nombre, empresa, referencia, resumen, nota, enlace)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [f.correo, f.aviso, corto(f.numero, 40), corto(f.nombre, 160), corto(f.empresa, 200), corto(f.referencia, 80), corto(f.resumen, 600), corto(f.nota, 600), corto(f.enlace, 300)],
+    `INSERT INTO tienda_cuenta_avisos (correo, aviso, numero, nombre, empresa, referencia, resumen, nota, enlace, idioma)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [f.correo, f.aviso, corto(f.numero, 40), corto(f.nombre, 160), corto(f.empresa, 200), corto(f.referencia, 80), corto(f.resumen, 600), corto(f.nota, 600), corto(f.enlace, 300), f.idioma],
   );
   const id = Number(r?.insertId);
   avisarN8n(id);
@@ -98,15 +102,29 @@ const productos = (s: any) => {
   return ls.slice(0, 4).map(uno).join("; ") + (ls.length > 4 ? ` y ${ls.length - 4} más` : "");
 };
 
+// Los motivos en inglés (el correo de un cliente que usa la tienda en inglés). El motivo de un rechazo lo escribe
+// una persona del equipo y va tal cual.
+const MOTIVO_EN: Record<MotivoCliente, string> = {
+  devolucion: "Merchandise return",
+  error_precio: "Wrong price on the invoice",
+  producto_equivocado: "I received a different product than I ordered",
+  faltante: "Merchandise was missing from the delivery",
+  otro: "Other reason",
+};
+
 async function avisoDeReclamo(s: any, correo: string, aviso: AvisoCuenta, empresa = ""): Promise<void> {
+  const idioma = await idiomaDeCorreo(correo).catch((): Idioma => "es");
+  const en = idioma === "en";
+  const motivo = s.motivo_tipo ? (en ? MOTIVO_EN : ETIQUETA_MOTIVO_CLIENTE)[s.motivo_tipo as MotivoCliente] || "" : "";
   await registrar({
     correo,
     aviso,
+    idioma,
     numero: `R-${s.id}`,
     empresa,
-    referencia: s.factura_nombre ? `Factura ${s.factura_nombre}` : "",
-    resumen: [s.motivo_tipo ? ETIQUETA_MOTIVO_CLIENTE[s.motivo_tipo as MotivoCliente] : "", productos(s)].filter(Boolean).join(" · "),
-    nota: aviso === "reclamo_rechazado" ? s.motivo_rechazo || "" : aviso === "reclamo_resuelto" && s.odoo_move_nombre ? `Documento ${s.odoo_move_nombre}` : "",
+    referencia: s.factura_nombre ? `${en ? "Invoice" : "Factura"} ${s.factura_nombre}` : "",
+    resumen: [motivo, productos(s)].filter(Boolean).join(" · "),
+    nota: aviso === "reclamo_rechazado" ? s.motivo_rechazo || "" : aviso === "reclamo_resuelto" && s.odoo_move_nombre ? `${en ? "Document" : "Documento"} ${s.odoo_move_nombre}` : "",
     enlace: enlaceCuenta("pedidos"),
   });
 }
@@ -152,12 +170,13 @@ export async function revisarReclamos(): Promise<{ revisados: number; avisados: 
  * Correo de invitación a un usuario de la empresa. Uno por correo cada 24 h (volver a invitar seguido no manda
  * otro). true = se anotó para enviar.
  */
-export async function avisarInvitacion(d: { correo: string; nombre: string; empresa: string; invitadoPor: string }): Promise<boolean> {
+/** `idioma`: el de quien invita (con el que está usando la tienda): no se sabe el del invitado. */
+export async function avisarInvitacion(d: { correo: string; nombre: string; empresa: string; invitadoPor: string; idioma: Idioma }): Promise<boolean> {
   await asegurarTablas();
   const [recientes]: any = await db.execute(
     "SELECT COUNT(*) AS n FROM tienda_cuenta_avisos WHERE correo = ? AND aviso = 'invitacion' AND creado_at > NOW() - INTERVAL 1 DAY", [d.correo],
   );
   if (Number(recientes?.[0]?.n) > 0) return false;
-  await registrar({ correo: d.correo, aviso: "invitacion", nombre: d.nombre, empresa: d.empresa, nota: d.invitadoPor, enlace: enlaceCuenta("", "crear=1") });
+  await registrar({ correo: d.correo, aviso: "invitacion", idioma: d.idioma, nombre: d.nombre, empresa: d.empresa, nota: d.invitadoPor, enlace: enlaceCuenta("", "crear=1") });
   return true;
 }

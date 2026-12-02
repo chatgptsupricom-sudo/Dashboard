@@ -47,6 +47,44 @@ export function limitarSedesPorRol(
   return companyIds.includes(sede) ? [sede] : [];
 }
 
+/**
+ * Roles comerciales que van clavados a la sede de su `cids`: no eligen sede
+ * aunque la pantalla o el query string pidan otra (dic-2026: Gerencia de
+ * Ventas de Caracas veía lo facturado y las facturas de los vendedores de
+ * Valencia desde el selector de sede de Spiff).
+ */
+export const ROLES_COMERCIALES_SEDE_FIJA = [
+  "gerencia de ventas",
+  "asistente de ventas",
+  "gerente de operaciones",
+];
+
+export function esRolComercialSedeFija(rol: unknown): boolean {
+  return ROLES_COMERCIALES_SEDE_FIJA.includes(normalizar(rol));
+}
+
+/** Roles que nunca eligen sede: Administración, los comerciales y CxC. */
+export function esRolSedeFija(rol: unknown): boolean {
+  return (
+    esRolAdministracion(rol) ||
+    esRolComercialSedeFija(rol) ||
+    normalizar(rol) === "cuentas por cobrar"
+  );
+}
+
+/**
+ * Sede de un rol que no la elige.
+ *   undefined = el rol elige sede (SuperAdmin, BI, Compras…): usar la pedida.
+ *   null      = rol de sede fija sin `cids` válido: responder 403.
+ *   number    = su sede, pida lo que pida.
+ */
+export function sedeFijaPorRol(
+  payload: { [campo: string]: unknown } | null | undefined,
+): number | null | undefined {
+  if (!esRolSedeFija(payload?.role)) return undefined;
+  return sedeDelToken(payload);
+}
+
 export function respuestaSedeNoPermitida() {
   return NextResponse.json(
     { success: false, error: "Tu usuario no tiene acceso a esa sede (o no tiene sede asignada)." },

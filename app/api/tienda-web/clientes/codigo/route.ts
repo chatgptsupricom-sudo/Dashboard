@@ -1,6 +1,6 @@
 import { aplicarLimites, obtenerIp } from "@/lib/servicio-tecnico/limites";
 import { verificarCaptcha } from "@/lib/servicio-tecnico/captcha";
-import { pedirCodigo } from "@/lib/tienda-web/clientes/cuentas";
+import { idiomaPedido, pedirCodigo } from "@/lib/tienda-web/clientes/cuentas";
 import { cuerpoJson } from "@/lib/tienda-web/clientes/http";
 import { normalizarCorreo } from "@/lib/tienda-web/clientes/tipos";
 import { conCors, jsonTienda, opcionesTienda } from "@/lib/tienda-web/respuesta";
@@ -23,7 +23,7 @@ export async function POST(request: Request) {
   const captcha = await verificarCaptcha(typeof c?.captcha === "string" ? c.captcha : undefined, ip);
   if (!captcha.ok) return jsonTienda({ error: "Confirma que no eres un robot", campo: "captcha" }, { status: 400 });
   try {
-    const r = await pedirCodigo(correo, ip);
+    const r = await pedirCodigo(correo, ip, idiomaPedido(request));
     if (r !== "enviado") console.info(`[tienda-web/clientes] código no enviado (${r})`);
     return jsonTienda({ ok: true });
   } catch (e) {

@@ -1,6 +1,7 @@
 import { callOdooRPC } from "@/lib/odoo";
 import { ROL_BI } from "@/lib/auth/inteligenciaNegocio";
-import { ROLES_ADMINISTRACION, limitarSedesPorRol, respuestaSedeNoPermitida } from "@/lib/auth/sedeRol";
+import { ROLES_ADMINISTRACION, respuestaSedeNoPermitida } from "@/lib/auth/sedeRol";
+import { companyIdsEnAlcance } from "@/lib/cxc/alcance";
 import { requireRoles } from "@/lib/auth/roles";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -105,8 +106,9 @@ export async function GET(
     const saldo = inv.move_type === "out_refund" ? -residual : residual;
 
     const companyId = inv.company_id?.[0] || 0;
-    // Administracion solo ve facturas de la sede de su `cids`.
-    if (limitarSedesPorRol(auth.payload, [companyId]).length === 0) return respuestaSedeNoPermitida();
+    // Fuera de SuperAdmin y BI, solo facturas de la sede de su `cids`: antes
+    // cualquier rol de la lista abría una factura de otra sede por su id.
+    if (!companyIdsEnAlcance(auth.payload, "").includes(companyId)) return respuestaSedeNoPermitida();
 
     // Las facturas migradas ("Importación Masiva") no traen vendedor propio.
     // Como el reporte de CxC (Cartera por Responsable), se usa el vendedor del

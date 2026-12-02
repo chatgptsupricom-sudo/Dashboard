@@ -9,7 +9,7 @@
  * un `cids` ausente o inválido (usuarios viejos sin sede asignada) cae al
  * alcance completo para no romperles la pantalla.
  */
-import { limitarSedesPorRol } from "@/lib/auth/sedeRol";
+import { esRolComercialSedeFija, limitarSedesPorRol, sedeDelToken } from "@/lib/auth/sedeRol";
 import { veTodasLasSedes } from "@/lib/auth/inteligenciaNegocio";
 
 export const COMPANY_MAP: Record<string, number> = { valencia: 9, caracas: 10, panama: 7 };
@@ -28,9 +28,11 @@ export function companyIdsEnAlcance(payload: any, empresa: string): number[] {
     veTodasLasSedes(rol) || !COMPANY_IDS_ALL.includes(cids)
       ? COMPANY_IDS_ALL
       : [cids];
+  // Administracion y los roles comerciales (Gerencia de Ventas, Asistente,
+  // Gerente de Operaciones) no tienen el "sin cids = todo" de arriba: sin
+  // sede valida no ven nada (lib/auth/sedeRol.ts).
+  if (esRolComercialSedeFija(rol) && sedeDelToken(payload) === null) return [];
   const pedida = COMPANY_MAP[(empresa || "").toLowerCase().trim()];
   const pedidas = pedida ? [pedida] : alcance;
-  // Administracion no tiene el "sin cids = todo" de arriba: sin sede valida
-  // no ve nada (lib/auth/sedeRol.ts).
   return limitarSedesPorRol(payload, pedidas.filter((id) => alcance.includes(id)));
 }
