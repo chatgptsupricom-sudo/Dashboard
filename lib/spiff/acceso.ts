@@ -1,5 +1,5 @@
 import { ROLES_BI } from "@/lib/auth/inteligenciaNegocio";
-import { sedeDelToken } from "@/lib/auth/sedeRol";
+import { esRolAdministracion, sedeDelToken } from "@/lib/auth/sedeRol";
 
 /**
  * Roles que ven el Spiff de cualquier sede (con `?company_id=`). Gerencia de
@@ -8,10 +8,13 @@ import { sedeDelToken } from "@/lib/auth/sedeRol";
  */
 const ROLES_ELIGEN_SEDE = ["superadmin", ...ROLES_BI];
 
+/** Roles que crean, editan y borran reglas (los gerentes, solo las de su sede). */
+const ROLES_EDITAN_REGLAS = ["superadmin", "gerencia de ventas", "gerente de operaciones"];
+
 /**
- * Roles que abren las facturas de cualquier vendedor de la sede desde el
- * ranking del administrador de reglas; el resto solo las suyas. Son los que
- * usan SpiffManager (el Asistente de Ventas lo ve en solo lectura).
+ * Roles que abren las facturas de cualquier vendedor de la sede (el soporte
+ * del spiff); el resto solo las suyas. Administración las necesita para
+ * pagarlo, de su sede.
  */
 const ROLES_VEN_FACTURAS_DE_OTROS = [
   ...ROLES_ELIGEN_SEDE,
@@ -27,7 +30,8 @@ export const eligeSedeSpiff = (payload: any) => ROLES_ELIGEN_SEDE.includes(rolDe
 /**
  * Sede del Spiff: la de `?company_id=` si el rol puede elegirla; si no, la de
  * su `cids`. Quien elige sede y no pide ninguna arranca en Valencia; el resto
- * sin `cids` válido recibe `null` (la ruta responde 403, no ve Valencia).
+ * (Administración incluida) sin `cids` válido recibe `null` (la ruta responde
+ * 403, no ve Valencia).
  */
 export function sedeDelSpiff(payload: any, sp: URLSearchParams): number | null {
   if (eligeSedeSpiff(payload)) {
@@ -37,4 +41,15 @@ export function sedeDelSpiff(payload: any, sp: URLSearchParams): number | null {
   return sedeDelToken(payload);
 }
 
-export const veFacturasDeOtros = (payload: any) => ROLES_VEN_FACTURAS_DE_OTROS.includes(rolDe(payload));
+export const veFacturasDeOtros = (payload: any) =>
+  ROLES_VEN_FACTURAS_DE_OTROS.includes(rolDe(payload)) || esRolAdministracion(payload?.role);
+
+/** Si puede crear/editar reglas de esa sede: el SuperAdmin todas, los gerentes la suya. */
+export function editaReglasDe(payload: any, companyId: number): boolean {
+  const rol = rolDe(payload);
+  if (!ROLES_EDITAN_REGLAS.includes(rol)) return false;
+  if (rol === "superadmin") return true;
+  return Number(payload?.cids) === companyId;
+}
+
+export const editaReglas = (payload: any) => ROLES_EDITAN_REGLAS.includes(rolDe(payload));
