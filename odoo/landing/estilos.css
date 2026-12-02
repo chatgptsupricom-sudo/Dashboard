@@ -972,3 +972,9 @@ button.boton-claro:hover { background: color-mix(in srgb, var(--tinta) 5%, trans
     transition: border-color .2s;
 }
 .idioma:hover { border-color: var(--tinta); }
+
+/* Pestañas de las listas de productos en el celular: bajan a otra línea en vez de deslizarse con la última cortada */
+@media (max-width: 640px) {
+    .estantes-pestanas { flex-wrap: wrap; overflow: visible; border-radius: 22px; }
+    .estantes-pestanas button { flex: 1 1 auto; white-space: normal; }
+}
