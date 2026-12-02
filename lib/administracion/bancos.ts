@@ -216,6 +216,9 @@ async function ensureTablas() {
   // detalle llego despues (la tabla pudo crearse sin ella).
   const { rows: colsConc } = await query("SHOW COLUMNS FROM banco_conciliaciones LIKE 'detalle'");
   if (!colsConc.length) await db.execute("ALTER TABLE banco_conciliaciones ADD COLUMN detalle VARCHAR(255) NOT NULL DEFAULT ''");
+  // El saldo inicial que declara el estado de cuenta (PDF de Regions: «Beginning Balance» arriba, sin saldo por fila).
+  const { rows: colsIni } = await query("SHOW COLUMNS FROM banco_estados LIKE 'saldo_inicial'");
+  if (!colsIni.length) await db.execute("ALTER TABLE banco_estados ADD COLUMN saldo_inicial DECIMAL(20,2) NULL");
   tablasListas = true;
 }
 
@@ -356,7 +359,7 @@ const INSTRUCCIONES_ESTADO =
   "Pueden venir varias imagenes: son pedazos seguidos de la misma lista, con un poco de solape; una fila que sale " +
   "en dos pedazos va una sola vez. periodo_desde y periodo_hasta: las fechas 'YYYY-MM-DD' del periodo que cubre el " +
   "estado si lo dice (ej. 'Movimientos del 01/04/2026-30/04/2026', 'Desde ... Hasta ...'); si no lo dice, ''. " +
-  "saldo_inicial: el 'Saldo Inicial' o 'Saldo Anterior' del estado y tiene_saldo_inicial = true; si no esta, 0 y false. " +
+  "saldo_inicial: el 'Saldo Inicial', 'Saldo Anterior', 'Beginning Balance' o 'Previous Balance' del estado y tiene_saldo_inicial = true; si no esta, 0 y false. " +
   "Si no es un estado de cuenta, devuelve la lista vacia.";
 
 const ESQUEMA_ESTADO = {
@@ -435,7 +438,9 @@ async function leerEstado(datos: Buffer, nombre: string, mime: string): Promise<
   const dias: string[] = [];
   if (desde && hasta && desde <= hasta) dias.push(desde, hasta);
   else if (l?.tiene_saldo_inicial) dias.push(`${filas.map((f) => f.fecha).sort()[0].slice(0, 7)}-01`);
-  return armarEstado(filas, dias);
+  const estado = armarEstado(filas, dias);
+  if (l?.tiene_saldo_inicial && Number.isFinite(Number(l.saldo_inicial))) estado.saldoInicialDeclarado = Number(l.saldo_inicial);
+  return estado;
 }
 
 /**
@@ -450,16 +455,26 @@ export async function guardarEstado(
 ) {
   await ensureTablas();
   const sha = huella(archivo.datos);
-  const { rows: previo } = await query("SELECT id FROM banco_estados WHERE journal_id = ? AND archivo_sha = ? LIMIT 1", [
-    cuenta.id,
-    sha,
-  ]);
-  if (previo.length) return { yaEstaba: true as const };
+  const { rows: previo } = await query(
+    "SELECT id, saldo_inicial FROM banco_estados WHERE journal_id = ? AND archivo_sha = ? LIMIT 1",
+    [cuenta.id, sha],
+  );
+  if (previo.length) {
+    // Un PDF subido antes de guardar el saldo inicial: subirlo otra vez solo le lee ese saldo (los movimientos no se tocan).
+    if (previo[0].saldo_inicial === null && !esExcel(archivo.nombre)) {
+      const leido = await leerEstado(archivo.datos, archivo.nombre, archivo.mime);
+      if (leido.saldoInicialDeclarado !== undefined) {
+        await query("UPDATE banco_estados SET saldo_inicial = ? WHERE id = ?", [leido.saldoInicialDeclarado, previo[0].id]);
+        return { yaEstaba: true as const, saldoInicial: leido.saldoInicialDeclarado };
+      }
+    }
+    return { yaEstaba: true as const };
+  }
   const leido = await leerEstado(archivo.datos, archivo.nombre, archivo.mime);
   // db.execute y no query(): la auditoria guardaria el archivo entero en sql_params.
   const [res]: any = await db.execute(
-    `INSERT INTO banco_estados (company_id, journal_id, archivo_nombre, archivo_mime, archivo, archivo_sha, desde, hasta, filas, saltos, subido_por)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    `INSERT INTO banco_estados (company_id, journal_id, archivo_nombre, archivo_mime, archivo, archivo_sha, desde, hasta, filas, saltos, subido_por, saldo_inicial)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       cuenta.sede,
       cuenta.id,
@@ -472,6 +487,7 @@ export async function guardarEstado(
       leido.filas.length,
       leido.saltos,
       email,
+      leido.saldoInicialDeclarado ?? null,
     ],
   );
   const estadoId: number = res.insertId;
@@ -2476,7 +2492,7 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
       [cuenta.id, inicio, fin],
     ),
     query(
-      `SELECT id, archivo_nombre, DATE_FORMAT(desde, '%Y-%m-%d') AS desde, DATE_FORMAT(hasta, '%Y-%m-%d') AS hasta
+      `SELECT id, archivo_nombre, saldo_inicial, DATE_FORMAT(desde, '%Y-%m-%d') AS desde, DATE_FORMAT(hasta, '%Y-%m-%d') AS hasta
          FROM banco_estados WHERE journal_id = ? AND desde <= ? AND hasta >= ?`,
       [cuenta.id, fin, inicio],
     ),
@@ -2525,7 +2541,8 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
   const delInicio = estados.rows.filter((e: any) => e.desde <= inicio);
   if (!saldos && lista.length && delInicio.length === 1) {
     const e = delInicio[0];
-    if (e.desde === inicio && esExcel(e.archivo_nombre)) {
+    if (e.desde === inicio && e.saldo_inicial !== null) apertura = Number(e.saldo_inicial);
+    else if (e.desde === inicio && esExcel(e.archivo_nombre)) {
       const { rows } = await query("SELECT archivo FROM banco_estados WHERE id = ? AND journal_id = ?", [e.id, cuenta.id]);
       if (rows[0]?.archivo) {
         const leido = await leerEstado(rows[0].archivo, e.archivo_nombre, "");

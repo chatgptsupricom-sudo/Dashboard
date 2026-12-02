@@ -349,7 +349,13 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
       if (!j.success) return { nombre, ok: false, texto: j.error || "Error" };
       if (j.estado) {
         return j.yaEstaba
-          ? { nombre, ok: true, texto: "Este archivo ya estaba cargado" }
+          ? {
+              nombre,
+              ok: true,
+              texto:
+                "Este archivo ya estaba cargado" +
+                (j.saldoInicial !== undefined ? `; se tomó su saldo inicial (${Number(j.saldoInicial).toLocaleString("es-VE", { minimumFractionDigits: 2 })})` : ""),
+            }
           : {
               nombre,
               ok: true,
