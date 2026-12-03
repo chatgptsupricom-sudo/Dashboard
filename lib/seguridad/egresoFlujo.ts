@@ -5,7 +5,7 @@
  * Sigue el proceso real del almacen (diagrama "Egreso Mercancia"):
  *
  *   por_armar ─► armando ─► pre_despacho ─► (Almacen verifica el armado)
- *        ├─ encomienda ─► por_empaquetar ─► por_asignar_despacho
+ *        ├─ encomienda (solo egresos de antes) ─► por_empaquetar ─► por_asignar_despacho
  *        ├─ puerta ────────────────────────► por_asignar_despacho
  *        └─ ruta ──────────────────────────► por_asignar_despacho (+ chofer y unidad)
  *   por_asignar_despacho ─► por_verificar ─► (Seguridad pistolea en C4)
@@ -33,9 +33,10 @@ export const ETAPAS = [
 ] as const;
 export type Etapa = (typeof ETAPAS)[number];
 
-// Como sale la mercancia, segun lo que decida el cliente: por ruta (camion
-// propio, con chofer y unidad), retira el cliente ("puerta") o por encomienda.
-// El orden es el de los botones del formulario.
+// Como sale la mercancia, segun el metodo de retiro del pedido: por ruta
+// (camion propio, con chofer y unidad) o retira el cliente o su transporte
+// ("puerta"). "encomienda" ya no se crea (dic-2026: es transporte externo, que
+// para Almacen es "puerta"); queda para los egresos de antes y el filtro de la lista.
 export const TIPOS_ENTREGA = ["ruta", "puerta", "encomienda"] as const;
 export type TipoEntrega = (typeof TIPOS_ENTREGA)[number];
 
@@ -105,8 +106,8 @@ export function requiereVehiculo(tipo: TipoEntrega | null): boolean {
 }
 
 /**
- * Etapa siguiente a "Almacen verifico el armado". Solo la encomienda pasa
- * por empaquetado; puerta y ruta van directo a asignar quien despacha.
+ * Etapa siguiente a "Almacen verifico el armado". Solo la encomienda (egresos
+ * de antes) pasa por empaquetado; puerta y ruta van directo a asignar quien despacha.
  * (Ruta sin empaquetado es la propuesta del #300: confirmar con Almacen.)
  */
 export function etapaTrasArmado(tipo: TipoEntrega): Etapa {

@@ -70,7 +70,7 @@ export async function GET(request: NextRequest) {
 }
 
 /**
- * PUT: { sale_ids: number[] (o sale_id), metodo: sucursal|ruta|encomienda|transporte,
+ * PUT: { sale_ids: number[] (o sale_id), metodo: sucursal|ruta|transporte,
  *        ruta_id?, agencia?, nota?, autorizacion_id? }
  * Varios pedidos del mismo cliente se guardan juntos: van en el mismo viaje y
  * la ruta gratis se decide con la suma (lib/ventas/metodoRetiro.ts).

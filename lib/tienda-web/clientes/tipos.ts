@@ -527,15 +527,20 @@ export interface DespachoPanel {
   chofer_nombre: string | null;
   placa_vehiculo: string | null;
   creado: string | null;
+  /**
+   * Método de retiro del pedido (`ventas_metodo_retiro.metodo`): con «transporte» (o la «encomienda» de antes, que
+   * es lo mismo) el egreso es «puerta», pero lo que sale es el transporte del cliente, no un retiro en la sucursal.
+   */
+  metodo?: string | null;
 }
 export interface PasoDespacho { nombre: string; estado: "hecho" | "actual" | "pendiente"; fecha: string }
 
-const MODO_DESPACHO: Record<string, string> = { ruta: "Por nuestra ruta", puerta: "Retiro en la sucursal", encomienda: "Por encomienda" };
+const MODO_DESPACHO: Record<string, string> = { ruta: "Por nuestra ruta", puerta: "Retiro en la sucursal", transporte: "Por tu transporte" };
 const ETAPAS_LISTO = ["por_asignar_despacho", "por_verificar", "por_calificar", "cerrado"];
 
 /**
  * Los pasos que ve el cliente en «Mi cuenta» para un despacho: recibido → preparando → listo para salir → salió
- * (o «Lo retiraste» / «Entregado a la encomienda»). Sale de las etapas del egreso del panel (Almacén arma y asigna,
+ * (o «Lo retiraste» / «Entregado a tu transporte»). Sale de las etapas del egreso del panel (Almacén arma y asigna,
  * Seguridad aprueba en el portón: lib/seguridad/egresoFlujo.ts). Un despacho que Seguridad canceló no salió.
  */
 export function pasosDespacho(d: DespachoPanel): { modo: string; pasos: PasoDespacho[]; transporte: string } {
@@ -543,9 +548,11 @@ export function pasosDespacho(d: DespachoPanel): { modo: string; pasos: PasoDesp
   const salio = Number(d.despachado) === 1 && d.decision_seguridad !== "cancelar";
   const listo = salio || ETAPAS_LISTO.includes(etapa);
   const preparando = listo || Boolean(d.armado_inicio_at) || ["armando", "pre_despacho", "por_empaquetar"].includes(etapa);
-  const tipo = d.tipo_entrega || "";
-  const nombreSalida = tipo === "puerta" ? "Lo retiraste" : tipo === "encomienda" ? "Entregado a la encomienda" : "Salió a entregarse";
-  const nombreListo = tipo === "puerta" ? "Listo para retirar" : "Listo para salir";
+  // La encomienda (egresos de antes) y el transporte externo son lo mismo: lo lleva el transporte del cliente.
+  const porTransporte = d.metodo === "transporte" || d.metodo === "encomienda" || d.tipo_entrega === "encomienda";
+  const tipo = porTransporte ? "transporte" : d.tipo_entrega || "";
+  const nombreSalida = tipo === "puerta" ? "Lo retiraste" : tipo === "transporte" ? "Entregado a tu transporte" : "Salió a entregarse";
+  const nombreListo = tipo === "puerta" || tipo === "transporte" ? "Listo para retirar" : "Listo para salir";
   const marca = (hecho: boolean, actual: boolean): PasoDespacho["estado"] => (hecho ? "hecho" : actual ? "actual" : "pendiente");
   const dia = (t: string | null) => (t ? String(t).replace("T", " ").slice(0, 16) : "");
   const pasos: PasoDespacho[] = [
@@ -565,10 +572,13 @@ export function pasosDespacho(d: DespachoPanel): { modo: string; pasos: PasoDesp
  * retiro que cargó el vendedor (`ventas_metodo_retiro.metodo`) y, si no hay, del tipo de entrega del egreso.
  * Ni el chofer ni la placa van al cliente (decidido dic-2026).
  */
-export type SalidaDespacho = "ruta" | "sucursal" | "encomienda" | "transporte";
+export type SalidaDespacho = "ruta" | "sucursal" | "transporte";
 export function salidaDespacho(metodo: string | null | undefined, tipoEntrega: string | null | undefined): SalidaDespacho {
-  if (metodo === "ruta" || metodo === "sucursal" || metodo === "encomienda" || metodo === "transporte") return metodo;
-  if (tipoEntrega === "ruta" || tipoEntrega === "encomienda") return tipoEntrega;
+  // La encomienda ya no existe (dic-2026): es transporte externo, también la de los pedidos y egresos de antes.
+  if (metodo === "encomienda" || metodo === "transporte") return "transporte";
+  if (metodo === "ruta" || metodo === "sucursal") return metodo;
+  if (tipoEntrega === "encomienda") return "transporte";
+  if (tipoEntrega === "ruta") return "ruta";
   return "sucursal"; // "puerta" o sin dato: lo retiró en la sucursal
 }
 

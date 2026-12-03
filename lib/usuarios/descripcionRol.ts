@@ -70,7 +70,7 @@ export const SECCIONES: Record<string, Seccion> = {
   leads: { area: "Ventas", nombre: "Leads", detalle: "los prospectos que se le asignan para contactar y cerrar" },
   cierres: { area: "Ventas", nombre: "Cierres", detalle: "registrar el resultado de sus leads" },
   top_clientes: { area: "Ventas", nombre: "Top clientes", detalle: "sus clientes que más compran" },
-  metodo_retiro: { area: "Ventas", nombre: "Método de retiro", detalle: "indicar cómo se lleva el cliente cada pedido (sucursal, ruta, encomienda o transporte)" },
+  metodo_retiro: { area: "Ventas", nombre: "Método de retiro", detalle: "indicar cómo se lleva el cliente cada pedido (sucursal, ruta o transporte externo)" },
   rma_seller: { area: "Ventas", nombre: "RMA de mis clientes", detalle: "seguir los equipos de sus clientes en servicio técnico" },
   mercancia_valencia: { area: "Ventas", nombre: "Mercancía comprada a Valencia", detalle: "ver lo que Valencia le facturó a Caracas y cuánto sigue en Valencia sin despachar" },
   semaforo_clientes: { area: "Ventas", nombre: "Semáforo de clientes", detalle: "qué clientes compran menos que de costumbre (verde, amarillo o rojo)" },
