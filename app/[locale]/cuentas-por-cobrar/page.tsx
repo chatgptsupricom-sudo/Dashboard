@@ -1251,7 +1251,7 @@ export default function CxcDashboardPage() {
                     <li><strong>Ya vencido al empezar el mes:</strong> lo que esas facturas todavía debían el día 1.</li>
                     <li><strong>Venció en el mes:</strong> facturas que se vencieron hasta el {formatDate(kpiData.summary.vencidasHasta)}, se hayan facturado antes o dentro del mes. Una factura cuenta como vencida desde el día siguiente a su vencimiento, así que la que vence el último día del mes cuenta en el mes siguiente.</li>
                     <li><strong>Se cobró:</strong> pagos (banco y caja) y retenciones de <em>esas</em> facturas dentro del mes. Un pago adelantado de una factura que todavía no vencía no cuenta, y lo cobrado de una factura nunca pasa de lo que debía.</li>
-                    <li><strong>Solo crédito</strong> (plazo de pago con días). Fuera: contado, incobrables (vencidas antes de 2025 o marcadas a mano), Supricom y SUPER TECHNO LLC.</li>
+                    <li><strong>Crédito y contado</strong> (el contado vence el día de la factura). Fuera: incobrables (vencidas antes de 2025 o marcadas a mano), Supricom y SUPER TECHNO LLC.</li>
                   </ul>
                   <AvisoRelacionada monto={kpiData.summary.relacionadas} />
                   {kpiData.summary.parcial && (

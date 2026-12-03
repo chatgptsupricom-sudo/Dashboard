@@ -33,7 +33,7 @@ export const MANUAL_CXC: Semilla = {
       { rol: "Gerencia", responsabilidad: "Fija las metas de los indicadores del área y revisa cada mes el Stoplight." },
     ],
     definiciones: [
-      { termino: "Efectividad de cobranza", definicion: "Lo cobrado en el mes ÷ lo que había que cobrar (lo vencido al empezar el mes + lo que venció en el mes − notas de crédito). Solo crédito." },
+      { termino: "Efectividad de cobranza", definicion: "Lo cobrado en el mes ÷ lo que había que cobrar (lo vencido al empezar el mes + lo que venció en el mes − notas de crédito). Crédito y contado." },
       { termino: "Cartera vencida", definicion: "Porcentaje del saldo a crédito que ya pasó su fecha de vencimiento." },
       { termino: "Recuperación de vencidos", definicion: "Lo cobrado en el mes de facturas que ya estaban vencidas el día 1 ÷ lo vencido al inicio." },
       { termino: "DSO (días de cobro)", definicion: "Cuántos días de venta a crédito hay en la calle: cartera a crédito al cierre ÷ ventas a crédito del mes × días del mes." },

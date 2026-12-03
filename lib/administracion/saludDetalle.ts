@@ -434,7 +434,7 @@ export async function detalleAlerta(alertaId: string, companyIds: number[], mes:
         origen:
           `Es la tarjeta Efectividad de Cobranza de Cuentas por Cobrar: de lo que había que cobrar en el mes (${redondo(r.venciaAntes).toLocaleString("en-US")} ya vencido al empezar el mes + ${redondo(r.vencioEnElMes).toLocaleString("en-US")} que se venció en el mes` +
           (r.notasCredito > 0 ? ` − ${redondo(r.notasCredito).toLocaleString("en-US")} de notas de crédito` : "") +
-          `), cuánto se cobró: ${redondo(r.cobrado).toLocaleString("en-US")}. Solo crédito, sin Supricom ni SUPER TECHNO; un mes cerrado sale de la foto de cierre. Aquí están los clientes con lo que les falta pagar.`,
+          `), cuánto se cobró: ${redondo(r.cobrado).toLocaleString("en-US")}. Crédito y contado, sin Supricom ni SUPER TECHNO; un mes cerrado sale de la foto de cierre. Aquí están los clientes con lo que les falta pagar.`,
         odoo: { etiqueta: "Contabilidad › Clientes › Facturas", url: (await urlAccion("facturasCliente", "account.move", companyIds)) || "" },
         panel: { etiqueta: "Cuentas por Cobrar", ruta: "/cuentas-por-cobrar" },
         ...recortar(lista),
