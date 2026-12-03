@@ -1,19 +1,27 @@
-// Chequeo del cruce de la Conciliación Binance (cruzar de lib/administracion/binance.ts):
+// Chequeo del cruce y la lectura de comprobantes de la Conciliación Binance:
 //   node scripts/check-binance.cjs
 // Transpila el módulo con TypeScript y reemplaza la base, Odoo y las IA por stubs.
 const fs = require("fs");
 const path = require("path");
 const ts = require("typescript");
 const assert = require("assert");
+const sharp = require("sharp");
 
 const fuente = fs.readFileSync(path.join(__dirname, "..", "lib/administracion/binance.ts"), "utf8");
-const js = ts.transpileModule(fuente, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+const js = ts.transpileModule(fuente, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true } }).outputText;
+const pedidos = [];
+const respuestas = [];
 const stubs = {
   "@/lib/db": { db: {}, query: async () => ({ rows: [] }) },
   "@/lib/auth/sedeRol": { esRolAdministracion: () => false, sedeDelToken: () => null },
   "@/lib/odoo": { callOdooRPCEstricto: async () => [] },
   "@anthropic-ai/sdk": function () {},
-  openai: function () {},
+  openai: function () {
+    this.chat = { completions: { create: async (pedido) => {
+      pedidos.push(pedido);
+      return { choices: [{ message: { content: JSON.stringify(respuestas.shift()) } }] };
+    } } };
+  },
 };
 const m = { exports: {} };
 new Function("require", "module", "exports", js)((id) => stubs[id] ?? require(id), m, m.exports);
@@ -93,4 +101,39 @@ assert.strictEqual(fechaDelPago("466010327628775424", Date.parse("2026-11-16T18:
 // ...salvo que se separen más de un día: la IA leyó mal un dígito alto del ID.
 assert.strictEqual(fechaDelPago("456010327628775424", imagen, AHORA), imagen);
 
-console.log("check-binance: OK");
+async function comprobarLectura() {
+  process.env.OPENAI_API_KEY = "prueba-local";
+  const { leerComprobante, ArchivoIlegible } = m.exports;
+  const foto = await sharp({ create: { width: 300, height: 480, channels: 3, background: "#888" } }).png().toBuffer();
+  const campos = { order_id: "468430692219895808", monto: -200, moneda: "usdt", fecha: "2026-11-29 11:40:39", hora_telefono: "11:41" };
+  respuestas.push(campos);
+  const captura = await leerComprobante(foto, "image/png");
+  assert.strictEqual(captura.orderId, campos.order_id);
+  assert.strictEqual(captura.monto, 200);
+  assert.strictEqual(captura.moneda, "USDT");
+  assert.strictEqual(captura.horaTelefono, 701);
+  assert.strictEqual(pedidos.length, 1);
+  assert.match(pedidos[0].messages[0].content, /Detalles del pago/);
+
+  respuestas.push(null, { ...campos, monto: -9100 });
+  const impreso = await leerComprobante(foto, "image/png");
+  assert.strictEqual(impreso.monto, 9100);
+  assert.strictEqual(pedidos.length, 3);
+  const imagen = pedidos[2].messages[1].content[0].image_url.url;
+  assert.match(imagen, /^data:image\/jpeg;base64,/);
+  const { width, height } = await sharp(Buffer.from(imagen.split(",")[1], "base64")).metadata();
+  assert.deepStrictEqual([width, height], [1200, 1920]);
+
+  respuestas.push(null, null);
+  await assert.rejects(leerComprobante(foto, "image/png"), ArchivoIlegible);
+  assert.strictEqual(pedidos.length, 5);
+
+  respuestas.push(null);
+  await assert.rejects(leerComprobante(Buffer.from("%PDF"), "application/pdf"), ArchivoIlegible);
+  assert.strictEqual(pedidos.length, 6);
+}
+
+comprobarLectura().then(() => console.log("check-binance: OK")).catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});
