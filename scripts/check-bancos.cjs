@@ -462,6 +462,17 @@ console.log("saldosDelMes ok");
 console.log("ajustePermitido ok");
 
 {
+  // Regions trae las comisiones en inglés.
+  const { esComision } = m.exports;
+  for (const d of ["Wire Transfer Incoming Fee", "Wire Transfer Email Wire Fee", "International Service Assessment Facebk *Kksg8h9"]) {
+    assert.ok(esComision({ monto: -15, descripcion: d }), d);
+  }
+  assert.ok(!esComision({ monto: -35, descripcion: "Card Purchase Facebk *Kksg8h9 7311 Fb.ME/Ads" }));
+  assert.ok(!esComision({ monto: 15, descripcion: "Wire Transfer Incoming Fee" }));
+  console.log("esComision en inglés ok");
+}
+
+{
   const previa = mov("anterior", "2026-04-13", "20421888621", -966400);
   const abierta = mov("pendiente", "2026-04-13", "20421890251", -966400);
   const asiento = { id: -240862, nombre: "MERCA/2026/00024", fecha: abierta.fecha, monto: abierta.monto, ref: "TRANSF/00036 - Send", cliente: "" };
