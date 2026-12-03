@@ -377,7 +377,8 @@ export type Coincide = { referencia: boolean; monto: boolean; fecha: boolean };
 
 /** Comision del banco: se concilia contra la cuenta de gastos bancarios, sin pago de Odoo. */
 export const esComision = (m: { monto: number; descripcion: string; referencia?: string }) =>
-  m.monto < 0 && /comisi|\bcomis\b/i.test(`${m.descripcion} ${m.referencia || ""}`);
+  // Regions (en inglés): «Wire Transfer Incoming Fee», «Email Wire Fee», «International Service Assessment».
+  m.monto < 0 && /comisi|\bcomis\b|\bfees?\b|service (assessment|charge)/i.test(`${m.descripcion} ${m.referencia || ""}`);
 
 /** Cuenta que se propone para un movimiento sin cobro/pago (la elige o cambia quien aprueba). */
 export function cuentaSugerida(m: { monto: number; descripcion: string; referencia?: string }): "igtf" | "comision" | null {
