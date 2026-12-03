@@ -226,7 +226,6 @@ export const rolePermissions: RolePermissions = {
       "frecuencia_cpm",
       "competencia_redes",
       "kpi_contenido",
-      "clientes_marketing",
       "material_pop", // Inventario de Material POP (solo AdminLeads Valencia)
     ],
   },
