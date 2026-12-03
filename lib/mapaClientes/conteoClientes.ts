@@ -5,16 +5,19 @@ import {
   ZONAS_MAPA,
   claveZona,
   normalizarTexto,
+  type ClienteZona,
   type MapaClientesRespuesta,
   type PaisMapa,
   type ZonaConteo,
 } from "@/lib/mapaClientes/zonas";
 
 /**
- * Cantidad de clientes por estado y ciudad para el Mapa de clientes del
- * Diseñador. Lee de Odoo los datos mínimos para ubicar a cada cliente (RIF
- * solo para no contarlo dos veces, estado y ciudad) y devuelve únicamente los
- * conteos: ni nombres, ni RIF, ni montos salen de aquí.
+ * Cantidad de clientes por estado y ciudad para el Mapa de clientes. Lee de
+ * Odoo los datos mínimos para ubicar a cada cliente (RIF solo para no
+ * contarlo dos veces, nombre, estado y ciudad). `contarClientesPorZona`
+ * devuelve solo conteos; `clientesDeZona` da nombre y ciudad de los clientes
+ * de un estado, y la ruta solo la llama para AdminLeads y SuperAdmin. Ni RIF
+ * ni montos salen de aquí.
  *
  * Cliente = empresa (`is_company`) con `customer_rank > 0` de las sedes del
  * país, sin intercompañía. A diferencia del mapa de Gerencia de Ventas no
@@ -26,10 +29,22 @@ import {
 const MAX_CIUDADES = 12;
 const VIGENCIA_MS = 10 * 60 * 1000;
 
-const cache = new Map<PaisMapa, { vence: number; valor: Promise<MapaClientesRespuesta> }>();
+type Lectura = { respuesta: MapaClientesRespuesta; listas: Map<string, ClienteZona[]> };
+
+const cache = new Map<PaisMapa, { vence: number; valor: Promise<Lectura> }>();
 
 /** `puede_elegir_pais` va en false: lo pone la ruta según la sesión. */
-export function contarClientesPorZona(pais: PaisMapa): Promise<MapaClientesRespuesta> {
+export async function contarClientesPorZona(pais: PaisMapa): Promise<MapaClientesRespuesta> {
+  return (await lectura(pais)).respuesta;
+}
+
+/** Los clientes de un estado (nombre y ciudad), por nombre. */
+export async function clientesDeZona(pais: PaisMapa, clave: string): Promise<ClienteZona[] | null> {
+  if (!Object.prototype.hasOwnProperty.call(ZONAS_MAPA[pais], clave)) return null;
+  return (await lectura(pais)).listas.get(clave) ?? [];
+}
+
+function lectura(pais: PaisMapa): Promise<Lectura> {
   const guardado = cache.get(pais);
   if (guardado && guardado.vence > Date.now()) return guardado.valor;
   const valor = leer(pais);
@@ -41,7 +56,7 @@ export function contarClientesPorZona(pais: PaisMapa): Promise<MapaClientesRespu
   return valor;
 }
 
-async function leer(pais: PaisMapa): Promise<MapaClientesRespuesta> {
+async function leer(pais: PaisMapa): Promise<Lectura> {
   const { nombre, companias } = PAISES_MAPA[pais];
   const intercompania = await partnersIntercompania();
   const partners =
@@ -53,11 +68,12 @@ async function leer(pais: PaisMapa): Promise<MapaClientesRespuesta> {
         ["country_id.code", "=", pais],
         ["id", "not in", [...intercompania.keys()]],
       ],
-    ], { fields: ["vat", "state_id", "city"], limit: 0 })) || [];
+    ], { fields: ["name", "vat", "state_id", "city"], limit: 0 })) || [];
 
   const zonasDelPais = ZONAS_MAPA[pais];
   const vistos = new Set<string>();
   const porZona = new Map<string, { clientes: number; sinCiudad: number; ciudades: Map<string, Map<string, number>> }>();
+  const listas = new Map<string, ClienteZona[]>();
   let total = 0;
   let sinUbicar = 0;
 
@@ -80,11 +96,16 @@ async function leer(pais: PaisMapa): Promise<MapaClientesRespuesta> {
     }
     zona.clientes += 1;
 
-    // La ciudad es texto libre: se agrupa sin mayúsculas ni acentos y se
-    // muestra como la escribió la mayoría. "Carabobo" en Carabobo no es ciudad.
     const original = String(p.city || "").replace(/\s+/g, " ").trim();
     const claveCiudad = normalizarTexto(original);
-    if (!claveCiudad || claveZona(original) === clave || claveCiudad === normalizarTexto(nombre)) {
+    const esCiudad = !!claveCiudad && claveZona(original) !== clave && claveCiudad !== normalizarTexto(nombre);
+    const lista = listas.get(clave) ?? [];
+    lista.push({ nombre: String(p.name || "").trim() || "(sin nombre)", ciudad: esCiudad ? capitalizar(original) : "" });
+    listas.set(clave, lista);
+
+    // La ciudad es texto libre: se agrupa sin mayúsculas ni acentos y se
+    // muestra como la escribió la mayoría. "Carabobo" en Carabobo no es ciudad.
+    if (!esCiudad) {
       zona.sinCiudad += 1;
       continue;
     }
@@ -119,7 +140,9 @@ async function leer(pais: PaisMapa): Promise<MapaClientesRespuesta> {
   });
   zonas.sort((a, b) => b.clientes - a.clientes || a.nombre.localeCompare(b.nombre, "es"));
 
-  return {
+  for (const lista of listas.values()) lista.sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+
+  const respuesta: MapaClientesRespuesta = {
     pais,
     nombre_pais: nombre,
     total,
@@ -128,6 +151,7 @@ async function leer(pais: PaisMapa): Promise<MapaClientesRespuesta> {
     puede_elegir_pais: false,
     actualizado: new Date().toISOString(),
   };
+  return { respuesta, listas };
 }
 
 /** "VALENCIA" / "valencia" → "Valencia"; respeta "de", "del", "la"… */

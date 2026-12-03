@@ -118,7 +118,14 @@ export type ZonaConteo = {
   sin_ciudad: number;
 };
 
-/** Lo único que devuelve la API: cantidades, nunca clientes. */
+/**
+ * Un cliente de la zona, para quien puede ver la lista (AdminLeads y
+ * SuperAdmin, lib/mapaClientes/acceso.ts): nombre y ciudad, sin RIF, montos
+ * ni vendedor.
+ */
+export type ClienteZona = { nombre: string; ciudad: string };
+
+/** Lo que devuelve la API: cantidades; la lista de una zona se pide aparte (`?zona=`). */
 export type MapaClientesRespuesta = {
   pais: PaisMapa;
   nombre_pais: string;
@@ -126,7 +133,9 @@ export type MapaClientesRespuesta = {
   /** Clientes sin estado en Odoo o con uno que no es del país. */
   sin_ubicar: number;
   zonas: ZonaConteo[];
-  /** Solo el SuperAdmin cambia de país; los demás ven el de su sede. */
+  /** SuperAdmin y AdminLeads cambian de país; el Diseñador ve el de su sede. */
   puede_elegir_pais: boolean;
+  /** SuperAdmin y AdminLeads ven qué clientes hay en cada zona; el Diseñador solo cantidades. */
+  puede_ver_clientes?: boolean;
   actualizado: string;
 };
