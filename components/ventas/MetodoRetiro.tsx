@@ -99,8 +99,8 @@ const firmaMetodo = (m: FilaMetodo | null) => (m ? `${m.metodo}|${m.ruta_id ?? "
 
 /**
  * Sección "Método de retiro" (lib/ventas/metodoRetiro.ts): el vendedor indica
- * cómo recibe el cliente sus pedidos (retiro en sucursal, ruta, encomienda o
- * transporte externo, con la compañía, una descripción opcional y la foto de
+ * cómo recibe el cliente sus pedidos (retiro en sucursal, ruta o
+ * transporte externo —su flete o una agencia de encomiendas—, con la compañía, una descripción opcional y la foto de
  * la autorización del cliente).
  *
  * Va por cliente: se eligen varios de sus pedidos y se les pone el mismo

@@ -177,6 +177,11 @@ const { tramoDeuda, avanceDespacho } = mk.exports;
   assert.strictEqual(salio.pasos[3].fecha, "2026-11-29 08:15");
   assert.strictEqual(salio.transporte, "Chofer: Pedro Demo, placa A12BC3");
   assert.strictEqual(pasosDespacho({ ...base, tipo_entrega: "puerta", despachado: 1 }).pasos[3].nombre, "Lo retiraste");
+  // Transporte externo (y la encomienda de antes): egreso «puerta», pero lo lleva el transporte del cliente.
+  const transp = pasosDespacho({ ...base, tipo_entrega: "puerta", metodo: "transporte", despachado: 1 });
+  assert.strictEqual(transp.modo, "Por tu transporte");
+  assert.strictEqual(transp.pasos[3].nombre, "Entregado a tu transporte");
+  assert.strictEqual(pasosDespacho({ ...base, tipo_entrega: "encomienda" }).modo, "Por tu transporte");
   assert.deepStrictEqual(estados({ etapa: "por_calificar", despachado: 1, decision_seguridad: "cancelar" }), ["hecho", "hecho", "actual", "pendiente"]);
 }
 // Crédito: disponible nunca negativo, lo que se pasó aparte, un saldo a favor no suma cupo, sin cupo = contado
@@ -464,7 +469,8 @@ assert.deepStrictEqual(redesEnHtml(`
   assert.strictEqual(salidaDespacho("ruta", "ruta"), "ruta");
   assert.strictEqual(salidaDespacho("transporte", "puerta"), "transporte");
   assert.strictEqual(salidaDespacho("sucursal", "puerta"), "sucursal");
-  assert.strictEqual(salidaDespacho(null, "encomienda"), "encomienda");
+  assert.strictEqual(salidaDespacho(null, "encomienda"), "transporte");
+  assert.strictEqual(salidaDespacho("encomienda", "encomienda"), "transporte");
   assert.strictEqual(salidaDespacho(null, "puerta"), "sucursal");
   assert.strictEqual(salidaDespacho("", null), "sucursal");
   assert.deepStrictEqual(destinatariosDespacho([

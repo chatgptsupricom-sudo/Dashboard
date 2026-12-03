@@ -5,15 +5,25 @@ import type { TipoEntrega } from "@/lib/seguridad/egresoFlujo";
  * servidor: los usan las pantallas y lib/ventas/metodoRetiro.ts.
  */
 /**
- * transporte: transporte externo que manda el cliente (su propio flete o una
- * empresa que contrata). Va con la empresa (en `agencia`) y una descripción
- * opcional (en `nota`).
+ * transporte: transporte externo que manda el cliente (su propio flete, una
+ * empresa que contrata o una agencia de encomiendas). Va con la empresa (en
+ * `agencia`) y una descripción opcional (en `nota`).
+ *
+ * La **encomienda** ya no es un método (dic-2026: es lo mismo que el
+ * transporte externo). Los pedidos guardados antes como `encomienda` se leen
+ * como transporte externo (`metodoVigente`); no se reescriben en la base.
  */
-export const METODOS_RETIRO = ["sucursal", "ruta", "encomienda", "transporte"] as const;
+export const METODOS_RETIRO = ["sucursal", "ruta", "transporte"] as const;
 export type MetodoRetiro = (typeof METODOS_RETIRO)[number];
 
 export function esMetodoRetiro(v: unknown): v is MetodoRetiro {
   return typeof v === "string" && (METODOS_RETIRO as readonly string[]).includes(v);
+}
+
+/** El método de una fila guardada: la `encomienda` de antes es transporte externo. */
+export function metodoVigente(v: unknown): MetodoRetiro | null {
+  if (v === "encomienda") return "transporte";
+  return esMetodoRetiro(v) ? v : null;
 }
 
 /**
@@ -22,7 +32,7 @@ export function esMetodoRetiro(v: unknown): v is MetodoRetiro {
  * vehículo propio ni empaquetado).
  */
 export function tipoEntregaDeMetodo(m: MetodoRetiro): TipoEntrega {
-  return m === "sucursal" || m === "transporte" ? "puerta" : m;
+  return m === "ruta" ? "ruta" : "puerta";
 }
 
 export type FilaMetodo = {
@@ -181,13 +191,12 @@ export function rutaEsGratis(
   return evaluarRutaGratis({ companyId, rutaNombre, monto: montoBase, moneda, estadoCliente }).gratis;
 }
 
-/** Texto corto para mostrar el método ("Ruta · Valencia", "Encomienda · MRW"). */
+/** Texto corto para mostrar el método ("Ruta · Valencia", "Transporte externo · MRW"). */
 export function describirMetodo(m: Pick<FilaMetodo, "metodo" | "ruta_nombre" | "agencia" | "ruta_gratis">): string {
   if (m.metodo === "ruta") {
     const flete = m.ruta_gratis === 1 ? " · gratis" : m.ruta_gratis === 0 ? " · flete a cargo del cliente" : "";
     return `Ruta${m.ruta_nombre ? ` · ${m.ruta_nombre}` : ""}${flete}`;
   }
-  if (m.metodo === "encomienda") return `Encomienda${m.agencia ? ` · ${m.agencia}` : ""}`;
   if (m.metodo === "transporte") return `Transporte externo${m.agencia ? ` · ${m.agencia}` : ""}`;
   return "Retiro en sucursal";
 }

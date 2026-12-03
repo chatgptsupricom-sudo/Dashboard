@@ -1,8 +1,8 @@
 /**
  * Aviso de despacho de la tienda web: cuando Seguridad aprueba la salida de un pedido en el portón (egreso del
  * panel, `seguridad_mercancia` con `despachado = 1`), a los usuarios de Mi cuenta de esa empresa les llega un
- * correo «Tu pedido salió» con cómo salió: por nuestra ruta (y cuál), lo retiró en la sucursal, se entregó a la
- * encomienda (y a cuál) o lo retiró su transporte. **Ni el chofer ni la placa** (decidido dic-2026). No guarda
+ * correo «Tu pedido salió» con cómo salió: por nuestra ruta (y cuál), lo retiró en la sucursal o lo retiró su
+ * transporte (y cuál; la encomienda de antes cuenta como transporte externo). **Ni el chofer ni la placa** (decidido dic-2026). No guarda
  * número de guía: el panel no lo tiene.
  *
  * - Para **todo pedido** de una empresa con usuarios en Mi cuenta (lo haya hecho el vendedor en Odoo o salga de la
@@ -157,7 +157,7 @@ export async function revisarDespachos(): Promise<{ revisados: number; avisos: n
             [correo, orden.id, String(orden.name || ""), sede.nombre, orden.user_id ? String(orden.user_id[1]) : null,
               redondear(orden.amount_total), orden.currency_id ? String(orden.currency_id[1]) : "USD", enlaceMiCuenta(sede.id) || null,
               await idiomaDeCorreo(correo).catch(() => "es"), e.id, metodo,
-              metodo === "ruta" ? m?.ruta || null : null, metodo === "encomienda" || metodo === "transporte" ? m?.agencia || null : null,
+              metodo === "ruta" ? m?.ruta || null : null, metodo === "transporte" ? m?.agencia || null : null,
               e.productos || null, e.unidades || null],
           );
           avisarN8n(Number(ins?.insertId));

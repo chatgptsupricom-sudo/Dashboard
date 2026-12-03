@@ -13,7 +13,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const pedido = await pedidoDe(s.cliente, n);
     if (!pedido) return jsonTienda({ error: "Pedido no encontrado" }, { status: 404 });
     // Seguimiento de cada despacho con lo que anotan Almacén y Seguridad en el panel (si la MySQL falla, sin él).
-    const seguimiento = await seguimientoDespachos(pedido.despachos.map((d) => d.pickingId)).catch((e) => {
+    const seguimiento = await seguimientoDespachos(pedido.despachos.map((d) => d.pickingId), n).catch((e) => {
       console.error("[tienda-web/clientes] seguimiento del despacho:", e?.message || e);
       return new Map();
     });

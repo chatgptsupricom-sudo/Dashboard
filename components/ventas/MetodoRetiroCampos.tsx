@@ -2,12 +2,12 @@
 
 import { AdjuntarAutorizacion, subirAutorizacion } from "@/components/ventas/AutorizacionTransporte";
 import { Input } from "@/components/ui/input";
-import { esDeLaSede, METODOS_RETIRO, type FilaMetodo, type MetodoRetiro as Metodo } from "@/lib/ventas/metodoRetiroTipos";
-import { Building2, Check, Package, Store, Truck } from "lucide-react";
+import { METODOS_RETIRO, type FilaMetodo, type MetodoRetiro as Metodo } from "@/lib/ventas/metodoRetiroTipos";
+import { Building2, Check, Store, Truck } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 /**
- * Formulario del método de retiro (botones + ruta / agencia / compañía + nota,
+ * Formulario del método de retiro (botones + ruta / compañía + nota,
  * y la foto de la autorización del cliente en el transporte externo).
  * Lo usan la sección del vendedor (MetodoRetiro) y el cambio que hace Almacén
  * (components/seguridad/CambiarMetodoRetiro).
@@ -18,8 +18,6 @@ export type Opcion = { id: number; nombre: string; cids?: number | null };
 export type Borrador = {
   metodo: Metodo | "";
   ruta_id: string;
-  agencia: string;
-  otra: string;
   empresa: string;
   nota: string;
   /** Transporte externo: la autorización que ya tiene el pedido. */
@@ -28,21 +26,21 @@ export type Borrador = {
   archivo: File | null;
 };
 
-export const ICONO_METODO: Record<Metodo, any> = { sucursal: Store, ruta: Truck, encomienda: Package, transporte: Building2 };
+export const ICONO_METODO: Record<Metodo, any> = { sucursal: Store, ruta: Truck, transporte: Building2 };
 
 const selectCls =
   "h-10 w-full px-3 border border-slate-200 rounded-lg text-sm bg-white focus:outline-none focus:ring-2 focus:ring-violet-500/30 focus:border-violet-400";
 
-/** El borrador que corresponde a un método ya guardado (o vacío). */
-export function borradorDe(m: FilaMetodo | null, agencias: Opcion[], companyId: number | null | undefined): Borrador {
-  // `agencia` guarda la agencia de la encomienda o la compañía del transporte.
-  const agenciaEnc = m?.metodo === "encomienda" ? m.agencia : null;
-  const conocida = !!agenciaEnc && agencias.some((a) => a.nombre === agenciaEnc && esDeLaSede(a.cids, companyId));
+/**
+ * El borrador que corresponde a un método ya guardado (o vacío). Los otros dos
+ * argumentos quedaron de cuando existía la encomienda (se elegía de la lista de
+ * agencias de la sede); no se usan.
+ */
+export function borradorDe(m: FilaMetodo | null, _agencias?: Opcion[], _companyId?: number | null): Borrador {
   return {
     metodo: m?.metodo || "",
     ruta_id: m?.ruta_id ? String(m.ruta_id) : "",
-    agencia: agenciaEnc ? (conocida ? agenciaEnc : "otra") : "",
-    otra: agenciaEnc && !conocida ? agenciaEnc : "",
+    // `agencia` guarda la compañía del transporte externo (o la agencia de una encomienda de antes).
     empresa: m?.metodo === "transporte" ? m.agencia || "" : "",
     nota: m?.nota || "",
     autorizacion_id: m?.metodo === "transporte" ? m.autorizacion_id ?? null : null,
@@ -54,7 +52,6 @@ export function borradorDe(m: FilaMetodo | null, agencias: Opcion[], companyId: 
 export function errorBorrador(b: Borrador): string | null {
   if (!b.metodo) return "error_metodo";
   if (b.metodo === "ruta" && !b.ruta_id) return "error_ruta";
-  if (b.metodo === "encomienda" && !(b.agencia === "otra" ? b.otra.trim() : b.agencia)) return "error_agencia";
   if (b.metodo === "transporte" && !b.empresa.trim()) return "error_empresa";
   if (b.metodo === "transporte" && !b.archivo && !b.autorizacion_id) return "error_autorizacion";
   return null;
@@ -62,11 +59,10 @@ export function errorBorrador(b: Borrador): string | null {
 
 /** Lo que se manda a la API. */
 export function cuerpoBorrador(b: Borrador) {
-  const agencia = b.agencia === "otra" ? b.otra.trim() : b.agencia;
   return {
     metodo: b.metodo,
     ruta_id: b.metodo === "ruta" ? Number(b.ruta_id) : null,
-    agencia: b.metodo === "encomienda" ? agencia : b.metodo === "transporte" ? b.empresa.trim() : null,
+    agencia: b.metodo === "transporte" ? b.empresa.trim() : null,
     nota: b.nota,
     autorizacion_id: b.metodo === "transporte" ? b.autorizacion_id : null,
   };
@@ -87,12 +83,13 @@ export function MetodoRetiroCampos({
   onChange,
   rutas,
   agencias,
-  columnas = "grid-cols-2 lg:grid-cols-4",
+  columnas = "grid-cols-1 sm:grid-cols-3",
 }: {
   valor: Borrador;
   onChange: (c: Partial<Borrador>) => void;
   /** Ya filtradas a la sede del pedido. */
   rutas: Opcion[];
+  /** Agencias de la sede: se sugieren al escribir la compañía del transporte externo. */
   agencias: Opcion[];
   /** Columnas de los botones de método. */
   columnas?: string;
@@ -142,40 +139,24 @@ export function MetodoRetiroCampos({
               ))}
             </select>
           )}
-          {b.metodo === "encomienda" && (
-            <div className="flex flex-col sm:flex-row gap-2">
-              <select
-                value={b.agencia}
-                onChange={(e) => onChange({ agencia: e.target.value })}
-                aria-label={t("agencia")}
-                className={`${selectCls} sm:flex-1`}
-              >
-                <option value="">{t("elige_agencia")}</option>
-                {agencias.map((a) => (
-                  <option key={a.id} value={a.nombre}>
-                    {a.nombre}
-                  </option>
-                ))}
-                <option value="otra">{t("otra_agencia")}</option>
-              </select>
-              {b.agencia === "otra" && (
-                <Input
-                  value={b.otra}
-                  onChange={(e) => onChange({ otra: e.target.value.slice(0, 100) })}
-                  placeholder={t("nombre_agencia")}
-                  className="h-10 rounded-lg sm:flex-1"
-                />
-              )}
-            </div>
-          )}
           {b.metodo === "transporte" && (
-            <Input
-              value={b.empresa}
-              onChange={(e) => onChange({ empresa: e.target.value.slice(0, 100) })}
-              placeholder={t("empresa_transporte")}
-              aria-label={t("empresa_transporte")}
-              className="h-10 rounded-lg"
-            />
+            <>
+              <Input
+                value={b.empresa}
+                onChange={(e) => onChange({ empresa: e.target.value.slice(0, 100) })}
+                placeholder={t("empresa_transporte")}
+                aria-label={t("empresa_transporte")}
+                list={agencias.length ? "metodo-retiro-agencias" : undefined}
+                className="h-10 rounded-lg"
+              />
+              {agencias.length > 0 && (
+                <datalist id="metodo-retiro-agencias">
+                  {agencias.map((a) => (
+                    <option key={a.id} value={a.nombre} />
+                  ))}
+                </datalist>
+              )}
+            </>
           )}
           <Input
             value={b.nota}

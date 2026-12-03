@@ -182,7 +182,7 @@ export const rolePermissions: RolePermissions = {
     canViewAudit: false,
     sections: [
       "dashboard",
-      "metodo_retiro", // Método de retiro de sus pedidos (sucursal, ruta, encomienda o transporte externo)
+      "metodo_retiro", // Método de retiro de sus pedidos (sucursal, ruta o transporte externo)
       "rma_seller", // Casos de RMA de sus clientes, del ticket a la entrega (solo lectura)
       "clientes",
       "leads",

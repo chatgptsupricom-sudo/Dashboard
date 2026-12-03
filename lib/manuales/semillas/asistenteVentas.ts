@@ -33,7 +33,7 @@ export const MANUAL_ASISTENTE_VENTAS: Semilla = {
       { rol: "Almacén", responsabilidad: "Despacha los pedidos que tienen factura y método; desde que empieza el despacho, solo Almacén cambia el método." },
     ],
     definiciones: [
-      { termino: "Método de retiro", definicion: "Cómo recibe el cliente el pedido: Retiro en sucursal, Por ruta, Encomienda o Transporte externo. Sin él, Almacén no puede despachar." },
+      { termino: "Método de retiro", definicion: "Cómo recibe el cliente el pedido: Retiro en sucursal, Por ruta o Transporte externo (su flete o una agencia de encomiendas). Sin él, Almacén no puede despachar." },
       { termino: "Ruta gratis", definicion: "Monto mínimo sin IVA para que la ruta no cobre flete. Valencia: 300 $ en la ruta Valencia (Carabobo) y 1.000 $ en las demás. Panamá: 200 $, y 2.500 $ para Colón y La Chorrera. Caracas no aplica." },
       { termino: "Pedidos juntos", definicion: "Varios pedidos del mismo cliente que salen en el mismo viaje: la ruta gratis se calcula con la suma." },
       { termino: "En despacho", definicion: "Pedido que Almacén ya empezó a despachar: el método ya no se cambia desde Ventas." },
@@ -44,7 +44,7 @@ export const MANUAL_ASISTENTE_VENTAS: Semilla = {
         "Registrar el método de retiro de los pedidos",
         "Asistente de Ventas · varias veces al día",
         "/gerente_venta/metodo-retiro",
-        "- En Método de retiro abre la tarjeta \"Sin método\": son los pedidos de todos los vendedores de la sede que Almacén no puede despachar todavía.\n- Confirma con el vendedor cómo lo recibe el cliente (regla A2).\n- Abre al cliente: sus pedidos sin método quedan marcados. Si salen juntos, deja marcados todos (hasta 30, del mismo cliente).\n- Elige el método:\n  - Retiro en sucursal (nota opcional: quién retira, horario).\n  - Por ruta: elige la ruta de la sede.\n  - Encomienda: elige o escribe la agencia.\n  - Transporte externo: la compañía y la foto nítida de la autorización del cliente (regla A3).\n- Pulsa \"Guardar\" (o \"Guardar para N pedidos\").\n\nCriterio de salida: la tarjeta \"Sin método\" vacía al final del día (regla A1).",
+        "- En Método de retiro abre la tarjeta \"Sin método\": son los pedidos de todos los vendedores de la sede que Almacén no puede despachar todavía.\n- Confirma con el vendedor cómo lo recibe el cliente (regla A2).\n- Abre al cliente: sus pedidos sin método quedan marcados. Si salen juntos, deja marcados todos (hasta 30, del mismo cliente).\n- Elige el método:\n  - Retiro en sucursal (nota opcional: quién retira, horario).\n  - Por ruta: elige la ruta de la sede.\n  - Transporte externo (también una encomienda): la compañía o agencia y la foto nítida de la autorización del cliente (regla A3).\n- Pulsa \"Guardar\" (o \"Guardar para N pedidos\").\n\nCriterio de salida: la tarjeta \"Sin método\" vacía al final del día (regla A1).",
         "Si el pedido no llega al mínimo de ruta gratis, el panel dice cuánto falta: avísale al vendedor para que lo acuerde con el cliente (regla A4).",
       ),
       PASO(

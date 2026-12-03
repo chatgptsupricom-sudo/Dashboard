@@ -111,7 +111,7 @@ export function CambiarMetodoRetiro({
               onChange={(c) => setBorrador((b) => ({ ...b, ...c }))}
               rutas={rutas}
               agencias={agencias}
-              columnas="grid-cols-2"
+              columnas="grid-cols-1 sm:grid-cols-3"
             />
           )}
           {error && <p className="text-sm text-red-600">{error}</p>}
