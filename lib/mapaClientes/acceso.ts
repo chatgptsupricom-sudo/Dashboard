@@ -5,8 +5,9 @@
  *
  * - Diseñador: en /disenador/mapa-clientes, el país de su sede.
  * - AdminLeads (todas las sedes; dic-2026, para el contenido: dónde están los
- *   clientes): en la ruta común /mapa-clientes y **elige Venezuela o Panamá**.
- * - SuperAdmin: las dos rutas y elige país.
+ *   clientes): en la ruta común /mapa-clientes, **elige Venezuela o Panamá** y
+ *   ve qué clientes hay en cada estado (nombre y ciudad, sin montos ni vendedor).
+ * - SuperAdmin: las dos rutas, elige país y ve los clientes.
  *
  * Sin dependencias de servidor: lo importan el middleware, el sidebar y la API.
  */
@@ -25,3 +26,6 @@ export function eligePaisMapa(rol: unknown): boolean {
   const r = normalizar(rol);
   return r === "superadmin" || ROLES_MAPA_CLIENTES.includes(r);
 }
+
+/** Quién ve qué clientes hay en cada zona (el Diseñador, solo cantidades). */
+export const veClientesMapa = eligePaisMapa;
