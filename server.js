@@ -466,6 +466,25 @@ app.prepare().then(() => {
   );
   console.log("> Cron programado: reclamos de la tienda web, cada 10 min (America/Caracas)");
 
+  // Cada 10 min (a los 2): pedidos que Seguridad dejó salir en el portón; a los usuarios de Mi cuenta de esa empresa
+  // les llega «Tu pedido salió», con cómo salió (lib/tienda-web/clientes/avisoDespacho.ts).
+  cron.schedule(
+    "2-59/10 * * * *",
+    async () => {
+      try {
+        const response = await fetch(`http://localhost:${PORT}/api/cron/tienda-despachos`, {
+          headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+        });
+        const data = await response.json();
+        if (!response.ok) console.error("Fallo el aviso de despachos de la tienda:", data);
+      } catch (error) {
+        console.error("Error de red en el aviso de despachos de la tienda:", error.message);
+      }
+    },
+    { scheduled: true, timezone: "America/Caracas" },
+  );
+  console.log("> Cron programado: aviso de despachos de la tienda web, cada 10 min (America/Caracas)");
+
   // ==========================================
   // FOTO DE CIERRE DE LA EFECTIVIDAD DE COBRANZA (lib/cxc/cierreEfectividad.ts)
   // ==========================================
