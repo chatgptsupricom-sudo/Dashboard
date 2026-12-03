@@ -838,7 +838,7 @@ button.fila:hover .fotos-pila > * { transform: none; }
 
 /* ------------------------------------------------------------------ Impresión del estado de cuenta */
 @media print {
-    .cabecera, .pie, .carrito, .panel-lado, .chips-etapa, .tabla-barra, .panel-paginas, .imprimir-cuenta, .c-pdf, .panel-barra,
+    .cabecera, .pie, .carrito, .panel-lado, .chips-etapa, .tabla-barra, .panel-paginas, .imprimir-cuenta, .reportar-pago, .pagos-bloque, .c-pdf, .panel-barra,
     .panel-aviso, .detalle-pedido, .detalle-fondo, .migas { display: none !important; }
     body, .cuenta-fondo { background: #fff !important; color: #000 !important; }
     .panel-marco { display: block; padding: 0; }
@@ -1247,3 +1247,42 @@ body.perfil-solo-lectura #pp-sucursales button { display: none; }
     .proximo-numero, .c-numero strong, .c-numero small { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
     .proximos li { gap: 10px; }
 }
+
+/* Reportar un pago (Estado de cuenta): el botón, el formulario y la lista de pagos reportados (usa la tabla de reclamos) */
+.vista-acciones { display: flex; flex-wrap: wrap; gap: 8px; }
+.reportar-pago { gap: 8px; }
+.reportar-pago svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.pago-facturas { display: grid; gap: 6px; max-height: 260px; overflow: auto; padding: 2px; }
+.pago-factura {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 12px;
+    border: 1px solid var(--linea); border-radius: 12px; cursor: pointer; transition: border-color .2s, background .2s;
+}
+.pago-factura:has(input:checked) { border-color: var(--acento); background: color-mix(in srgb, var(--acento) 7%, var(--superficie)); }
+.pago-factura input { width: 18px; height: 18px; accent-color: var(--acento); }
+.pago-factura small { display: block; color: var(--gris); font-size: 12.5px; }
+.pago-factura .saldo { font-variant-numeric: tabular-nums; }
+.pago-sumario { margin: 0; color: var(--gris); font-size: 13.5px; }
+.pago-fila { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
+.pago-monto { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 8px; }
+.pago-archivo { display: grid; gap: 8px; }
+.pago-leyendo { margin: 0; color: var(--gris); font-size: 13.5px; }
+.pago-leyendo.listo { color: var(--ok); }
+.pago-leyendo.aviso { color: var(--aviso); }
+.pago-vista { max-width: 100%; max-height: 180px; justify-self: start; object-fit: contain; border: 1px solid var(--linea); border-radius: 12px; background: #fff; }
+.pago-vista[hidden] { display: none; }
+@media (max-width: 560px) {
+    .pago-fila { grid-template-columns: minmax(0, 1fr); }
+    .reportar-pago, .imprimir-cuenta { flex: 1 1 auto; justify-content: center; }
+}
+.tabla-pagos .c-equipos small, .tabla-pagos .c-numero small { font-family: inherit; letter-spacing: normal; }
+.pago-archivo-input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.pago-elegir {
+    position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; padding: 8px;
+    border: 1px dashed var(--borde-boton, var(--linea)); border-radius: 14px; background: var(--superficie);
+}
+.pago-elegir:focus-within { outline: 2px solid var(--acento); outline-offset: 2px; }
+.pago-elegir-boton {
+    flex: 0 0 auto; padding: 8px 14px; border-radius: 999px; background: var(--tinta); color: var(--fondo);
+    font: 700 13.5px Manrope, system-ui, sans-serif; cursor: pointer;
+}
+.pago-archivo-nombre { min-width: 0; overflow: hidden; color: var(--gris); font-size: 13.5px; text-overflow: ellipsis; white-space: nowrap; }

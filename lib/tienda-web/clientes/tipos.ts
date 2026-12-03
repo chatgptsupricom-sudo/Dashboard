@@ -581,3 +581,80 @@ export function destinatariosDespacho(usuarios: { correo: string; activo: boolea
   }
   return [...vistos];
 }
+
+/* ------------------------------------------------------------------ Pagos reportados */
+/**
+ * El cliente avisa desde Mi cuenta que pagó unas facturas (lib/tienda-web/clientes/pagos.ts); Cuentas por Cobrar lo
+ * revisa en el panel y lo aplica o lo rechaza (lib/cxc/pagosReportados.ts).
+ */
+export const METODOS_PAGO = [
+  { id: "transferencia", nombre: "Transferencia" },
+  { id: "pago_movil", nombre: "Pago Móvil" },
+  { id: "zelle", nombre: "Zelle" },
+  { id: "binance", nombre: "Binance" },
+  { id: "deposito", nombre: "Depósito" },
+  { id: "efectivo", nombre: "Efectivo" },
+  { id: "otro", nombre: "Otro" },
+] as const;
+export type MetodoPago = (typeof METODOS_PAGO)[number]["id"];
+export const MONEDAS_PAGO = ["USD", "VES", "USDT"] as const;
+export type EstadoPago = "por_revisar" | "aplicado" | "rechazado";
+export const NOMBRE_ESTADO_PAGO: Record<EstadoPago, string> = { por_revisar: "En revisión", aplicado: "Aplicado", rechazado: "Rechazado" };
+export const MIMES_COMPROBANTE = ["image/jpeg", "image/png", "image/webp", "application/pdf"] as const;
+export const MAX_COMPROBANTE_BYTES = 6 * 1024 * 1024;
+export const MAX_FACTURAS_PAGO = 30;
+/** Hasta cuántos días atrás se puede reportar un pago. */
+export const DIAS_PAGO_ATRAS = 120;
+
+export interface DatosPago {
+  companyId: number;
+  facturas: number[];
+  monto: number;
+  moneda: (typeof MONEDAS_PAGO)[number];
+  fecha: string;
+  referencia: string;
+  metodo: MetodoPago;
+  banco: string;
+  nota: string;
+  archivo: { nombre: string; mime: string; datos: Buffer } | null;
+}
+
+const COMPANIA_DE_SEDE: Record<string, number> = { valencia: 9, caracas: 10, panama: 7 };
+const sumarDiasIso = (dia: string, n: number) => new Date(Date.parse(`${dia}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+/** Referencia como se compara: sin espacios, guiones ni ceros adelante, en mayúsculas. */
+export const referenciaNormal = (r: unknown) => String(r ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^0+/, "");
+
+/** Valida lo que manda Mi cuenta al reportar un pago. `hoy` = AAAA-MM-DD de Caracas. */
+export function validarPago(c: any, hoy: string): { ok: true; datos: DatosPago } | { ok: false; error: string; campo?: string } {
+  const companyId = COMPANIA_DE_SEDE[String(c?.sede ?? "")];
+  if (!companyId) return { ok: false, error: "Elige la sede de las facturas", campo: "sede" };
+  const facturas = [...new Set((Array.isArray(c?.facturas) ? c.facturas : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0))] as number[];
+  if (!facturas.length) return { ok: false, error: "Marca al menos una factura", campo: "facturas" };
+  if (facturas.length > MAX_FACTURAS_PAGO) return { ok: false, error: `Puedes marcar hasta ${MAX_FACTURAS_PAGO} facturas por pago`, campo: "facturas" };
+  const monto = Math.round(Number(String(c?.monto ?? "").replace(",", ".")) * 100) / 100;
+  if (!(monto > 0) || monto > 10_000_000) return { ok: false, error: "Escribe el monto que pagaste", campo: "monto" };
+  const moneda = String(c?.moneda || "USD").toUpperCase() as DatosPago["moneda"];
+  if (!(MONEDAS_PAGO as readonly string[]).includes(moneda)) return { ok: false, error: "Elige la moneda del pago", campo: "moneda" };
+  const fecha = String(c?.fecha ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || Number.isNaN(Date.parse(fecha))) return { ok: false, error: "Escribe la fecha del pago", campo: "fecha" };
+  if (fecha > sumarDiasIso(hoy, 1)) return { ok: false, error: "La fecha del pago no puede ser futura", campo: "fecha" };
+  if (fecha < sumarDiasIso(hoy, -DIAS_PAGO_ATRAS)) return { ok: false, error: `Para un pago de hace más de ${DIAS_PAGO_ATRAS} días, escríbele a tu vendedor`, campo: "fecha" };
+  const metodo = String(c?.metodo ?? "") as MetodoPago;
+  if (!METODOS_PAGO.some((m) => m.id === metodo)) return { ok: false, error: "Elige cómo pagaste", campo: "metodo" };
+  const referencia = String(c?.referencia ?? "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 60);
+  if (metodo !== "efectivo" && referenciaNormal(referencia).length < 3) return { ok: false, error: "Escribe la referencia del pago", campo: "referencia" };
+  const banco = String(c?.banco ?? "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const nota = String(c?.nota ?? "").replace(/[<>]/g, "").replace(/\r\n/g, "\n").trim().slice(0, 500);
+  let archivo: DatosPago["archivo"] = null;
+  const a = c?.archivo;
+  if (a && a.datos) {
+    const mime = String(a.mime || "");
+    if (!(MIMES_COMPROBANTE as readonly string[]).includes(mime)) return { ok: false, error: "El comprobante tiene que ser una foto (JPG, PNG) o un PDF", campo: "archivo" };
+    const datos = Buffer.from(String(a.datos), "base64");
+    if (!datos.length) return { ok: false, error: "No pudimos leer el comprobante. Vuelve a elegirlo.", campo: "archivo" };
+    if (datos.length > MAX_COMPROBANTE_BYTES) return { ok: false, error: "El comprobante pesa más de 6 MB", campo: "archivo" };
+    archivo = { nombre: String(a.nombre || "comprobante").replace(/[^\w.\- ]+/g, "_").slice(0, 120), mime, datos };
+  }
+  if (!archivo && metodo !== "efectivo") return { ok: false, error: "Adjunta el comprobante del pago", campo: "archivo" };
+  return { ok: true, datos: { companyId, facturas, monto, moneda, fecha, referencia, metodo, banco, nota, archivo } };
+}

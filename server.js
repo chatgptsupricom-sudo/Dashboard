@@ -485,6 +485,25 @@ app.prepare().then(() => {
   );
   console.log("> Cron programado: aviso de despachos de la tienda web, cada 10 min (America/Caracas)");
 
+  // Cada 10 min (a los 7): los pagos reportados desde Mi cuenta de la tienda web que siguen en revisión y ya no tienen
+  // saldo en Odoo quedan aplicados, con correo al cliente (lib/cxc/pagosReportados.ts).
+  cron.schedule(
+    "7-59/10 * * * *",
+    async () => {
+      try {
+        const response = await fetch(`http://localhost:${PORT}/api/cron/tienda-pagos`, {
+          headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+        });
+        const data = await response.json();
+        if (!response.ok) console.error("Fallo la revisión de pagos reportados de la tienda:", data);
+      } catch (error) {
+        console.error("Error de red en la revisión de pagos reportados de la tienda:", error.message);
+      }
+    },
+    { scheduled: true, timezone: "America/Caracas" },
+  );
+  console.log("> Cron programado: pagos reportados de la tienda web, cada 10 min (America/Caracas)");
+
   // ==========================================
   // FOTO DE CIERRE DE LA EFECTIVIDAD DE COBRANZA (lib/cxc/cierreEfectividad.ts)
   // ==========================================

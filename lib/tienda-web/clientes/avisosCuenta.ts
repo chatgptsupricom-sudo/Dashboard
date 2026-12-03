@@ -1,6 +1,7 @@
 /**
- * Correos de «Mi cuenta» que no son de un pedido: el **reclamo de pedido** (recibido, aprobado, resuelto, no procede)
- * y la **invitación** de un usuario de la empresa.
+ * Correos de «Mi cuenta» que no son de un pedido: el **reclamo de pedido** (recibido, aprobado, resuelto, no procede),
+ * la **invitación** de un usuario de la empresa y el **pago reportado** (al cliente: recibido, aplicado, rechazado; a
+ * Cuentas por Cobrar: nuevo pago reportado, `pagos.ts`).
  *
  * Igual que los avisos de pedidos (seguimiento.ts): el panel anota la fila en `tienda_cuenta_avisos` (se crea sola)
  * con todo lo que lleva el correo y manda `{evento: 'tienda_cuenta', aviso_id}` al webhook de n8n
@@ -18,7 +19,8 @@ import { obtener } from "@/lib/notas-credito/solicitudes";
 import { etapaCliente, ETIQUETA_MOTIVO_CLIENTE, type MotivoCliente } from "@/lib/notas-credito/tipos";
 import { idiomaDeCorreo, type Idioma } from "./cuentas";
 
-export type AvisoCuenta = "reclamo_recibido" | "reclamo_aprobado" | "reclamo_resuelto" | "reclamo_rechazado" | "invitacion";
+export type AvisoPago = "pago_recibido" | "pago_aplicado" | "pago_rechazado" | "pago_reportado";
+export type AvisoCuenta = "reclamo_recibido" | "reclamo_aprobado" | "reclamo_resuelto" | "reclamo_rechazado" | "invitacion" | AvisoPago;
 const AVISO_DE_ETAPA: Record<string, AvisoCuenta> = { aprobada: "reclamo_aprobado", emitida: "reclamo_resuelto", rechazada: "reclamo_rechazado" };
 const FINALES = ["emitida", "rechazada"];
 
@@ -179,4 +181,35 @@ export async function avisarInvitacion(d: { correo: string; nombre: string; empr
   if (Number(recientes?.[0]?.n) > 0) return false;
   await registrar({ correo: d.correo, aviso: "invitacion", idioma: d.idioma, nombre: d.nombre, empresa: d.empresa, nota: d.invitadoPor, enlace: enlaceCuenta("", "crear=1") });
   return true;
+}
+
+/* ------------------------------------------------------------------ Pagos reportados (pagos.ts) */
+/**
+ * Correo de un pago reportado. Al cliente (`pago_recibido`/`pago_aplicado`/`pago_rechazado`, a quien lo reportó): la
+ * referencia y las facturas, **sin montos**; `nota` = el motivo del rechazo. A Cuentas por Cobrar (`pago_reportado`,
+ * `o.correo` = cada persona del equipo, `o.enlace` = la pantalla del panel): con el monto, el método y la empresa.
+ */
+export async function avisoPago(
+  aviso: AvisoPago,
+  p: { id: number; companyId: number; empresa: string; documento?: string; correo: string; facturas: { numero: string }[]; monto: number; moneda: string; referencia: string; metodo: string; fecha: string },
+  o: { idioma: Idioma; correo?: string; enlace?: string; nota?: string },
+): Promise<void> {
+  await asegurarTablas();
+  const en = o.idioma === "en";
+  const facturas = p.facturas.map((x) => x.numero);
+  const listaFacturas = facturas.slice(0, 6).join(", ") + (facturas.length > 6 ? (en ? ` and ${facturas.length - 6} more` : ` y ${facturas.length - 6} más`) : "");
+  const sede = { 9: "valencia", 10: "caracas", 7: "panama" }[p.companyId] || "";
+  if (aviso === "pago_reportado") {
+    const monto = `${p.moneda === "USD" ? "$" : `${p.moneda} `}${Number(p.monto).toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    await registrar({
+      correo: o.correo || "", aviso, idioma: "es", numero: `PR-${p.id}`, nombre: p.correo, empresa: [p.empresa, p.documento].filter(Boolean).join(" · "),
+      referencia: p.referencia, resumen: [monto, p.metodo, `pagado el ${p.fecha.split("-").reverse().join("/")}`, `facturas ${listaFacturas}`].join(" · "), enlace: o.enlace || "",
+    });
+    return;
+  }
+  await registrar({
+    correo: p.correo, aviso, idioma: o.idioma, numero: `PR-${p.id}`, empresa: p.empresa,
+    referencia: p.referencia, resumen: `${en ? (facturas.length === 1 ? "Invoice" : "Invoices") : facturas.length === 1 ? "Factura" : "Facturas"} ${listaFacturas}`,
+    nota: o.nota || "", enlace: enlaceCuenta("facturas", sede ? `sede=${sede}` : ""),
+  });
 }
