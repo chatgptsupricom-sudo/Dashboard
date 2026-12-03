@@ -475,4 +475,32 @@ assert.deepStrictEqual(redesEnHtml(`
     { correo: "jefe@cliente.com", activo: true },
   ]), ["compras@cliente.com", "jefe@cliente.com"]);
 }
+// Pagos reportados: lo que valida el panel antes de guardar (validarPago).
+{
+  const { validarPago, referenciaNormal } = mk.exports;
+  const hoy = "2026-12-03";
+  const foto = { nombre: "pago.jpg", mime: "image/jpeg", datos: Buffer.from("hola").toString("base64") };
+  const base = { sede: "valencia", facturas: [801, "802", 801], monto: "1.200,50".replace(".", ""), moneda: "usd", fecha: "2026-12-02", referencia: " 00451234 ", metodo: "transferencia", archivo: foto };
+  const ok = validarPago(base, hoy);
+  assert.ok(ok.ok, JSON.stringify(ok));
+  assert.deepStrictEqual(ok.datos.facturas, [801, 802], "sin repetidas");
+  assert.strictEqual(ok.datos.monto, 1200.5);
+  assert.strictEqual(ok.datos.moneda, "USD");
+  assert.strictEqual(ok.datos.companyId, 9);
+  assert.strictEqual(ok.datos.referencia, "00451234");
+  const campo = (c) => { const r = validarPago({ ...base, ...c }, hoy); return r.ok ? "ok" : r.campo; };
+  assert.strictEqual(campo({ sede: "maracaibo" }), "sede");
+  assert.strictEqual(campo({ facturas: [] }), "facturas");
+  assert.strictEqual(campo({ facturas: Array.from({ length: 31 }, (_, i) => i + 1) }), "facturas");
+  assert.strictEqual(campo({ monto: "0" }), "monto");
+  assert.strictEqual(campo({ moneda: "EUR" }), "moneda");
+  assert.strictEqual(campo({ fecha: "2026-12-09" }), "fecha", "futura");
+  assert.strictEqual(campo({ fecha: "2026-01-01" }), "fecha", "más de 120 días");
+  assert.strictEqual(campo({ metodo: "cheque" }), "metodo");
+  assert.strictEqual(campo({ referencia: "-" }), "referencia");
+  assert.strictEqual(campo({ archivo: null }), "archivo", "sin comprobante");
+  assert.strictEqual(campo({ archivo: { ...foto, mime: "text/html" } }), "archivo", "solo fotos y PDF");
+  assert.strictEqual(campo({ metodo: "efectivo", referencia: "", archivo: null }), "ok", "efectivo sin referencia ni comprobante");
+  assert.strictEqual(referenciaNormal("00-45 1234"), "451234");
+}
 console.log("tienda-web: todo bien");

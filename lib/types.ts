@@ -108,6 +108,7 @@ export const rolePermissions: RolePermissions = {
       "cxc_sobregiro", // Sobregiro: uso del límite de crédito de cada cliente
       "cupo_credito", // Cupo de crédito de su sede: por cliente, vendedor, zona e histórico (lib/cupo-credito)
       "cxc_facturado_detallado", // Facturado detallado: el reporte de Odoo de cualquier mes
+      "cxc_pagos_reportados", // Pagos reportados por los clientes desde Mi cuenta de la tienda web
       "rma", // Servicio Técnico / RMA
       "banco_imagenes", // Banco de Imágenes (AdminLeads)
       "vista_custom", // Vista HTML personalizada de AdminLeads
@@ -298,6 +299,7 @@ export const rolePermissions: RolePermissions = {
       "cxc_incobrables",
       "cxc_sobregiro",
       "cxc_facturado_detallado", // Facturado detallado: el reporte de Odoo de cualquier mes
+      "cxc_pagos_reportados", // Pagos reportados por los clientes desde Mi cuenta de la tienda web
       "spiff", // Spiff de su sede, solo lectura, con las facturas de soporte para pagarlo
       "stoplight_reports",
       "integraciondepago",
@@ -451,6 +453,7 @@ export const rolePermissions: RolePermissions = {
       "cxc_incobrables", // Incobrables marcados a mano, con justificación
       "cxc_sobregiro", // Sobregiro: uso del límite de crédito de cada cliente
       "cxc_facturado_detallado", // Facturado detallado: el reporte de Odoo de cualquier mes
+      "cxc_pagos_reportados", // Pagos reportados por los clientes desde Mi cuenta de la tienda web
       "cxc_binance", // Conciliación Binance de su sede, solo lectura (lo del Excel)
       "cxc_bancos", // Comprobantes bancarios: subir los comprobantes de transferencias y Pago Movil de su sede
     ],
