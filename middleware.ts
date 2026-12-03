@@ -7,6 +7,7 @@ import { jwtSecretBytes } from "@/lib/secretos";
 import { puedeVerReportesComerciales } from "@/lib/reportes-comerciales/acceso";
 import { esHostNC, RUTA_INTERNA, RUTA_PUBLICA } from "@/lib/notas-credito/hostCliente";
 import { puedeEditarPoliticas, puedeVerPoliticas } from "@/lib/politicas/permisos";
+import { veMapaClientesPorCorreo } from "@/lib/mapaClientes/accesoCorreo";
 
 const intlMiddleware = createMiddleware(routing);
 
@@ -168,7 +169,9 @@ export default async function middleware(request: NextRequest) {
     pathname.includes("/politicas") ||
     // Notas de crédito: entra quien sea responsable de un paso, por correo
     // (lib/notas-credito/acceso.ts); aquí solo se exige la sesión.
-    pathname.includes("/notas-credito");
+    pathname.includes("/notas-credito") ||
+    // Mapa de clientes (solo cantidades) por correo (lib/mapaClientes/accesoCorreo.ts).
+    /^\/[a-z]{2}\/mapa-clientes(\/|$)/.test(pathname);
 
   if (isProtectedPath) {
     if (!token) {
@@ -313,6 +316,12 @@ export default async function middleware(request: NextRequest) {
       // 5b-ter. Mapa de clientes del Diseñador: el AdminLeads de Valencia entra
       // a /disenador, pero esta pantalla es solo del Diseñador (y superAdmin).
       if (pathname.includes("/disenador/mapa-clientes") && !isDisenador && !isSuperAdmin) {
+        return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url));
+      }
+
+      // 5b-quater. Mapa de clientes común (/mapa-clientes): Diseñador, SuperAdmin
+      // y los habilitados por correo (lib/mapaClientes/accesoCorreo.ts).
+      if (/^\/[a-z]{2}\/mapa-clientes(\/|$)/.test(pathname) && !isDisenador && !isSuperAdmin && !veMapaClientesPorCorreo(payload.email)) {
         return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url));
       }
 
