@@ -47,7 +47,7 @@ const CHIP_MOTIVO: Record<MotivoSinPrecio, string> = {
   por_cantidad: "bg-slate-50 text-slate-600 border-slate-200",
 };
 
-type Fila = ProductoSinPrecio & { motivoTexto: string; existencia: string } & Record<string, any>;
+type Fila = ProductoSinPrecio & { motivoTexto: string; existencia: string; enTienda: string } & Record<string, any>;
 
 export default function PreciosFaltantes() {
   const { locale } = useParams<{ locale: string }>();
@@ -56,7 +56,8 @@ export default function PreciosFaltantes() {
   const [data, setData] = useState<Respuesta | null>(null);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<{ mensaje: string; odooCaido: boolean } | null>(null);
-  const [soloConExistencia, setSoloConExistencia] = useState(false);
+  // Por defecto, solo lo que el cliente ve sin precio: lo que no tiene existencia ni precio no sale en la tienda.
+  const [soloVisibles, setSoloVisibles] = useState(true);
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -82,14 +83,15 @@ export default function PreciosFaltantes() {
   const filas: Fila[] = useMemo(() => {
     const productos = data?.productos || [];
     return productos
-      .filter((p) => !soloConExistencia || p.disponible > 0)
+      .filter((p) => !soloVisibles || !p.oculto)
       .map((p) => ({
         ...p,
         motivoTexto: NOMBRE_MOTIVO[p.motivo],
+        enTienda: p.oculto ? "Oculto" : "Se ve sin precio",
         existencia: p.disponible > 0 ? "Con existencia" : "Sin existencia",
         ...Object.fromEntries(Object.entries(p.otrasSedes).map(([s, v]) => [`sede_${s}`, v])),
       }));
-  }, [data, soloConExistencia]);
+  }, [data, soloVisibles]);
 
   const columnas: Columna<Fila>[] = useMemo(() => {
     if (!data) return [];
@@ -111,6 +113,13 @@ export default function PreciosFaltantes() {
         clave: "motivoTexto",
         titulo: "Por qué no tiene precio",
         mostrar: (f) => <span className={`border rounded px-1.5 py-px whitespace-nowrap ${CHIP_MOTIVO[f.motivo]}`}>{f.motivoTexto}</span>,
+      },
+      {
+        clave: "enTienda",
+        titulo: "En la tienda",
+        mostrar: (f) => (f.oculto
+          ? <span className="text-slate-400 whitespace-nowrap">Oculto</span>
+          : <span className="text-red-600 font-medium whitespace-nowrap">Se ve sin precio</span>),
       },
       { clave: "disponible", titulo: "Disponible", tipo: "numero", sumar: true },
       { clave: "vendidas90", titulo: "Vendidas 90 días", tipo: "numero", sumar: true },
@@ -150,8 +159,8 @@ export default function PreciosFaltantes() {
         <div className="min-w-0">
           <h1 className="text-2xl font-bold text-slate-800">Precios faltantes de la tienda</h1>
           <p className="text-sm text-slate-500 mt-1">
-            Productos publicados en la tienda web{nombreSede ? ` de ${nombreSede}` : ""} sin precio en la lista de Odoo: el cliente con
-            cuenta no ve precio y solo puede cotizarlos.
+            Productos publicados en la tienda web{nombreSede ? ` de ${nombreSede}` : ""} sin precio en la lista de Odoo. Los que tienen
+            existencia se ven y solo se pueden cotizar; los que tampoco tienen existencia no salen en la tienda.
             {data && <span className="ml-2 text-slate-400">· Datos de hasta 10 minutos ({new Date(data.actualizado).toLocaleTimeString("es-VE")})</span>}
           </p>
         </div>
@@ -187,16 +196,16 @@ export default function PreciosFaltantes() {
         <>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Tarjeta
-              titulo="Sin precio"
-              valor={r.sinPrecio.toLocaleString("es-VE")}
-              detalle={`de ${r.publicados.toLocaleString("es-VE")} publicados (${r.publicados ? Math.round((r.sinPrecio / r.publicados) * 100) : 0} %)`}
-              tono={r.sinPrecio ? "rojo" : "verde"}
+              titulo="Se ven sin precio"
+              valor={r.sinPrecioVisibles.toLocaleString("es-VE")}
+              detalle="Tienen existencia: el cliente los ve y solo los puede cotizar. Van primero"
+              tono={r.sinPrecioVisibles ? "rojo" : "verde"}
             />
             <Tarjeta
-              titulo="Sin precio y con existencia"
-              valor={r.sinPrecioConExistencia.toLocaleString("es-VE")}
-              detalle="Se podrían vender hoy: van primero"
-              tono={r.sinPrecioConExistencia ? "ambar" : "neutro"}
+              titulo="Ocultos en la tienda"
+              valor={r.ocultos.toLocaleString("es-VE")}
+              detalle={`Sin existencia ni precio, de ${r.publicados.toLocaleString("es-VE")} publicados. Vuelven cuando tengan una de las dos`}
+              tono="neutro"
             />
             <Tarjeta titulo="Sin precio y vendidos en 90 días" valor={r.sinPrecioVendidos.toLocaleString("es-VE")} detalle="Se venden, pero en la tienda no tienen precio" tono="azul" />
             <Tarjeta titulo="Con precio" valor={r.conPrecio.toLocaleString("es-VE")} detalle={`En «${data.lista.nombre}»`} tono="verde" />
@@ -209,8 +218,8 @@ export default function PreciosFaltantes() {
               </span>
             ))}
             <label className="ml-auto inline-flex items-center gap-2 cursor-pointer select-none">
-              <input type="checkbox" checked={soloConExistencia} onChange={(e) => setSoloConExistencia(e.target.checked)} className="h-4 w-4" />
-              Solo con existencia
+              <input type="checkbox" checked={soloVisibles} onChange={(e) => setSoloVisibles(e.target.checked)} className="h-4 w-4" />
+              Solo los que se ven en la tienda
             </label>
           </div>
 

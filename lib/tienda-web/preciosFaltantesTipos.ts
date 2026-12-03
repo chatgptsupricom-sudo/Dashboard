@@ -98,6 +98,8 @@ export interface ProductoSinPrecio {
   marca: string;
   categoria: string;
   motivo: MotivoSinPrecio;
+  /** No se ve en la tienda: no tiene existencia ni precio en la lista principal de la sede (`visiblesEnTienda`). */
+  oculto: boolean;
   /** Unidades disponibles (físico − reservado) en el almacén principal de la sede. */
   disponible: number;
   /** Unidades vendidas en la sede en los últimos 90 días (Odoo, y Smartbit antes del corte). */
@@ -113,7 +115,12 @@ export interface ProductoSinPrecio {
 }
 
 export interface ResumenPrecios {
+  /** Todo lo publicado, se vea o no en la tienda. */
   publicados: number;
+  /** Publicados que no se ven en la tienda por no tener existencia ni precio. */
+  ocultos: number;
+  /** Sin precio y se ven en la tienda: lo que el cliente ve sin precio. */
+  sinPrecioVisibles: number;
   conPrecio: number;
   sinPrecio: number;
   /** Sin precio y con existencia: lo primero que conviene cargar. */
@@ -126,8 +133,11 @@ export interface ResumenPrecios {
 export function resumirPrecios(publicados: number, productos: ProductoSinPrecio[]): ResumenPrecios {
   const porMotivo: Record<MotivoSinPrecio, number> = { en_cero: 0, simbolico: 0, sin_renglon: 0, vencido: 0, por_cantidad: 0 };
   for (const p of productos) porMotivo[p.motivo]++;
+  const ocultos = productos.filter((p) => p.oculto).length;
   return {
     publicados,
+    ocultos,
+    sinPrecioVisibles: productos.length - ocultos,
     conPrecio: publicados - productos.length,
     sinPrecio: productos.length,
     sinPrecioConExistencia: productos.filter((p) => p.disponible > 0).length,

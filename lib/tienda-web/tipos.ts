@@ -190,3 +190,12 @@ export function limpiarDescripcion(ecommerce: string | null | undefined, sitio: 
   // Un resumen que es solo el nombre del producto (pasa) no aporta.
   return { resumen: resumen.length >= 40 ? resumen : "", puntos };
 }
+
+/**
+ * Qué se ve en la tienda (dic-2026): un producto publicado sin existencia en la sede **y** sin precio en la lista
+ * principal de la sede no sale; lo que tiene una de las dos, sí («Agotado» o «Cotizar»). Vuelve solo cuando le
+ * entra existencia o le ponen precio. `conPrecio`: ids de product.template con precio en esa lista.
+ */
+export function visiblesEnTienda<T extends { id: number; d: 0 | 1 }>(productos: T[], conPrecio: Set<number>): T[] {
+  return productos.filter((p) => p.d === 1 || conPrecio.has(p.id));
+}

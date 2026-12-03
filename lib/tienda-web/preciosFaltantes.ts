@@ -1,7 +1,8 @@
 /**
- * Precios faltantes de la tienda web (lo puro y quién entra en preciosFaltantesTipos.ts): de lo que la tienda
- * muestra en una sede (`catalogoTienda`: publicado, se vende, con código y foto), lo que no tiene precio en la lista
- * de la sede, con por qué, su existencia, ventas y costo, y el precio en las otras sedes de referencia.
+ * Precios faltantes de la tienda web (lo puro y quién entra en preciosFaltantesTipos.ts): de lo publicado en la
+ * tienda de una sede (`publicadosTienda`: publicado, se vende, con código y foto), lo que no tiene precio en la lista
+ * de la sede, con por qué, su existencia, ventas y costo, y el precio en las otras sedes de referencia. Lo que
+ * además no tiene existencia no se ve en la tienda (`oculto`, `visiblesEnTienda`).
  *
  * La lista de la sede: la que tienen los clientes (`property_product_pricelist`); en cada sede casi todos tienen la
  * misma, que es la activa con más renglones (dic-2026: Valencia 15866, Caracas 15863, Panamá 15836; Panamá tiene
@@ -11,8 +12,8 @@
  */
 import { callOdooRPCEstricto } from "@/lib/odoo";
 import { almacenSede, cachear, catalogo, costos, disponible, hoyCaracas, sumarDias, ultimaVenta, unidadesVendidas } from "@/lib/compras/datosOdoo";
-import { catalogoTienda } from "./catalogo";
-import { preciosDeLaLista } from "./clientes/precios";
+import { publicadosTienda } from "./catalogo";
+import { conPrecioEnSede, listasDeSede, preciosDeLaLista } from "./clientes/precios";
 import { COMPANIAS_TIENDA, SEDE_DE_COMPANIA } from "./clientes/tipos";
 import {
   motivoSinPrecio,
@@ -26,18 +27,6 @@ import {
 
 const ctx = (cid: number) => ({ allowed_company_ids: [cid], lang: "es_VE" });
 
-/** Las listas activas de la sede, la principal primero (la de más renglones). */
-export function listasDeSede(cid: number): Promise<ListaSede[]> {
-  return cachear(`tienda-web|listas|${cid}`, async () => {
-    const filas = (await callOdooRPCEstricto<any[]>("product.pricelist", "search_read", [[["company_id", "=", cid]]], {
-      fields: ["id", "name", "currency_id", "item_ids"], context: ctx(cid),
-    })) || [];
-    return filas
-      .map((f) => ({ id: Number(f.id), nombre: String(f.name || ""), moneda: String(f.currency_id?.[1] || "USD"), renglones: (f.item_ids || []).length }))
-      .sort((a, b) => b.renglones - a.renglones || a.id - b.id);
-  });
-}
-
 export interface PreciosFaltantes {
   sede: number;
   listas: ListaSede[];
@@ -50,14 +39,14 @@ export interface PreciosFaltantes {
 
 export function preciosFaltantes(cid: number, listaPedida: number | null, conCosto: boolean): Promise<PreciosFaltantes> {
   return cachear(`tienda-web|faltantes|${cid}|${listaPedida || "principal"}|${conCosto ? 1 : 0}`, async () => {
-    const listas = await listasDeSede(cid);
+    const listas: ListaSede[] = await listasDeSede(cid);
     if (!listas.length) throw new Error(`La sede ${cid} no tiene listas de precios activas en Odoo`);
     const lista = listas.find((l) => l.id === listaPedida) || listas[0];
     const hoy = hoyCaracas();
 
     const otras = COMPANIAS_TIENDA.filter((c) => c !== cid);
-    const [tienda, variantes, renglones, almacen, vendidas, ultima, costo, principalesOtras] = await Promise.all([
-      catalogoTienda(cid),
+    const [tienda, variantes, renglones, almacen, vendidas, ultima, costo, principalesOtras, conPrecioPrincipal] = await Promise.all([
+      publicadosTienda(cid),
       catalogo(),
       callOdooRPCEstricto<RenglonLista[]>("product.pricelist.item", "search_read", [[["pricelist_id", "=", lista.id]]], {
         fields: ["applied_on", "compute_price", "product_tmpl_id", "product_id", "fixed_price", "min_quantity", "date_start", "date_end"],
@@ -72,6 +61,7 @@ export function preciosFaltantes(cid: number, listaPedida: number | null, conCos
         if (!principal) return { sede: o, lista: "", precios: {} as Record<number, number> };
         return { sede: o, lista: principal.nombre, precios: (await preciosDeLaLista(principal.id, o)).precios };
       })),
+      conPrecioEnSede(cid),
     ]);
 
     // Variantes de cada plantilla (existencia, ventas y costo viven en la variante).
@@ -115,6 +105,8 @@ export function preciosFaltantes(cid: number, listaPedida: number | null, conCos
         marca: p.m,
         categoria: vs[0]?.categoria || "",
         motivo: motivoSinPrecio(renglonesDe.get(p.id) || [], hoy)!,
+        // La tienda decide con la lista principal de la sede, aunque aquí se esté mirando otra.
+        oculto: p.d === 0 && !conPrecioPrincipal.has(p.id),
         disponible: vs.reduce((s, v) => s + disponible(almacen.stock.get(v.id)), 0),
         vendidas90: vs.reduce((s, v) => s + (vendidas.get(v.id) || 0), 0),
         ultimaVenta: ultimas.length ? ultimas[ultimas.length - 1] : null,
