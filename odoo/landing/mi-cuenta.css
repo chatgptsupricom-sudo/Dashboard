@@ -1205,6 +1205,12 @@ body.perfil-solo-lectura #pp-sucursales button { display: none; }
     .acceso-arte .supri-cubo-1 { left: 7%; top: auto; bottom: 12%; --t: 38px; }
     .acceso-arte .supri-globo { left: 4%; top: 10%; width: 52%; margin: 0; border-radius: 18px 18px 4px 18px; font-size: 13.5px; }
 }
+/* Tableta en vertical (una columna, más ancho que un teléfono): la tarjeta centrada y no de lado a lado, así los
+   campos no quedan de 700 px. */
+@media (min-width: 641px) and (max-width: 900px) {
+    .acceso-caja { max-width: 600px; }
+    .acceso-caja .acceso-tarjeta { padding: 34px 40px 36px; }
+}
 @media (prefers-reduced-motion: reduce) {
     .acceso-caja { animation: none; }
     .acceso-slide { transition: none; }
