@@ -352,8 +352,8 @@ export default async function middleware(request: NextRequest) {
       if (pathname.includes("/adminleads") && isMarketingContenido && !RUTAS_MARKETING_CONTENIDO.test(pathname)) {
         return NextResponse.redirect(new URL(`/${locale}${INICIO_MARKETING_CONTENIDO}`, request.url));
       }
-      // 5a-bis. Clientes de mercadeo (facturación y crédito): solo Marketing y Contenido y el SuperAdmin.
-      if (/\/adminleads\/clientes(\/|$)/.test(pathname) && !isMarketingContenido && !isSuperAdmin) {
+      // 5a-bis. Clientes de mercadeo (facturación y crédito): Marketing y Contenido, AdminLeads menos el de Caracas y el SuperAdmin.
+      if (/\/adminleads\/clientes(\/|$)/.test(pathname) && !isMarketingContenido && !isSuperAdmin && !(isAdminLeads && Number(payload.cids) !== 10)) {
         return NextResponse.redirect(new URL(`/${locale}/adminleads`, request.url));
       }
 

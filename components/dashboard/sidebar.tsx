@@ -489,7 +489,7 @@ export function Sidebar({
     // Competencia en redes (lib/marketing/competencia.ts): vive en /adminleads.
     { id: "competencia_redes", label: "Competencia en redes", icon: Radar, slug: "/adminleads/competencia", absoluteHref: true },
     { id: "kpi_contenido", label: "KPI de contenido", icon: IconoKpiContenido, slug: "/adminleads/kpi-contenido", absoluteHref: true },
-    { id: "clientes_marketing", label: "Clientes", icon: IconoClientesMarketing, slug: "/adminleads/clientes", absoluteHref: true },
+    { id: "clientes_marketing", label: "Clientes", icon: IconoClientesMarketing, slug: "/adminleads/clientes", absoluteHref: true, cidsOnly: [9, 7] }, // el AdminLeads de Caracas no la ve
     { id: "catalogo_disenador", label: "Productos", icon: Boxes, slug: "/productos" },
     // "Packing List": calendario de lo que llego y va a llegar al almacen, solo
     // fecha y productos.
