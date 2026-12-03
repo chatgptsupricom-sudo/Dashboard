@@ -2408,7 +2408,7 @@
         const contacto = botonVendedor(p.sede.id, `Hola, te escribo por ${p.etapa === "cotizacion" ? "la cotización" : "el pedido"} ${p.numero}.`);
         const bloques = [pasos, ...cajaCotizacion(p), datos, ...(contacto ? [crear("div", { class: "detalle-contacto" }, [contacto])] : []), crear("h3", { class: "detalle-sub", text: `Productos (${p.lineas.length})` }), lineas, totales];
         if (p.despachos.length) {
-            // Con lo que anotan Almacén y Seguridad en el panel: pasos del despacho, cómo sale y quién lo lleva.
+            // Con lo que anotan Almacén y Seguridad en el panel: pasos del despacho, cómo sale y por cuál ruta o transporte.
             const hora = (t) => (t ? `${fecha(t.slice(0, 10))}${t.length > 10 ? `, ${t.slice(11, 16)}` : ""}` : "");
             const despacho = (d) => {
                 const s = d.seguimiento;
