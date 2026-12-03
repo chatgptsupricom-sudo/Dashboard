@@ -408,6 +408,8 @@ export function Sidebar({
     { id: "cupo_credito", label: "Cupo de crédito", icon: CreditCard, slug: "/cupo-credito", absoluteHref: true },
     // Rotación de inventario: productos en verde/amarillo/rojo por días sin venta y apoyo de las marcas (lib/rotacion-inventario).
     { id: "rotacion_inventario", label: "Rotación de inventario", icon: Hourglass, slug: "/rotacion-inventario", absoluteHref: true },
+    // Precios faltantes de la tienda web: lo publicado sin precio en la lista de la sede (lib/tienda-web/preciosFaltantes.ts).
+    { id: "precios_tienda", label: "Precios faltantes de la tienda", icon: Tag, slug: "/precios-tienda", absoluteHref: true },
     { id: "metas_marca", label: t("metas_marca"), icon: Target, slug: "/metas-marca" },
     { id: "stock_marca", label: t("stock_marca"), icon: Boxes, slug: "/stock-marca" },
     { id: "sorteo_caracas", label: t("sorteo_caracas"), icon: Trophy, slug: "/sorteo" },
@@ -646,7 +648,7 @@ export function Sidebar({
   // Sorteo de clientes y Opiniones (encuesta a clientes) van en Marketing, y
   // Reportes Comerciales en Ventas: sueltos alargaban la lista del superAdmin.
   const marketingSuperAdminIds = ["catalogo_disenos", "material_pop", "competencia_redes", "kpi_contenido", "clientes_marketing", "sorteo_caracas", "opiniones"];
-  const ventasSuperAdminIds = ["reportes_comerciales", "semaforo_clientes", "cupo_credito", "perfiles_clientes", "crear_cliente", "mercancia_valencia"];
+  const ventasSuperAdminIds = ["reportes_comerciales", "semaforo_clientes", "cupo_credito", "perfiles_clientes", "precios_tienda", "crear_cliente", "mercancia_valencia"];
 
   const isSellerPausado =
     (userRole?.toLowerCase().trim() === "seller" ||
@@ -1557,6 +1559,13 @@ export function Sidebar({
                               label: "Cupo de crédito",
                               href: `/${locale}/cupo-credito`,
                               permission: "cupo_credito",
+                            }]
+                          : []),
+                        ...((isSuperAdminRole || isBIRole) && allowedSections.includes("precios_tienda")
+                          ? [{
+                              label: "Precios faltantes de la tienda",
+                              href: `/${locale}/precios-tienda`,
+                              permission: "precios_tienda",
                             }]
                           : []),
                         ...(isSuperAdminRole && allowedSections.includes("mercancia_valencia")

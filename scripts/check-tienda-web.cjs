@@ -235,6 +235,7 @@ const { tramoDeuda, avanceDespacho } = mk.exports;
   const p = preciosDeLista([
     it({ product_tmpl_id: [10, "A"], fixed_price: 12.499 }),
     it({ product_tmpl_id: [11, "B"], fixed_price: 0 }),                                  // sin precio: se cotiza
+    it({ product_tmpl_id: [15, "G"], fixed_price: 0.01 }),                               // de relleno: tampoco
     it({ product_tmpl_id: [12, "C"], fixed_price: 9, min_quantity: 10 }),                // por volumen: no
     it({ product_tmpl_id: [13, "D"], fixed_price: 7, date_end: "2026-01-31" }),          // vencido
     it({ product_tmpl_id: [14, "E"], fixed_price: 8, date_start: "2027-01-01" }),        // todavía no
@@ -512,5 +513,35 @@ assert.deepStrictEqual(redesEnHtml(`
   assert.strictEqual(campo({ archivo: { ...foto, mime: "text/html" } }), "archivo", "solo fotos y PDF");
   assert.strictEqual(campo({ metodo: "efectivo", referencia: "", archivo: null }), "ok", "efectivo sin referencia ni comprobante");
   assert.strictEqual(referenciaNormal("00-45 1234"), "451234");
+}
+// Precios faltantes de la tienda (lib/tienda-web/preciosFaltantesTipos.ts)
+{
+  const fuenteP = fs.readFileSync(path.join(__dirname, "..", "lib/tienda-web/preciosFaltantesTipos.ts"), "utf8");
+  const jsP = ts.transpileModule(fuenteP, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+  const mp = { exports: {} };
+  const biFalso = { ROL_BI: "inteligencia de negocio", esRolBI: (r) => ["inteligencia de negocio", "marketing y electrodomesticos"].includes(String(r).toLowerCase()) };
+  new Function("require", "module", "exports", jsP)((r) => (r === "@/lib/auth/inteligenciaNegocio" ? biFalso : require(r)), mp, mp.exports);
+  const { motivoSinPrecio, resumirPrecios, ordenarSinPrecio, puedeVerPreciosFaltantes, eligeSedePrecios } = mp.exports;
+  const hoy = "2026-12-03";
+  const r = (x) => ({ applied_on: "1_product", compute_price: "fixed", product_tmpl_id: [1, "x"], product_id: false, fixed_price: 10, min_quantity: 0, date_start: false, date_end: false, ...x });
+  assert.strictEqual(motivoSinPrecio([], hoy), "sin_renglon");
+  assert.strictEqual(motivoSinPrecio([r({ fixed_price: 0 })], hoy), "en_cero");
+  assert.strictEqual(motivoSinPrecio([r({ compute_price: "percentage" })], hoy), "en_cero");
+  assert.strictEqual(motivoSinPrecio([r({ date_end: "2026-11-30" })], hoy), "vencido");
+  assert.strictEqual(motivoSinPrecio([r({ date_start: "2026-12-10" })], hoy), "vencido");
+  assert.strictEqual(motivoSinPrecio([r({ min_quantity: 5 })], hoy), "por_cantidad");
+  assert.strictEqual(motivoSinPrecio([r({ fixed_price: 0.01 })], hoy), "simbolico");
+  assert.strictEqual(motivoSinPrecio([r({ fixed_price: 0.02 })], hoy), null, "0,02 ya es precio");
+  assert.strictEqual(motivoSinPrecio([r({})], hoy), null, "con precio");
+  assert.strictEqual(motivoSinPrecio([r({ fixed_price: 0 }), r({ min_quantity: 1 })], hoy), null, "un renglón bueno basta");
+  assert.strictEqual(motivoSinPrecio([r({ date_end: "2026-12-03" })], hoy), null, "vence hoy: todavía vale");
+  const p = (x) => ({ id: 1, codigo: "A", nombre: "", marca: "", categoria: "", motivo: "en_cero", disponible: 0, vendidas90: 0, ultimaVenta: null, costo: null, precioFicha: 0, otrasSedes: {}, ...x });
+  const res = resumirPrecios(10, [p({ disponible: 3 }), p({ vendidas90: 2, motivo: "sin_renglon" }), p({})]);
+  assert.deepStrictEqual([res.conPrecio, res.sinPrecio, res.sinPrecioConExistencia, res.sinPrecioVendidos, res.porMotivo.en_cero, res.porMotivo.sin_renglon, res.porMotivo.simbolico], [7, 3, 1, 1, 2, 1, 0]);
+  const orden = [p({ codigo: "C", vendidas90: 9 }), p({ codigo: "B", disponible: 1 }), p({ codigo: "A", disponible: 1, vendidas90: 4 })].sort(ordenarSinPrecio).map((x) => x.codigo);
+  assert.deepStrictEqual(orden, ["A", "B", "C"], "con existencia primero, después lo que más se vende");
+  assert.ok(puedeVerPreciosFaltantes("superAdmin") && puedeVerPreciosFaltantes("Compras") && puedeVerPreciosFaltantes("gerencia de ventas") && puedeVerPreciosFaltantes("inteligencia de negocio"));
+  assert.ok(!puedeVerPreciosFaltantes("seller") && !puedeVerPreciosFaltantes("almacen"));
+  assert.ok(eligeSedePrecios("compras") && !eligeSedePrecios("gerencia de ventas"));
 }
 console.log("tienda-web: todo bien");

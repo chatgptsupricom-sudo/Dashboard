@@ -9,7 +9,7 @@
 import { callOdooRPCEstricto } from "@/lib/odoo";
 import { cachear, hoyCaracas } from "@/lib/compras/datosOdoo";
 import type { ClienteOdoo } from "./odoo";
-import { COMPANIAS_TIENDA, preciosDeLista, SEDE_DE_COMPANIA, type ItemLista } from "./tipos";
+import { COMPANIAS_TIENDA, PRECIO_SIMBOLICO, preciosDeLista, SEDE_DE_COMPANIA, type ItemLista } from "./tipos";
 
 const ctx = (cid: number) => ({ allowed_company_ids: [cid, ...COMPANIAS_TIENDA.filter((c) => c !== cid)], lang: "es_VE" });
 
@@ -18,11 +18,11 @@ export type PreciosCliente =
   | { ok: false; sede: string; motivo: "sin_ficha" | "sin_lista" };
 
 /** La lista entera, por id: precio de cada product.template. */
-function preciosDeLaLista(lista: number, cid: number): Promise<{ moneda: string; precios: Record<number, number> }> {
+export function preciosDeLaLista(lista: number, cid: number): Promise<{ moneda: string; precios: Record<number, number> }> {
   return cachear(`tienda-web|precios|${lista}|${cid}`, async () => {
     const [cabecera] = (await callOdooRPCEstricto<any[]>("product.pricelist", "read", [[lista], ["currency_id"]], { context: ctx(cid) })) || [];
     const items = (await callOdooRPCEstricto<ItemLista[]>("product.pricelist.item", "search_read", [[
-      ["pricelist_id", "=", lista], ["compute_price", "=", "fixed"], ["fixed_price", ">", 0], ["applied_on", "in", ["1_product", "0_product_variant"]],
+      ["pricelist_id", "=", lista], ["compute_price", "=", "fixed"], ["fixed_price", ">", PRECIO_SIMBOLICO], ["applied_on", "in", ["1_product", "0_product_variant"]],
     ]], { fields: ["applied_on", "product_tmpl_id", "product_id", "fixed_price", "min_quantity", "date_start", "date_end"], context: ctx(cid) })) || [];
     const variantes = [...new Set(items.filter((i) => i.applied_on === "0_product_variant" && i.product_id).map((i) => (i.product_id as [number, string])[0]))];
     const plantillaDe = new Map<number, number>();
