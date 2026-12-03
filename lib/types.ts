@@ -201,6 +201,7 @@ export const rolePermissions: RolePermissions = {
       "vista_custom",
       "frecuencia_cpm",
       "material_pop", // Inventario de Material POP (solo AdminLeads Valencia)
+      "mapa_clientes_adminleads", // Mapa de clientes: solo cantidades, elige Venezuela o Panamá (lib/mapaClientes/acceso.ts)
     ],
   },
   [UserRole.GERENTE_VENTA]: {

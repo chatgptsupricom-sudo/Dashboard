@@ -1,7 +1,6 @@
 "use client";
 
 import { useAuthStore } from "@/lib/stores/auth.store";
-import { veMapaClientesPorCorreo } from "@/lib/mapaClientes/accesoCorreo";
 import { rolePermissions, UserRole } from "@/lib/types";
 import { esRolBI } from "@/lib/auth/inteligenciaNegocio";
 import { AnimatePresence, motion } from "framer-motion";
@@ -272,10 +271,6 @@ export function Sidebar({
   if (puedeReportesComerciales && !allowedSections.includes("reportes_comerciales")) {
     allowedSections.push("reportes_comerciales");
   }
-  // Mapa de clientes (solo cantidades) por correo (lib/mapaClientes/accesoCorreo.ts).
-  if (veMapaClientesPorCorreo(user?.email) && !allowedSections.includes("mapa_clientes_disenador")) {
-    allowedSections.push("mapa_clientes_correo");
-  }
   if (puedeAgenteIA && !allowedSections.includes("agenteia")) {
     allowedSections.push("agenteia");
   }
@@ -422,8 +417,8 @@ export function Sidebar({
     { id: "editor_ia_disenador", label: "Editor con IA", icon: Sparkles, slug: "/editor-ia" },
     // Cantidad de clientes por estado, en 3D; el país sale del cids (API).
     { id: "mapa_clientes_disenador", label: "Mapa de clientes", icon: MapPinned, slug: "/mapa-clientes" },
-    // El mismo mapa (solo cantidades) para los habilitados por correo, con cualquier rol.
-    { id: "mapa_clientes_correo", label: "Mapa de clientes", icon: MapPinned, slug: "/mapa-clientes", absoluteHref: true },
+    // El mismo mapa (solo cantidades) en la ruta común, para AdminLeads (lib/mapaClientes/acceso.ts).
+    { id: "mapa_clientes_adminleads", label: "Mapa de clientes", icon: MapPinned, slug: "/mapa-clientes", absoluteHref: true },
     // absoluteHref: estas dos apuntan siempre a /administracion, sin depender del
     // basePath del rol. Asi tambien funcionan para superadmin, cuyo basePath es
     // /superadmin y generaria enlaces rotos con slugs relativos.
