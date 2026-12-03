@@ -228,6 +228,7 @@ export const rolePermissions: RolePermissions = {
       "kpi_contenido",
       "clientes_marketing",
       "material_pop", // Inventario de Material POP (solo AdminLeads Valencia)
+      "mapa_clientes_adminleads", // Mapa de clientes: solo cantidades, elige Venezuela o Panamá (lib/mapaClientes/acceso.ts)
     ],
   },
   // AdminLeads sin Leads (lib/auth/marketingContenido.ts): usa las pantallas

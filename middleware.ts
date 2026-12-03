@@ -13,7 +13,7 @@ import { puedeVerPerfilesClientes } from "@/lib/tienda-web/clientes/accesoPanel"
 import { puedeVerCupo } from "@/lib/cupo-credito/acceso";
 import { puedeVerRotacion } from "@/lib/rotacion-inventario/acceso";
 import { payloadSesion } from "@/lib/adminleads/sucursal";
-import { veMapaClientesPorCorreo } from "@/lib/mapaClientes/accesoCorreo";
+import { veMapaClientes } from "@/lib/mapaClientes/acceso";
 import { esRolMarketingContenido, INICIO_MARKETING_CONTENIDO, RUTAS_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 const intlMiddleware = createMiddleware(routing);
@@ -209,7 +209,7 @@ export default async function middleware(request: NextRequest) {
     pathname.includes("/cupo-credito") ||
     // Rotación de inventario: SuperAdmin, BI, Gerencia de Ventas y Oscar de Compras (lib/rotacion-inventario/acceso.ts).
     pathname.includes("/rotacion-inventario") ||
-    // Mapa de clientes (solo cantidades) por correo (lib/mapaClientes/accesoCorreo.ts).
+    // Mapa de clientes (solo cantidades): Diseñador, AdminLeads y SuperAdmin (lib/mapaClientes/acceso.ts).
     /^\/[a-z]{2}\/mapa-clientes(\/|$)/.test(pathname);
 
   if (isProtectedPath) {
@@ -387,9 +387,9 @@ export default async function middleware(request: NextRequest) {
         return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url));
       }
 
-      // 5b-quater. Mapa de clientes común (/mapa-clientes): Diseñador, SuperAdmin
-      // y los habilitados por correo (lib/mapaClientes/accesoCorreo.ts).
-      if (/^\/[a-z]{2}\/mapa-clientes(\/|$)/.test(pathname) && !isDisenador && !isSuperAdmin && !veMapaClientesPorCorreo(payload.email)) {
+      // 5b-quater. Mapa de clientes común (/mapa-clientes): Diseñador, AdminLeads
+      // y SuperAdmin (lib/mapaClientes/acceso.ts).
+      if (/^\/[a-z]{2}\/mapa-clientes(\/|$)/.test(pathname) && !veMapaClientes(userRole)) {
         return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url));
       }
 
