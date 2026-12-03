@@ -1288,7 +1288,7 @@ async function ajustarMontoEnOdoo(
     }
     return { hecho: `${nombre}: monto corregido de ${cifra(antes)} a ${cifra(nuevo)}` };
   };
-  type Aplicada = { cuenta: number; otra: number; nombre: string };
+  type Aplicada = { cuenta: number; otra: number; nombre: string; monto: number };
   /** Lo que el asiento tiene aplicado fuera de la linea que espera al banco (sus facturas), para volver a aplicarlo. */
   const aplicadas = async (moveId: number, esDelBanco: (l: any) => boolean): Promise<{ error: string } | { pares: Aplicada[] }> => {
     const ls = await leer("account.move.line", [["move_id", "=", moveId]], ["account_id", "matched_debit_ids", "matched_credit_ids"]);
@@ -1296,14 +1296,15 @@ async function ajustarMontoEnOdoo(
     if (ls.some((l) => esDelBanco(l) && conciliada(l))) return { error: "ya está conciliado con el banco" };
     const ids = [...new Set(ls.flatMap((l) => [...(l.matched_debit_ids || []), ...(l.matched_credit_ids || [])]))];
     if (!ids.length) return { pares: [] };
-    const parciales = await leer("account.partial.reconcile", [["id", "in", ids]], ["debit_move_id", "credit_move_id", "exchange_move_id"]);
+    const parciales = await leer("account.partial.reconcile", [["id", "in", ids]], ["debit_move_id", "credit_move_id", "exchange_move_id", "debit_amount_currency", "credit_amount_currency"]);
     if (parciales.some((p) => p.exchange_move_id)) return { error: "tiene diferencial cambiario en lo que tiene aplicado: corrige el monto en Odoo" };
     const mias = new Map(ls.map((l) => [l.id, l]));
     return {
       pares: parciales.map((p) => {
         const mia = mias.has(p.debit_move_id[0]) ? p.debit_move_id[0] : p.credit_move_id[0];
         const otra = mia === p.debit_move_id[0] ? p.credit_move_id : p.debit_move_id;
-        return { cuenta: mias.get(mia).account_id[0], otra: otra[0], nombre: String(otra[1] || "").split(" ")[0] };
+        const monto = Number(mia === p.debit_move_id[0] ? p.debit_amount_currency : p.credit_amount_currency) || 0;
+        return { cuenta: mias.get(mia).account_id[0], otra: otra[0], nombre: String(otra[1] || "").split(" ")[0], monto };
       }),
     };
   };
@@ -1345,6 +1346,16 @@ async function ajustarMontoEnOdoo(
     const pendiente = Array.isArray(p.outstanding_account_id) ? p.outstanding_account_id[0] : 0;
     const ap = await aplicadas(p.move_id[0], (l) => l.account_id?.[0] === pendiente);
     if ("error" in ap) return { error: `${p.name} ${ap.error}` };
+    // Aplicado a facturas por mas que el banco (PREGIO/2026/00071 de Caracas: 561,50 + 0,10 a dos facturas): al volver
+    // a aplicarlo Odoo lo regresa al monto de antes. Hay que quitar lo aplicado de mas en Odoo primero.
+    const aplicado = Math.round(ap.pares.reduce((t, x) => t + Math.abs(x.monto), 0) * 100) / 100;
+    if (aplicado > nuevo + 0.005) {
+      return {
+        error:
+          `${p.name} está aplicado por ${cifra(aplicado)} a ${ap.pares.map((x) => x.nombre).join(", ")} y el banco es ${cifra(nuevo)}: ` +
+          "quita en Odoo lo aplicado de más y vuelve a intentarlo",
+      };
+    }
     const tasa = p.custom_rate && Number(p.tax_today) > 0 ? Number(p.tax_today) : null;
     const valores = (monto: number) => ({ amount: monto, ...(tasa ? { amount_local: Math.round((monto / tasa) * 100) / 100 } : {}) });
     await rpc(cuenta.sede, "account.payment", "action_draft", [[id]], { context: ctx });
