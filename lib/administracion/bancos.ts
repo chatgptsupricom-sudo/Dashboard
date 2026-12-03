@@ -348,7 +348,9 @@ export const esExcel = (nombre: string) => EXCEL.test(nombre);
 
 const INSTRUCCIONES_ESTADO =
   "Te dan una captura o PDF de un estado de cuenta bancario (movimientos de la cuenta). Devuelve TODAS las filas de " +
-  "movimientos, sin inventar ni saltar ninguna, en el orden en que aparecen de arriba a abajo. Las filas de saldo " +
+  "movimientos, sin inventar ni saltar ninguna, en el orden en que aparecen de arriba a abajo, de TODAS las secciones " +
+  "(depositos y creditos, retiros y debitos, cargos/comisiones/'Fees', cheques, transferencias automaticas); filas " +
+  "iguales van todas, cada una es un movimiento. La seccion de saldos diarios ('Daily Balance') no son movimientos. Las filas de saldo " +
   "inicial o final, de totales ('Total Debitos', 'Creditos Total', 'Resumen', 'Saldo Final del Periodo') no son " +
   "movimientos. fecha: 'YYYY-MM-DD' (en Venezuela y Panama las fechas son dia/mes/año). " +
   "referencia: el numero de referencia o documento tal cual; si no hay columna de referencia, ''. " +
@@ -422,9 +424,10 @@ async function leerEstado(datos: Buffer, nombre: string, mime: string): Promise<
       monto,
       saldo: f.tiene_saldo ? Number(f.saldo) : null,
     };
-    // Una fila que cae en el solape de dos franjas sale dos veces: va una.
+    // Una fila que cae en el solape de dos franjas sale dos veces: va una. Solo con franjas: en un PDF o una sola
+    // captura dos filas iguales son dos cargos (Regions abr-2026: dos «Wire Transfer Email Wire Fee 0.50» el 04/10).
     const llave = JSON.stringify(fila);
-    if (vistas.has(llave)) continue;
+    if (prep.bloques.length > 1 && vistas.has(llave)) continue;
     vistas.add(llave);
     filas.push(fila);
   }
