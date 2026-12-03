@@ -348,7 +348,9 @@ export const esExcel = (nombre: string) => EXCEL.test(nombre);
 
 const INSTRUCCIONES_ESTADO =
   "Te dan una captura o PDF de un estado de cuenta bancario (movimientos de la cuenta). Devuelve TODAS las filas de " +
-  "movimientos, sin inventar ni saltar ninguna, en el orden en que aparecen de arriba a abajo. Las filas de saldo " +
+  "movimientos, sin inventar ni saltar ninguna, en el orden en que aparecen de arriba a abajo, de TODAS las secciones " +
+  "(depositos y creditos, retiros y debitos, cargos/comisiones/'Fees', cheques, transferencias automaticas); filas " +
+  "iguales van todas, cada una es un movimiento. La seccion de saldos diarios ('Daily Balance') no son movimientos. Las filas de saldo " +
   "inicial o final, de totales ('Total Debitos', 'Creditos Total', 'Resumen', 'Saldo Final del Periodo') no son " +
   "movimientos. fecha: 'YYYY-MM-DD' (en Venezuela y Panama las fechas son dia/mes/año). " +
   "referencia: el numero de referencia o documento tal cual; si no hay columna de referencia, ''. " +
@@ -359,7 +361,7 @@ const INSTRUCCIONES_ESTADO =
   "Pueden venir varias imagenes: son pedazos seguidos de la misma lista, con un poco de solape; una fila que sale " +
   "en dos pedazos va una sola vez. periodo_desde y periodo_hasta: las fechas 'YYYY-MM-DD' del periodo que cubre el " +
   "estado si lo dice (ej. 'Movimientos del 01/04/2026-30/04/2026', 'Desde ... Hasta ...'); si no lo dice, ''. " +
-  "saldo_inicial: el 'Saldo Inicial', 'Saldo Anterior', 'Beginning Balance' o 'Previous Balance' del estado y tiene_saldo_inicial = true; si no esta, 0 y false. " +
+  "saldo_inicial: el 'Saldo Inicial', 'Saldo Anterior', 'Saldo Mes Anterior', 'Beginning Balance' o 'Previous Balance' del estado y tiene_saldo_inicial = true; si no esta, 0 y false. " +
   "Si no es un estado de cuenta, devuelve la lista vacia.";
 
 const ESQUEMA_ESTADO = {
@@ -422,9 +424,10 @@ async function leerEstado(datos: Buffer, nombre: string, mime: string): Promise<
       monto,
       saldo: f.tiene_saldo ? Number(f.saldo) : null,
     };
-    // Una fila que cae en el solape de dos franjas sale dos veces: va una.
+    // Una fila que cae en el solape de dos franjas sale dos veces: va una. Solo con franjas: en un PDF o una sola
+    // captura dos filas iguales son dos cargos (Regions abr-2026: dos «Wire Transfer Email Wire Fee 0.50» el 04/10).
     const llave = JSON.stringify(fila);
-    if (vistas.has(llave)) continue;
+    if (prep.bloques.length > 1 && vistas.has(llave)) continue;
     vistas.add(llave);
     filas.push(fila);
   }
@@ -2541,8 +2544,15 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
   const delInicio = estados.rows.filter((e: any) => e.desde <= inicio);
   if (!saldos && lista.length && delInicio.length === 1) {
     const e = delInicio[0];
-    if (e.desde === inicio && e.saldo_inicial !== null) apertura = Number(e.saldo_inicial);
-    else if (e.desde === inicio && esExcel(e.archivo_nombre)) {
+    if (e.saldo_inicial !== null) {
+      // El estado puede arrancar antes del dia 1 (Bancaribe: «31/03/2026 al 30/04/2026»): su saldo inicial + lo de
+      // esos dias de su mismo archivo es el saldo con que arranco el mes.
+      const { rows } = await query(
+        "SELECT COALESCE(SUM(monto), 0) AS antes FROM banco_movimientos WHERE estado_id = ? AND journal_id = ? AND fecha < ?",
+        [e.id, cuenta.id, inicio],
+      );
+      apertura = Math.round((Number(e.saldo_inicial) + Number(rows[0]?.antes || 0)) * 100) / 100;
+    } else if (e.desde === inicio && esExcel(e.archivo_nombre)) {
       const { rows } = await query("SELECT archivo FROM banco_estados WHERE id = ? AND journal_id = ?", [e.id, cuenta.id]);
       if (rows[0]?.archivo) {
         const leido = await leerEstado(rows[0].archivo, e.archivo_nombre, "");
