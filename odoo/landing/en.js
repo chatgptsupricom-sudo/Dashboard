@@ -257,8 +257,6 @@ window.SUPRICOM_I18N && window.SUPRICOM_I18N.cargar({
     "Cerraste tu sesión en todos los equipos.": "You've been signed out on all devices.",
     "Cerraste tu sesión.": "You signed out.",
     "Chipset Qualcomm: estabilidad similar a la de un cable, con OFDMA para muchos dispositivos sin congestión": "Qualcomm chipset: wired-like stability, with OFDMA for many devices without congestion",
-    "Chofer: {0}": "Driver: {0}",
-    "Chofer: {0}, placa {1}": "Driver: {0}, plate {1}",
     "Clasificación IP65 para exteriores": "IP65 rating for outdoor use",
     "Cliente": "Customer",
     "Cliente (portal)": "Customer (portal)",
@@ -951,7 +949,6 @@ window.SUPRICOM_I18N && window.SUPRICOM_I18N.cargar({
     "Pide tu cuenta de distribuidor de SUPRICOM: con ella ves tus precios en la tienda y tienes un vendedor asignado.": "Request your SUPRICOM reseller account: with it you see your prices in the store and have an assigned sales rep.",
     "Pídela con el": "Request it with your company's",
     "PIXMA con cartuchos XL": "PIXMA with XL cartridges",
-    "placa {0}": "plate {0}",
     "Placa de pared con íconos de identificación, de un puerto, para conectores tipo keystone.": "Single-port wall plate with ID icons, for keystone connectors.",
     "Plazo de pago": "Payment terms",
     "Plazo: {0}": "Payment terms: {0}",
@@ -1476,5 +1473,7 @@ window.SUPRICOM_I18N && window.SUPRICOM_I18N.cargar({
     "Moneda": "Currency",
     "Elegir archivo": "Choose file",
     "Ningún archivo elegido": "No file chosen",
-    "Enviar el pago": "Send payment"
+    "Enviar el pago": "Send payment",
+    "Ruta: {0}": "Route: {0}",
+    "Transporte: {0}": "Carrier: {0}"
 });

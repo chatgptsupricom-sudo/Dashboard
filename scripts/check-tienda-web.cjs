@@ -167,20 +167,24 @@ const { tramoDeuda, avanceDespacho } = mk.exports;
 // Seguimiento del despacho: pasos según la etapa del egreso del panel
 {
   const { pasosDespacho } = mk.exports;
-  const base = { etapa: null, tipo_entrega: null, armado_inicio_at: null, despacho_asignado_at: null, despachado: null, verificado_at: null, decision_seguridad: null, chofer_nombre: null, placa_vehiculo: null, creado: "2026-11-28 09:00:00" };
+  const base = { etapa: null, tipo_entrega: null, armado_inicio_at: null, despacho_asignado_at: null, despachado: null, verificado_at: null, decision_seguridad: null, creado: "2026-11-28 09:00:00" };
   const estados = (d) => pasosDespacho({ ...base, ...d }).pasos.map((p) => p.estado);
   assert.deepStrictEqual(estados({ etapa: "por_armar" }), ["hecho", "pendiente", "pendiente", "pendiente"]);
   assert.deepStrictEqual(estados({ etapa: "armando", armado_inicio_at: "2026-11-28 10:00:00" }), ["hecho", "actual", "pendiente", "pendiente"]);
   assert.deepStrictEqual(estados({ etapa: "por_verificar", tipo_entrega: "ruta" }), ["hecho", "hecho", "actual", "pendiente"]);
-  const salio = pasosDespacho({ ...base, etapa: "por_calificar", tipo_entrega: "ruta", despachado: 1, verificado_at: "2026-11-29 08:15:00", chofer_nombre: "Pedro Demo", placa_vehiculo: "A12BC3" });
+  const salio = pasosDespacho({ ...base, etapa: "por_calificar", tipo_entrega: "ruta", despachado: 1, verificado_at: "2026-11-29 08:15:00", ruta: "Valencia", chofer_nombre: "Pedro Demo", placa_vehiculo: "A12BC3" });
   assert.deepStrictEqual(salio.pasos.map((p) => p.estado), ["hecho", "hecho", "hecho", "hecho"]);
   assert.strictEqual(salio.pasos[3].fecha, "2026-11-29 08:15");
-  assert.strictEqual(salio.transporte, "Chofer: Pedro Demo, placa A12BC3");
+  // Ni el chofer ni la placa, aunque vengan: solo la ruta.
+  assert.strictEqual(salio.transporte, "Ruta: Valencia");
+  assert.ok(!JSON.stringify(salio).includes("Pedro") && !JSON.stringify(salio).includes("A12BC3"));
   assert.strictEqual(pasosDespacho({ ...base, tipo_entrega: "puerta", despachado: 1 }).pasos[3].nombre, "Lo retiraste");
   // Transporte externo (y la encomienda de antes): egreso «puerta», pero lo lleva el transporte del cliente.
   const transp = pasosDespacho({ ...base, tipo_entrega: "puerta", metodo: "transporte", despachado: 1 });
   assert.strictEqual(transp.modo, "Por tu transporte");
   assert.strictEqual(transp.pasos[3].nombre, "Entregado a tu transporte");
+  assert.strictEqual(pasosDespacho({ ...base, tipo_entrega: "puerta", metodo: "transporte", agencia: "MRW" }).transporte, "Transporte: MRW");
+  assert.strictEqual(pasosDespacho({ ...base, tipo_entrega: "puerta", metodo: "sucursal", agencia: "X" }).transporte, "");
   assert.strictEqual(pasosDespacho({ ...base, tipo_entrega: "encomienda" }).modo, "Por tu transporte");
   assert.deepStrictEqual(estados({ etapa: "por_calificar", despachado: 1, decision_seguridad: "cancelar" }), ["hecho", "hecho", "actual", "pendiente"]);
 }

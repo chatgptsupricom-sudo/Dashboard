@@ -524,14 +524,15 @@ export interface DespachoPanel {
   despachado: number | null;
   verificado_at: string | null;
   decision_seguridad: string | null;
-  chofer_nombre: string | null;
-  placa_vehiculo: string | null;
   creado: string | null;
   /**
    * Método de retiro del pedido (`ventas_metodo_retiro.metodo`): con «transporte» (o la «encomienda» de antes, que
    * es lo mismo) el egreso es «puerta», pero lo que sale es el transporte del cliente, no un retiro en la sucursal.
    */
   metodo?: string | null;
+  /** Del mismo método: la ruta y la compañía del transporte. Ni el chofer ni la placa van al cliente (dic-2026). */
+  ruta?: string | null;
+  agencia?: string | null;
 }
 export interface PasoDespacho { nombre: string; estado: "hecho" | "actual" | "pendiente"; fecha: string }
 
@@ -562,7 +563,8 @@ export function pasosDespacho(d: DespachoPanel): { modo: string; pasos: PasoDesp
     { nombre: nombreSalida, estado: salio ? "hecho" : "pendiente", fecha: salio ? dia(d.verificado_at) : "" },
   ];
   // Si ya salió, el paso «listo» queda hecho; el actual es el primero que no está hecho.
-  const transporte = tipo === "ruta" ? [d.chofer_nombre ? `Chofer: ${d.chofer_nombre}` : "", d.placa_vehiculo ? `placa ${d.placa_vehiculo}` : ""].filter(Boolean).join(", ") : "";
+  // Cuál ruta o cuál transporte; ni el chofer ni la placa (decidido dic-2026, igual que en el aviso «salió»).
+  const transporte = tipo === "ruta" && d.ruta ? `Ruta: ${d.ruta}` : tipo === "transporte" && d.agencia ? `Transporte: ${d.agencia}` : "";
   return { modo: MODO_DESPACHO[tipo] || "", pasos, transporte };
 }
 
