@@ -341,6 +341,12 @@ async function pagosOdoo(cuenta: CuentaBanco, desde: string, hasta: string): Pro
   ];
 }
 
+/**
+ * Lineas del extracto de Odoo que cuentan: las publicadas. Una anulada (Regions abr-2026: las comisiones que Caracas
+ * habia sumado por dia, anuladas por duplicadas) seguia emparejando su movimiento como «ya estaba en Odoo».
+ */
+const SOLO_PUBLICADAS = [["move_id.state", "=", "posted"]];
+
 // ---------- Estado de cuenta ----------
 
 const EXCEL = /\.(xlsx?|csv|html?)$/i;
@@ -1698,7 +1704,7 @@ export async function conciliarEnOdoo(
     // importada o por el panel con un estado de cuenta que se borro. Crear otra la duplicaria.
     const ligadas = await lineasLigadas(cuenta.id);
     const importada = (
-      await leer("account.bank.statement.line", [["journal_id", "=", cuenta.id], ["date", "=", mov.fecha], ["amount", "=", monto]], [
+      await leer("account.bank.statement.line", [["journal_id", "=", cuenta.id], ["date", "=", mov.fecha], ["amount", "=", monto], ...SOLO_PUBLICADAS], [
         "move_id",
         "unique_import_id",
       ])
@@ -1841,7 +1847,7 @@ export async function lineasViejasOdoo(cuenta: CuentaBanco, inicio: string, fin:
     (await callOdooRPCEstricto<any[]>(modelo, "search_read", [dominio], { fields: campos, context: ctx })) || [];
   const lineas = await leer(
     "account.bank.statement.line",
-    [["journal_id", "=", cuenta.id], ["date", ">=", inicio], ["date", "<=", fin], ["unique_import_id", "not ilike", "panel-"]],
+    [["journal_id", "=", cuenta.id], ["date", ">=", inicio], ["date", "<=", fin], ["unique_import_id", "not ilike", "panel-"], ...SOLO_PUBLICADAS],
     ["date", "amount", "payment_ref", "is_reconciled", "move_id"],
   );
   if (!lineas.length) return [];
@@ -2364,7 +2370,7 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
       (await callOdooRPCEstricto<any[]>(
         "account.bank.statement.line",
         "search_read",
-        [[["journal_id", "=", cuenta.id], ["date", ">=", sumarDias(desde, -3)], ["date", "<=", sumarDias(hasta, 3)]]],
+        [[["journal_id", "=", cuenta.id], ["date", ">=", sumarDias(desde, -3)], ["date", "<=", sumarDias(hasta, 3)], ...SOLO_PUBLICADAS]],
         { fields: ["date", "amount", "payment_ref", "is_reconciled", "move_id", "unique_import_id"], context: { allowed_company_ids: [cuenta.sede] } },
       )) || []
     ).filter((l) => !ligadas.has(l.id));
@@ -2585,7 +2591,7 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
     callOdooRPCEstricto<number>(
       "account.bank.statement.line",
       "search_count",
-      [[["journal_id", "=", cuenta.id], ["date", ">=", inicio], ["date", "<=", fin], ["is_reconciled", "=", false]]],
+      [[["journal_id", "=", cuenta.id], ["date", ">=", inicio], ["date", "<=", fin], ["is_reconciled", "=", false], ...SOLO_PUBLICADAS]],
       { context: ctx },
     ),
   ]);
