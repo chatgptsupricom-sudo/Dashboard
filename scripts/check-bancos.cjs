@@ -12,6 +12,28 @@ const m = { exports: {} };
 new Function("require", "module", "exports", js)(require, m, m.exports);
 const { leerFilasExcel, armarEstado, montoDeCelda, fechaDeCelda, mismaReferencia, cruzarBanco, codigoBanco, referenciaMercantil, esBolivares, celular58 } = m.exports;
 
+// Cobro publicado en Bancaribe cuyo apunte se reclasificó a Recibos Pendientes de Banesco.
+const diariosPendientes = new Map([
+  [497, [{ id: 230, moneda: "VEF" }]],
+  [485, [{ id: 222, moneda: "VEF" }]],
+]);
+const cobroReclasificado = {
+  journal_id: [230, "Bancaribe"], outstanding_account_id: [497, "Recibos Bancaribe"],
+  currency_id: [2, "VEF"], payment_type: "inbound", is_internal_transfer: false, amount: 37853.70,
+};
+const apunteReclasificado = { id: 708994, payment_id: [21950, "Cobro"], account_id: [485, "Recibos Banesco"],
+  currency_id: [2, "VEF"], amount_currency: 37853.70, reconciled: false };
+const destinoPorApunte = m.exports.destinoPorApunte;
+assert.deepStrictEqual(destinoPorApunte(cobroReclasificado, [apunteReclasificado], diariosPendientes),
+  { diarioId: 222, cuentaId: 485, apunte: apunteReclasificado });
+assert.strictEqual(destinoPorApunte(cobroReclasificado, [{ ...apunteReclasificado, account_id: [497, "Recibos Bancaribe"] }], diariosPendientes), undefined);
+assert.strictEqual(destinoPorApunte(cobroReclasificado, [apunteReclasificado, apunteReclasificado], diariosPendientes), undefined);
+assert.strictEqual(destinoPorApunte(cobroReclasificado, [apunteReclasificado],
+  new Map([[497, diariosPendientes.get(497)], [485, [...diariosPendientes.get(485), { id: 300, moneda: "VEF" }]]])), undefined);
+assert.strictEqual(destinoPorApunte({ ...cobroReclasificado, is_internal_transfer: true }, [apunteReclasificado], diariosPendientes), undefined);
+assert.strictEqual(destinoPorApunte(cobroReclasificado, [{ ...apunteReclasificado, amount_currency: 37853 }], diariosPendientes), undefined);
+assert.strictEqual(destinoPorApunte(cobroReclasificado, [{ ...apunteReclasificado, currency_id: [1, "USD"] }], diariosPendientes), undefined);
+
 // Montos y fechas
 assert.strictEqual(montoDeCelda("+1.394.295,35"), 1394295.35);
 assert.strictEqual(montoDeCelda("-391,00"), -391);
