@@ -167,6 +167,10 @@ export function saltosDeSaldo(filas: FilaEstado[]): number {
  * saldo inicial/final no son movimientos, pero su fecha cuenta para lo cubierto.
  * null = no se encontro el encabezado.
  */
+// «Saldo Inicial», «Saldo Anterior», «Saldo Mes Anterior» y lo mal tipeado a mano («SALDO INCIAL», Bancaribe abr-2026).
+const SALDO_INICIAL = /saldo (ini?ci?al|(mes )?anterior)/;
+const SALDO_INICIAL_CELDA = /^saldo (ini?ci?al|(mes )?anterior)[:.]?$/;
+
 export function leerFilasExcel(celdas: unknown[][]): EstadoLeido | null {
   for (let h = 0; h < Math.min(celdas.length, 40); h++) {
     const titulos = (celdas[h] || []).map((c) => sinAcentos(String(c ?? "")));
@@ -192,7 +196,7 @@ export function leerFilasExcel(celdas: unknown[][]): EstadoLeido | null {
     // Lo de arriba del encabezado: «Saldo Inicial: 21076.56» y el periodo «Movimientos del 01/04/2026-30/04/2026».
     for (const fila of celdas.slice(0, h)) {
       const texto = sinAcentos((fila || []).map((x) => String(x ?? "")).join(" "));
-      if (/saldo (inicial|anterior)/.test(texto)) saldoInicialSinFecha = true;
+      if (SALDO_INICIAL.test(texto)) saldoInicialSinFecha = true;
       const p = /(?:del|desde)\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})\s*(?:-|al|hasta|a)\s*(\d{1,2}[/.-]\d{1,2}[/.-]\d{4})/.exec(texto);
       const d1 = p && fechaDeCelda(p[1], orden);
       const d2 = p && fechaDeCelda(p[2], orden);
@@ -202,13 +206,13 @@ export function leerFilasExcel(celdas: unknown[][]): EstadoLeido | null {
       const celda = (i: number) => (i >= 0 ? fila?.[i] : undefined);
       const texto = sinAcentos((fila || []).map((x) => String(x ?? "")).join(" "));
       const fechaFila = fechaDeCelda(celda(c.fecha), orden, invertir);
-      if (/saldo (inicial|anterior)/.test(texto) || /(creditos?|debitos?) total|total (de )?(creditos?|debitos?)|saldo final/.test(texto)) {
-        if (!fechaFila && fila.some((v) => /^saldo (inicial|anterior)[:.]?$/.test(sinAcentos(String(v ?? ""))))) {
+      if (SALDO_INICIAL.test(texto) || /(creditos?|debitos?) total|total (de )?(creditos?|debitos?)|saldo final/.test(texto)) {
+        if (!fechaFila && fila.some((v) => SALDO_INICIAL_CELDA.test(sinAcentos(String(v ?? ""))))) {
           const importe = montoDeCelda(celda(c.saldo)) ?? montoDeCelda(celda(c.monto));
           if (importe !== null) aperturas.add(importe);
         }
         if (fechaFila) dias.push(fechaFila);
-        else if (/saldo (inicial|anterior)/.test(texto)) saldoInicialSinFecha = true;
+        else if (SALDO_INICIAL.test(texto)) saldoInicialSinFecha = true;
         else totalesSinFecha = true;
         continue;
       }
