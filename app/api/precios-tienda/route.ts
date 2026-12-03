@@ -12,8 +12,8 @@ export const dynamic = "force-dynamic";
  * GET /api/precios-tienda?sede=9|10|7[&lista=<product.pricelist>]
  * Lo publicado en la tienda web de la sede que no tiene precio en esa lista (lib/tienda-web/preciosFaltantes.ts).
  * SuperAdmin, Compras y BI eligen sede y ven el costo; Gerencia de Ventas, su sede y sin costo. Solo lee Odoo.
- * `cargaPrecios`: Compras y el SuperAdmin en Valencia o Caracas tienen además el Excel con el formato de
- * «Actualización de precios» de Compras (/compras/actualizacion-precios), que pone el precio en las dos listas.
+ * `cargaPrecios`: Compras y el SuperAdmin tienen además el Excel con el formato de «Actualización de precios» de
+ * Compras (/compras/actualizacion-precios), que pone el precio en las listas de Valencia y Caracas, o en la de Panamá.
  */
 export async function GET(request: NextRequest) {
   const auth = await requireRoles(request, ROLES_PRECIOS_FALTANTES);
@@ -27,9 +27,9 @@ export async function GET(request: NextRequest) {
 
   try {
     const datos = await preciosFaltantes(sede, lista, elige);
-    // Compras (y el SuperAdmin) los carga con su «Actualización de precios», que escribe las listas de Valencia y Caracas.
+    // Compras (y el SuperAdmin) los carga con su «Actualización de precios»: Valencia y Caracas juntas, o Panamá.
     const rol = String(auth.payload?.role || "").toLowerCase().trim();
-    const cargaPrecios = (rol === "compras" || rol === "superadmin") && (sede === 9 || sede === 10);
+    const cargaPrecios = rol === "compras" || rol === "superadmin";
     return NextResponse.json({
       success: true,
       data: { ...datos, eligeSede: elige, conCosto: elige, cargaPrecios, actualizado: new Date().toISOString() },

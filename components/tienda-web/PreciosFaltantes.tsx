@@ -28,7 +28,7 @@ interface Respuesta {
   productos: ProductoSinPrecio[];
   eligeSede: boolean;
   conCosto: boolean;
-  /** Compras y SuperAdmin en Valencia o Caracas: Excel para «Actualización de precios». */
+  /** Compras y SuperAdmin: Excel para «Actualización de precios». */
   cargaPrecios: boolean;
   actualizado: string;
 }
@@ -228,11 +228,14 @@ export default function PreciosFaltantes() {
               <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
                 <span className="min-w-0">
                   Para cargarlos: baja este Excel, llena «PRECIO DEFINITIVO» y súbelo en{" "}
-                  <Link href={`/${locale}/compras/actualizacion-precios`} className="underline font-medium">Actualización de precios</Link>. Ese
-                  precio se pone en las listas de Valencia y de Caracas; las filas sin precio se saltan.
+                  <Link href={`/${locale}/compras/actualizacion-precios`} className="underline font-medium">Actualización de precios</Link>
+                  {data.sede === 7
+                    ? " eligiendo Panamá: el precio se pone en la lista de Panamá."
+                    : " eligiendo Venezuela: el precio se pone en las listas de Valencia y de Caracas."}{" "}
+                  Las filas sin precio se saltan.
                 </span>
                 <span className="shrink-0">
-                  <BotonExcel archivo={`precios-por-cargar-${data.sede === 10 ? "caracas" : "valencia"}`} hojas={hojaParaCargar} />
+                  <BotonExcel archivo={`precios-por-cargar-${data.sede === 10 ? "caracas" : data.sede === 7 ? "panama" : "valencia"}`} hojas={hojaParaCargar} />
                 </span>
               </div>
             </Aviso>

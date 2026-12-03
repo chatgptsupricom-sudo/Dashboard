@@ -1,5 +1,6 @@
 import { requireRoles } from "@/lib/auth/roles";
 import { borrarFactura, guardarFactura, leerFactura, listarFacturas, type FilaFactura } from "@/lib/compras/preciosFacturas";
+import { esPaisPrecios } from "@/lib/compras/actualizacionPrecios";
 import { NextRequest, NextResponse } from "next/server";
 
 const MAX = 1000;
@@ -37,7 +38,7 @@ export async function DELETE(request: NextRequest) {
   }
 }
 
-/** POST {factura, archivo, filas} — guarda el Excel; la misma factura reemplaza la carga anterior. */
+/** POST {factura, archivo, filas, pais?} — guarda el Excel; la misma factura reemplaza la carga anterior. */
 export async function POST(request: NextRequest) {
   const auth = await requireRoles(request, ["compras"]);
   if (auth.error) return auth.error;
@@ -63,7 +64,8 @@ export async function POST(request: NextRequest) {
 
   const p = auth.payload as any;
   try {
-    const r = await guardarFactura(factura, archivo, filas, String(p?.email || p?.name || ""));
+    const pais = esPaisPrecios(body?.pais) ? body.pais : "ve";
+    const r = await guardarFactura(factura, archivo, filas, String(p?.email || p?.name || ""), pais);
     return NextResponse.json({ factura, ...r });
   } catch (e: any) {
     console.error("❌ actualizacion-precios/facturas POST:", e?.message);
