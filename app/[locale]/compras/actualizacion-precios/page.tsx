@@ -33,8 +33,27 @@ interface PrecioActual {
   nombreOdoo: string;
   valencia: number | null;
   caracas: number | null;
+  panama: number | null;
   error?: string;
 }
+
+/** En qué listas se aplica: Venezuela = Valencia y Caracas con el mismo precio; Panamá = la suya. */
+type Pais = "ve" | "pa";
+const PAISES: { id: Pais; nombre: string; listas: string; columnas: { clave: "valencia" | "caracas" | "panama"; titulo: string }[] }[] = [
+  {
+    id: "ve",
+    nombre: "Venezuela",
+    listas: "la lista de Valencia («Lista de Precios») y la de Caracas («Lista de Precios O»)",
+    columnas: [{ clave: "valencia", titulo: "Precio Valencia" }, { clave: "caracas", titulo: "Precio Caracas" }],
+  },
+  {
+    id: "pa",
+    nombre: "Panamá",
+    listas: "la lista de Panamá («Supricom S.A - Lista USD»)",
+    columnas: [{ clave: "panama", titulo: "Precio Panamá" }],
+  },
+];
+const paisDe = (id: Pais) => PAISES.find((p) => p.id === id) || PAISES[0];
 
 const norm = (v: unknown) =>
   String(v ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toUpperCase();
@@ -51,6 +70,7 @@ function numero(v: unknown): number | null {
 
 interface ResumenFactura {
   factura: string;
+  pais: Pais;
   archivo: string;
   productos: number;
   cargadoPor: string;
@@ -100,6 +120,9 @@ export default function ActualizacionPreciosPage() {
   const [aplicando, setAplicando] = useState<Set<string>>(new Set());
   const [confirmarTodos, setConfirmarTodos] = useState(false);
   const [aBorrar, setABorrar] = useState<string | null>(null);
+  // El país con que se carga el próximo Excel; al abrir uno guardado, el suyo.
+  const [pais, setPais] = useState<Pais>("ve");
+  const datosPais = paisDe(pais);
 
   const cerrar = () => {
     setFactura("");
@@ -123,9 +146,9 @@ export default function ActualizacionPreciosPage() {
 
   const pendiente = (f: FilaExcel) => {
     const p = precios.get(f.codigo);
-    return !!p?.productoId && f.precio != null && f.precio > 0 && (distinto(p.valencia, f.precio) || distinto(p.caracas, f.precio));
+    return !!p?.productoId && f.precio != null && f.precio > 0 && datosPais.columnas.some((c) => distinto(p[c.clave], f.precio));
   };
-  const pendientes = useMemo(() => filas.filter(pendiente), [filas, precios]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pendientes = useMemo(() => filas.filter(pendiente), [filas, precios, pais]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const guardarPrecios = (data: PrecioActual[] | null) => {
     if (!data) return;
@@ -149,7 +172,7 @@ export default function ActualizacionPreciosPage() {
     listar();
   }, []);
 
-  /** Abre una factura guardada y lee sus precios actuales en Odoo. */
+  /** Abre una factura guardada y lee sus precios actuales en Odoo, en las listas de su país. */
   async function abrir(numero: string) {
     setCargando(true);
     setFactura(numero);
@@ -159,12 +182,14 @@ export default function ActualizacionPreciosPage() {
       const rf = await fetch(`/api/compras/actualizacion-precios/facturas?factura=${encodeURIComponent(numero)}`, { cache: "no-store" });
       const jf = await rf.json();
       if (!rf.ok) throw new Error(jf.error || "No se pudo abrir la factura");
+      const suPais: Pais = jf.data.pais === "pa" ? "pa" : "ve";
+      setPais(suPais);
       setFilas(jf.data.filas);
       setArchivo(jf.data.archivo);
       const r = await fetch("/api/compras/actualizacion-precios", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ codigos: jf.data.filas.map((f: FilaExcel) => f.codigo) }),
+        body: JSON.stringify({ codigos: jf.data.filas.map((f: FilaExcel) => f.codigo), pais: suPais }),
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || "No se pudo leer Odoo");
@@ -185,7 +210,7 @@ export default function ActualizacionPreciosPage() {
       const r = await fetch("/api/compras/actualizacion-precios/facturas", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ factura: leido.factura, archivo: file.name, filas: leido.filas }),
+        body: JSON.stringify({ factura: leido.factura, archivo: file.name, filas: leido.filas, pais }),
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || "No se pudo guardar el Excel");
@@ -212,7 +237,7 @@ export default function ActualizacionPreciosPage() {
       const r = await fetch("/api/compras/actualizacion-precios", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cambios: lista.map((f) => ({ codigo: f.codigo, precio: f.precio })), referencia: `la factura ${factura}` }),
+        body: JSON.stringify({ cambios: lista.map((f) => ({ codigo: f.codigo, precio: f.precio })), referencia: `la factura ${factura}`, pais }),
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || "No se pudo actualizar");
@@ -243,7 +268,7 @@ export default function ActualizacionPreciosPage() {
         <h1 className="text-2xl font-bold">Actualización de precios</h1>
         <p className="text-sm text-muted-foreground">
           Carga el Excel de asignación por sede: se busca cada código en Odoo y el precio definitivo se pone en la lista de
-          precios de Valencia («Lista de Precios») y de Caracas («Lista de Precios O»).
+          precios de Valencia («Lista de Precios») y de Caracas («Lista de Precios O») o, si es de Panamá, en la de Panamá.
         </p>
       </div>
 
@@ -256,11 +281,31 @@ export default function ActualizacionPreciosPage() {
             className="hidden"
             onChange={(e) => e.target.files?.[0] && cargar(e.target.files[0])}
           />
+          <div className="inline-flex rounded-lg border p-0.5" role="group" aria-label="País del Excel">
+            {PAISES.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                aria-pressed={pais === p.id}
+                disabled={cargando || ocupado || filas.length > 0}
+                onClick={() => setPais(p.id)}
+                className={`px-3 h-8 rounded-md text-sm transition-colors disabled:opacity-60 ${
+                  pais === p.id ? "bg-primary text-primary-foreground font-medium" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {p.nombre}
+              </button>
+            ))}
+          </div>
           <Button onClick={() => input.current?.click()} disabled={cargando || ocupado}>
             {cargando ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
-            Cargar Excel
+            Cargar Excel de {datosPais.nombre}
           </Button>
-          <span className="text-sm text-muted-foreground">Se guarda por su número de factura (ej. INV00965).</span>
+          <span className="text-sm text-muted-foreground">
+            {filas.length > 0
+              ? "Cierra el Excel abierto para cambiar de país."
+              : `Los precios van a ${datosPais.listas}. Se guarda por su número de factura (ej. INV00965).`}
+          </span>
         </CardContent>
       </Card>
 
@@ -282,6 +327,7 @@ export default function ActualizacionPreciosPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Factura</TableHead>
+                  <TableHead>País</TableHead>
                   <TableHead>Archivo</TableHead>
                   <TableHead className="text-right">Productos</TableHead>
                   <TableHead>Cargado por</TableHead>
@@ -297,6 +343,7 @@ export default function ActualizacionPreciosPage() {
                     className={`cursor-pointer ${f.factura === factura ? "bg-muted" : ""}`}
                   >
                     <TableCell className="font-mono font-semibold">{f.factura}</TableCell>
+                    <TableCell className="text-xs">{paisDe(f.pais).nombre}</TableCell>
                     <TableCell className="max-w-[280px] truncate" title={f.archivo}>
                       <span className="inline-flex items-center gap-1.5"><FileSpreadsheet className="h-4 w-4 shrink-0" /> {f.archivo}</span>
                     </TableCell>
@@ -337,7 +384,7 @@ export default function ActualizacionPreciosPage() {
         <Card>
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
             <CardTitle className="text-base">
-              <span className="font-mono">{factura}</span> · {filas.length} productos · {pendientes.length} con precio distinto
+              <span className="font-mono">{factura}</span> · {datosPais.nombre} · {filas.length} productos · {pendientes.length} con precio distinto
               <span className="block text-xs font-normal text-muted-foreground">{archivo}</span>
             </CardTitle>
             <Button onClick={() => setConfirmarTodos(true)} disabled={!pendientes.length || ocupado}>
@@ -351,8 +398,9 @@ export default function ActualizacionPreciosPage() {
                 <TableRow>
                   <TableHead>Código (SKU)</TableHead>
                   <TableHead>Descripción</TableHead>
-                  <TableHead className="text-right">Precio Valencia</TableHead>
-                  <TableHead className="text-right">Precio Caracas</TableHead>
+                  {datosPais.columnas.map((c) => (
+                    <TableHead key={c.clave} className="text-right">{c.titulo}</TableHead>
+                  ))}
                   <TableHead className="text-right">Precio Definitivo</TableHead>
                   <TableHead className="text-center">Acción</TableHead>
                 </TableRow>
@@ -369,8 +417,9 @@ export default function ActualizacionPreciosPage() {
                         <div className="truncate" title={f.descripcion}>{f.descripcion}</div>
                         {p?.nombreOdoo && <div className="truncate text-xs text-muted-foreground" title={p.nombreOdoo}>Odoo: {p.nombreOdoo}</div>}
                       </TableCell>
-                      <TableCell className={`text-right ${marca(p?.valencia)}`}>{usd(p?.valencia ?? null)}</TableCell>
-                      <TableCell className={`text-right ${marca(p?.caracas)}`}>{usd(p?.caracas ?? null)}</TableCell>
+                      {datosPais.columnas.map((c) => (
+                        <TableCell key={c.clave} className={`text-right ${marca(p?.[c.clave])}`}>{usd(p?.[c.clave] ?? null)}</TableCell>
+                      ))}
                       <TableCell className="text-right font-semibold">{usd(f.precio)}</TableCell>
                       <TableCell className="text-center">
                         {!p ? null : !p.productoId ? (
@@ -402,7 +451,7 @@ export default function ActualizacionPreciosPage() {
           <AlertDialogHeader>
             <AlertDialogTitle>¿Aplicar {pendientes.length} cambios de precio?</AlertDialogTitle>
             <AlertDialogDescription>
-              Se pondrá el precio definitivo en la lista de Valencia y de Caracas de Odoo para cada producto con precio distinto.
+              Se pondrá el precio definitivo en {datosPais.listas} de Odoo para cada producto con precio distinto.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
