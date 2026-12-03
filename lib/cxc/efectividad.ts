@@ -226,7 +226,7 @@ export async function facturasDelPeriodo(companyIds: number[], desde: string, ha
 //
 //   Efectividad = cobrado en el mes ÷ lo que había que cobrar en el mes
 //
-// Lo que había que cobrar, factura por factura (solo crédito):
+// Lo que había que cobrar, factura por factura (crédito y contado):
 //   · lo que ya venía vencido: su saldo al empezar el mes;
 //   · lo que se venció en el mes, se haya facturado antes o dentro del mes:
 //     su saldo al empezar el mes (o el total si se facturó en el mes);
@@ -240,7 +240,7 @@ export async function facturasDelPeriodo(companyIds: number[], desde: string, ha
 //    día del mes cuenta en el mes siguiente, como "ya venía vencido".
 //  - Mes en curso: solo lo vencido hasta ayer y lo cobrado hasta hoy.
 //  - Fechas de cobro: confirmación del pago (lib/cxc/fechaConfirmacion.ts).
-//  - Fuera: contado, Supricom, SUPER TECHNO (su saldo se informa en
+//  - Fuera: Supricom, SUPER TECHNO (su saldo se informa en
 //    `relacionadas`), incobrables (vencidas antes de 2025 o marcadas a mano) y,
 //    para Inteligencia de Negocio, la intercompañía.
 //  - Fila semanal: el acumulado del mes al cierre de cada semana.
@@ -338,7 +338,7 @@ export async function detalleEfectividad(
   // Corte: último día del mes o hoy. Vencida = vence ANTES del corte.
   const corte = fechaLocal(parcial ? hoy : monthEnd);
 
-  // Facturas a crédito vencidas antes del corte que tenían saldo al empezar el
+  // Facturas (crédito y contado) vencidas antes del corte que tenían saldo al empezar el
   // mes: las abiertas hoy y las que recibieron algo desde el 1.º.
   const factura: any[] = [
     ["move_type", "=", "out_invoice"],
@@ -378,11 +378,10 @@ export async function detalleEfectividad(
       "amount_residual_signed", "invoice_payment_term_id", "reversed_entry_id",
     ])
     : [];
-  const aCredito = await idsACredito(moves);
-
+  // Crédito y contado (dic-2026): el contado vence el día de la factura y entra como una más.
   const facturas = new Map<number, FacturaMes>();
   for (const m of moves) {
-    if (!aCredito.has(m.id) || manuales.has(m.id) || esICExcluido(idDe(m.commercial_partner_id))) continue;
+    if (manuales.has(m.id) || esICExcluido(idDe(m.commercial_partner_id))) continue;
     facturas.set(m.id, {
       companyId: idDe(m.company_id),
       partnerId: idDe(m.commercial_partner_id),

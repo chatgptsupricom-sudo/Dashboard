@@ -320,6 +320,47 @@ export type PagoOdoo = {
   admiteCruceExtendido?: boolean;
 };
 
+type RelacionOdoo = false | [number, string];
+
+export type CobroParaDiario = {
+  journal_id: RelacionOdoo;
+  outstanding_account_id: RelacionOdoo;
+  currency_id: RelacionOdoo;
+  payment_type: string;
+  is_internal_transfer: boolean;
+  amount: number;
+};
+
+export type ApunteDeCobro = {
+  id: number;
+  payment_id: RelacionOdoo;
+  account_id: RelacionOdoo;
+  currency_id: RelacionOdoo;
+  amount_currency: number;
+  reconciled: boolean;
+};
+
+export type DiariosPorPendiente = ReadonlyMap<number, readonly { id: number; moneda: string }[]>;
+
+/** Solo mueve un cobro de banco si su único apunte de pendientes identifica otro diario sin ambigüedad. */
+export function destinoPorApunte(
+  pago: CobroParaDiario, apuntes: readonly ApunteDeCobro[], diarios: DiariosPorPendiente,
+) {
+  if (pago.payment_type !== "inbound" || pago.is_internal_transfer || apuntes.length !== 1) return;
+  const [apunte] = apuntes;
+  if (!pago.journal_id || !pago.outstanding_account_id || !pago.currency_id || !apunte.account_id || !apunte.currency_id) return;
+  const [origen] = pago.journal_id;
+  const [pendienteOriginal] = pago.outstanding_account_id;
+  const [pendienteReal] = apunte.account_id;
+  if (pendienteOriginal === pendienteReal || !diarios.get(pendienteOriginal)?.some((d) => d.id === origen)) return;
+  const destinos = diarios.get(pendienteReal);
+  if (destinos?.length !== 1) return;
+  const [destino] = destinos;
+  if (destino.id === origen || destino.moneda !== pago.currency_id[1] || apunte.currency_id[0] !== pago.currency_id[0]) return;
+  if (!(pago.amount > 0) || Math.abs(pago.amount - apunte.amount_currency) >= 0.005) return;
+  return { diarioId: destino.id, cuentaId: pendienteReal, apunte };
+}
+
 export type ComprobanteBanco = {
   id: number;
   fecha: string; // YYYY-MM-DD
@@ -377,7 +418,8 @@ export type Coincide = { referencia: boolean; monto: boolean; fecha: boolean };
 
 /** Comision del banco: se concilia contra la cuenta de gastos bancarios, sin pago de Odoo. */
 export const esComision = (m: { monto: number; descripcion: string; referencia?: string }) =>
-  m.monto < 0 && /comisi|\bcomis\b/i.test(`${m.descripcion} ${m.referencia || ""}`);
+  // Regions (en inglés): «Wire Transfer Incoming Fee», «Email Wire Fee», «International Service Assessment».
+  m.monto < 0 && /comisi|\bcomis\b|\bfees?\b|service (assessment|charge)/i.test(`${m.descripcion} ${m.referencia || ""}`);
 
 /** Cuenta que se propone para un movimiento sin cobro/pago (la elige o cambia quien aprueba). */
 export function cuentaSugerida(m: { monto: number; descripcion: string; referencia?: string }): "igtf" | "comision" | null {
