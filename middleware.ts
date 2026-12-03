@@ -12,6 +12,7 @@ import { puedeVerSemaforo } from "@/lib/semaforo-clientes/acceso";
 import { puedeVerPerfilesClientes } from "@/lib/tienda-web/clientes/accesoPanel";
 import { puedeVerCupo } from "@/lib/cupo-credito/acceso";
 import { puedeVerRotacion } from "@/lib/rotacion-inventario/acceso";
+import { puedeVerPreciosFaltantes } from "@/lib/tienda-web/preciosFaltantesTipos";
 import { payloadSesion } from "@/lib/adminleads/sucursal";
 import { veMapaClientes } from "@/lib/mapaClientes/acceso";
 import { esRolMarketingContenido, INICIO_MARKETING_CONTENIDO, RUTAS_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
@@ -209,6 +210,8 @@ export default async function middleware(request: NextRequest) {
     pathname.includes("/cupo-credito") ||
     // Rotación de inventario: SuperAdmin, BI, Gerencia de Ventas y Oscar de Compras (lib/rotacion-inventario/acceso.ts).
     pathname.includes("/rotacion-inventario") ||
+    // Precios faltantes de la tienda web: SuperAdmin, Compras, BI y Gerencia de Ventas (lib/tienda-web/preciosFaltantesTipos.ts).
+    pathname.includes("/precios-tienda") ||
     // Mapa de clientes (solo cantidades): Diseñador, AdminLeads y SuperAdmin (lib/mapaClientes/acceso.ts).
     /^\/[a-z]{2}\/mapa-clientes(\/|$)/.test(pathname);
 
@@ -509,6 +512,11 @@ export default async function middleware(request: NextRequest) {
 
       // 10g. Rotación de inventario: de Compras solo entra Oscar (por correo, lib/rotacion-inventario/acceso.ts).
       if (pathname.includes("/rotacion-inventario") && !puedeVerRotacion(userRole, payload.email)) {
+        return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url));
+      }
+
+      // 10h. Precios faltantes de la tienda web: SuperAdmin, Compras, BI y Gerencia de Ventas.
+      if (pathname.includes("/precios-tienda") && !puedeVerPreciosFaltantes(userRole)) {
         return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url));
       }
 

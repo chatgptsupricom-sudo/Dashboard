@@ -95,6 +95,7 @@ export const rolePermissions: RolePermissions = {
       "cupo_credito", // Cupo de crédito: consumo del límite por cliente, vendedor y zona, con histórico (lib/cupo-credito)
       "perfiles_clientes", // Perfiles que los clientes escriben en Mi cuenta de la tienda web (lib/tienda-web/clientes/perfilesPanel.ts)
       "rotacion_inventario", // Rotación de inventario: semáforo por días sin venta y apoyo de marcas (lib/rotacion-inventario)
+      "precios_tienda", // Precios faltantes de la tienda web: lo publicado sin precio en la lista de la sede (lib/tienda-web/preciosFaltantes.ts)
       "crear_cliente", // Crear clientes en Odoo con validaciones (lib/clientes-odoo)
       "metas_marca", // Metas de venta por marca y cumplimiento (Ventas > Metas por Marca)
       "stock_marca", // Stock vs vendido por marca, % vendido (Ventas > Stock por Marca)
@@ -260,7 +261,7 @@ export const rolePermissions: RolePermissions = {
     canEditUsers: false,
     canDisableUsers: false,
     canViewAudit: false,
-    sections: ["politicas", "solicitudes_personal", "dashboard", "cuota", "MapaClientes", "inventory", "actividad", "spiff", "planificacion_visitas", "reportes_comerciales", "reporte_diario", "reporte_ventas", "semaforo_clientes", "cupo_credito", "perfiles_clientes", "rotacion_inventario", "opiniones", "cuentas_por_cobrar", "stoplight_reports", "estado_cuenta", "mercancia_valencia"],
+    sections: ["politicas", "solicitudes_personal", "dashboard", "cuota", "MapaClientes", "inventory", "actividad", "spiff", "planificacion_visitas", "reportes_comerciales", "reporte_diario", "reporte_ventas", "semaforo_clientes", "cupo_credito", "perfiles_clientes", "rotacion_inventario", "precios_tienda", "opiniones", "cuentas_por_cobrar", "stoplight_reports", "estado_cuenta", "mercancia_valencia"],
   },
   [UserRole.ASISTENTE_VENTAS]: {
     canViewAllSections: false,
@@ -408,6 +409,7 @@ export const rolePermissions: RolePermissions = {
       "recepcion_packing", // Packing lists: Compras los carga, Almacén los recibe
       "rotacion_inventario", // Rotación de inventario: solo la ve Oscar (correo en lib/rotacion-inventario/acceso.ts); el sidebar la oculta a los demás
       "actualizacion_precios", // Excel de asignación por sede → listas de precios de Odoo (lib/compras/actualizacionPrecios)
+      "precios_tienda", // Precios faltantes de la tienda web: lo publicado sin precio en la lista de la sede (lib/tienda-web/preciosFaltantes.ts)
       "validar_factura", // Factura de compra → SKU que faltan en Odoo y crearlos (lib/compras/validarFactura)
     ],
   },
@@ -594,6 +596,7 @@ export const rolePermissions: RolePermissions = {
       "semaforo_clientes", // Semáforo de clientes, las tres sedes (lib/semaforo-clientes)
       "cupo_credito", // Cupo de crédito: consumo del límite por cliente, vendedor y zona, con histórico (lib/cupo-credito)
       "rotacion_inventario", // Rotación de inventario, solo lectura (lib/rotacion-inventario)
+      "precios_tienda", // Precios faltantes de la tienda web: lo publicado sin precio en la lista de la sede (lib/tienda-web/preciosFaltantes.ts)
       "crear_cliente", // Crear clientes en Odoo (lib/clientes-odoo); elige Valencia o Caracas
       "seller_map",
       "spiff",
@@ -655,6 +658,7 @@ export const rolePermissions: RolePermissions = {
       "reportes_comerciales",
       "semaforo_clientes", // Semáforo de clientes, como BI (lib/semaforo-clientes)
       "cupo_credito", // Cupo de crédito: consumo del límite por cliente, vendedor y zona, con histórico (lib/cupo-credito)
+      "precios_tienda", // Precios faltantes de la tienda web: lo publicado sin precio en la lista de la sede (lib/tienda-web/preciosFaltantes.ts)
       "seller_map",
       "spiff",
       // Desplegable Marketing

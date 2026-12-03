@@ -398,6 +398,12 @@ export function resumenCambios(antes: DatosPerfil | null, despues: DatosPerfil):
 }
 
 /* ------------------------------------------------------------------ Precios de su lista */
+/**
+ * Un precio de 0,01 o menos no es un precio: es de relleno en la lista (dic-2026: 16 en Valencia, 5 en Caracas, 21 en
+ * Panamá). No se le muestra al cliente; se cotiza como uno sin precio y sale en «Precios faltantes de la tienda».
+ */
+export const PRECIO_SIMBOLICO = 0.01;
+
 /** Renglón de `product.pricelist.item` como se lee de Odoo (solo los de precio fijo). */
 export interface ItemLista {
   applied_on: string;
@@ -411,7 +417,7 @@ export interface ItemLista {
 
 /**
  * El precio de cada producto (product.template) en la lista del cliente: el del producto o, si la lista lo
- * tiene por variante, el más bajo de sus variantes. Solo precio fijo mayor que cero, vigente hoy y desde una
+ * tiene por variante, el más bajo de sus variantes. Solo precio fijo mayor que 0,01, vigente hoy y desde una
  * unidad; lo demás (sin precio en la lista) se cotiza con el vendedor. `plantillaDe`: variante → producto.
  */
 export function preciosDeLista(items: ItemLista[], plantillaDe: Map<number, number>, hoy: string): Record<number, number> {
@@ -419,7 +425,7 @@ export function preciosDeLista(items: ItemLista[], plantillaDe: Map<number, numb
   const porVariante: Record<number, number> = {};
   for (const it of items) {
     const precio = Number(it.fixed_price);
-    if (!(precio > 0) || Number(it.min_quantity) > 1) continue;
+    if (!(precio > PRECIO_SIMBOLICO) || Number(it.min_quantity) > 1) continue;
     if (it.date_start && String(it.date_start).slice(0, 10) > hoy) continue;
     if (it.date_end && String(it.date_end).slice(0, 10) < hoy) continue;
     if (it.applied_on === "1_product" && it.product_tmpl_id) {
