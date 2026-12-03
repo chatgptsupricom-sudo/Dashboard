@@ -538,6 +538,12 @@ assert.deepStrictEqual(redesEnHtml(`
   const p = (x) => ({ id: 1, codigo: "A", nombre: "", marca: "", categoria: "", motivo: "en_cero", disponible: 0, vendidas90: 0, ultimaVenta: null, costo: null, precioFicha: 0, otrasSedes: {}, ...x });
   const res = resumirPrecios(10, [p({ disponible: 3 }), p({ vendidas90: 2, motivo: "sin_renglon" }), p({})]);
   assert.deepStrictEqual([res.conPrecio, res.sinPrecio, res.sinPrecioConExistencia, res.sinPrecioVendidos, res.porMotivo.en_cero, res.porMotivo.sin_renglon, res.porMotivo.simbolico], [7, 3, 1, 1, 2, 1, 0]);
+  const res2 = resumirPrecios(10, [p({ disponible: 3 }), p({ oculto: true }), p({ oculto: true })]);
+  assert.deepStrictEqual([res2.ocultos, res2.sinPrecioVisibles], [2, 1]);
+  // Lo que se ve en la tienda: con existencia o con precio; sin las dos, oculto.
+  const { visiblesEnTienda } = m.exports;
+  const vis = visiblesEnTienda([{ id: 1, d: 1 }, { id: 2, d: 0 }, { id: 3, d: 0 }, { id: 4, d: 1 }], new Set([3, 4])).map((x) => x.id);
+  assert.deepStrictEqual(vis, [1, 3, 4]);
   const orden = [p({ codigo: "C", vendidas90: 9 }), p({ codigo: "B", disponible: 1 }), p({ codigo: "A", disponible: 1, vendidas90: 4 })].sort(ordenarSinPrecio).map((x) => x.codigo);
   assert.deepStrictEqual(orden, ["A", "B", "C"], "con existencia primero, después lo que más se vende");
   assert.ok(puedeVerPreciosFaltantes("superAdmin") && puedeVerPreciosFaltantes("Compras") && puedeVerPreciosFaltantes("gerencia de ventas") && puedeVerPreciosFaltantes("inteligencia de negocio"));

@@ -17,6 +17,28 @@ export type PreciosCliente =
   | { ok: true; sede: string; lista: string; moneda: string; precios: Record<number, number> }
   | { ok: false; sede: string; motivo: "sin_ficha" | "sin_lista" };
 
+/**
+ * Las listas activas de la sede, la principal primero: la de más renglones, que es la que tienen casi todos los
+ * clientes (dic-2026: Valencia 15866, Caracas 15863, Panamá 15836). 10 min en memoria.
+ */
+export function listasDeSede(cid: number): Promise<{ id: number; nombre: string; moneda: string; renglones: number }[]> {
+  return cachear(`tienda-web|listas|${cid}`, async () => {
+    const filas = (await callOdooRPCEstricto<any[]>("product.pricelist", "search_read", [[["company_id", "=", cid]]], {
+      fields: ["id", "name", "currency_id", "item_ids"], context: { allowed_company_ids: [cid], lang: "es_VE" },
+    })) || [];
+    return filas
+      .map((f) => ({ id: Number(f.id), nombre: String(f.name || ""), moneda: String(f.currency_id?.[1] || "USD"), renglones: (f.item_ids || []).length }))
+      .sort((a, b) => b.renglones - a.renglones || a.id - b.id);
+  });
+}
+
+/** Los productos (product.template) con precio en la lista principal de la sede. */
+export async function conPrecioEnSede(cid: number): Promise<Set<number>> {
+  const [principal] = await listasDeSede(cid);
+  if (!principal) return new Set();
+  return new Set(Object.keys((await preciosDeLaLista(principal.id, cid)).precios).map(Number));
+}
+
 /** La lista entera, por id: precio de cada product.template. */
 export function preciosDeLaLista(lista: number, cid: number): Promise<{ moneda: string; precios: Record<number, number> }> {
   return cachear(`tienda-web|precios|${lista}|${cid}`, async () => {
