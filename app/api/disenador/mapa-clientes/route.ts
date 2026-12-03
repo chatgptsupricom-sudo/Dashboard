@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireRoles, requireSession } from "@/lib/auth/roles";
-import { veMapaClientesPorCorreo } from "@/lib/mapaClientes/accesoCorreo";
+import { requireRoles } from "@/lib/auth/roles";
+import { eligePaisMapa, ROLES_MAPA_CLIENTES } from "@/lib/mapaClientes/acceso";
 import { contarClientesPorZona } from "@/lib/mapaClientes/conteoClientes";
 import { paisDeSede, type PaisMapa } from "@/lib/mapaClientes/zonas";
 
@@ -8,33 +8,29 @@ import { paisDeSede, type PaisMapa } from "@/lib/mapaClientes/zonas";
  * Mapa de clientes del Diseñador: cantidad de clientes por estado y ciudad,
  * ya agregada (lib/mapaClientes/conteoClientes). El país sale del `cids` del
  * token: Valencia y Caracas → Venezuela, Panamá → Panamá. Solo el SuperAdmin
- * (sin sede) elige con `?pais=VE|PA`. Los usuarios habilitados por correo
- * (lib/mapaClientes/accesoCorreo.ts) entran con cualquier rol; sin sede, Venezuela.
+ * (sin sede) y AdminLeads (cualquier sede, lib/mapaClientes/acceso.ts) eligen
+ * con `?pais=VE|PA`; sin elegir, el de su sede.
  */
 export async function GET(request: NextRequest) {
-  let auth = await requireRoles(request, ["diseñador"]);
-  let porCorreo = false;
-  if (auth.error) {
-    const sesion = await requireSession(request);
-    if (sesion.error || !veMapaClientesPorCorreo(sesion.payload?.email)) return auth.error;
-    auth = sesion;
-    porCorreo = true;
-  }
+  const auth = await requireRoles(request, ["diseñador", ...ROLES_MAPA_CLIENTES]);
+  if (auth.error) return auth.error;
 
   const payload = auth.payload!;
-  const esSuperAdmin = String(payload.role || "").toLowerCase().trim() === "superadmin";
+  const elige = eligePaisMapa(payload.role);
+  const pedido = request.nextUrl.searchParams.get("pais");
   let pais: PaisMapa | null;
-  if (esSuperAdmin) {
-    pais = request.nextUrl.searchParams.get("pais") === "PA" ? "PA" : "VE";
+  if (elige && (pedido === "VE" || pedido === "PA")) {
+    pais = pedido;
   } else {
-    pais = paisDeSede(payload.cids) ?? (porCorreo ? "VE" : null);
+    // Sin elegir: el país de su sede; quien elige y no tiene sede, Venezuela.
+    pais = paisDeSede(payload.cids) ?? (elige ? "VE" : null);
     if (!pais) return NextResponse.json({ error: "Tu usuario no tiene una sede asignada" }, { status: 403 });
   }
 
   try {
     const datos = await contarClientesPorZona(pais);
     return NextResponse.json(
-      { ...datos, puede_elegir_pais: esSuperAdmin },
+      { ...datos, puede_elegir_pais: elige },
       { headers: { "Cache-Control": "private, no-store" } },
     );
   } catch (error: any) {

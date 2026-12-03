@@ -7,7 +7,7 @@ import { jwtSecretBytes } from "@/lib/secretos";
 import { puedeVerReportesComerciales } from "@/lib/reportes-comerciales/acceso";
 import { esHostNC, RUTA_INTERNA, RUTA_PUBLICA } from "@/lib/notas-credito/hostCliente";
 import { puedeEditarPoliticas, puedeVerPoliticas } from "@/lib/politicas/permisos";
-import { veMapaClientesPorCorreo } from "@/lib/mapaClientes/accesoCorreo";
+import { veMapaClientes } from "@/lib/mapaClientes/acceso";
 
 const intlMiddleware = createMiddleware(routing);
 
@@ -170,7 +170,7 @@ export default async function middleware(request: NextRequest) {
     // Notas de crédito: entra quien sea responsable de un paso, por correo
     // (lib/notas-credito/acceso.ts); aquí solo se exige la sesión.
     pathname.includes("/notas-credito") ||
-    // Mapa de clientes (solo cantidades) por correo (lib/mapaClientes/accesoCorreo.ts).
+    // Mapa de clientes (solo cantidades): Diseñador, AdminLeads y SuperAdmin (lib/mapaClientes/acceso.ts).
     /^\/[a-z]{2}\/mapa-clientes(\/|$)/.test(pathname);
 
   if (isProtectedPath) {
@@ -319,9 +319,9 @@ export default async function middleware(request: NextRequest) {
         return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url));
       }
 
-      // 5b-quater. Mapa de clientes común (/mapa-clientes): Diseñador, SuperAdmin
-      // y los habilitados por correo (lib/mapaClientes/accesoCorreo.ts).
-      if (/^\/[a-z]{2}\/mapa-clientes(\/|$)/.test(pathname) && !isDisenador && !isSuperAdmin && !veMapaClientesPorCorreo(payload.email)) {
+      // 5b-quater. Mapa de clientes común (/mapa-clientes): Diseñador, AdminLeads
+      // y SuperAdmin (lib/mapaClientes/acceso.ts).
+      if (/^\/[a-z]{2}\/mapa-clientes(\/|$)/.test(pathname) && !veMapaClientes(userRole)) {
         return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url));
       }
 
