@@ -3,6 +3,7 @@
 import { useAuthStore } from "@/lib/stores/auth.store";
 import { cidsEnPantalla } from "@/lib/adminleads/sucursal";
 import { puedeVerRotacion } from "@/lib/rotacion-inventario/acceso";
+import { veMapaClientesPorCorreo } from "@/lib/mapaClientes/accesoCorreo";
 import { rolePermissions, UserRole } from "@/lib/types";
 import { esRolBI } from "@/lib/auth/inteligenciaNegocio";
 import { esRolMarketingElectro } from "@/lib/auth/marketingElectro";
@@ -309,6 +310,10 @@ export function Sidebar({
   if (!soloSecciones && puedeReportesComerciales && !allowedSections.includes("reportes_comerciales")) {
     allowedSections.push("reportes_comerciales");
   }
+  // Mapa de clientes (solo cantidades) por correo (lib/mapaClientes/accesoCorreo.ts).
+  if (!soloSecciones && veMapaClientesPorCorreo(user?.email) && !allowedSections.includes("mapa_clientes_disenador")) {
+    allowedSections.push("mapa_clientes_correo");
+  }
   if (!soloSecciones && puedeAgenteIA && !allowedSections.includes("agenteia")) {
     allowedSections.push("agenteia");
   }
@@ -499,6 +504,8 @@ export function Sidebar({
     { id: "editor_ia_disenador", label: "Editor con IA", icon: Sparkles, slug: "/editor-ia" },
     // Cantidad de clientes por estado, en 3D; el país sale del cids (API).
     { id: "mapa_clientes_disenador", label: "Mapa de clientes", icon: MapPinned, slug: "/mapa-clientes" },
+    // El mismo mapa (solo cantidades) para los habilitados por correo, con cualquier rol.
+    { id: "mapa_clientes_correo", label: "Mapa de clientes", icon: MapPinned, slug: "/mapa-clientes", absoluteHref: true },
     // absoluteHref: estas dos apuntan siempre a /administracion, sin depender del
     // basePath del rol. Asi tambien funcionan para superadmin, cuyo basePath es
     // /superadmin y generaria enlaces rotos con slugs relativos.

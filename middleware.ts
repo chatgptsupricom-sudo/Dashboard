@@ -13,6 +13,7 @@ import { puedeVerPerfilesClientes } from "@/lib/tienda-web/clientes/accesoPanel"
 import { puedeVerCupo } from "@/lib/cupo-credito/acceso";
 import { puedeVerRotacion } from "@/lib/rotacion-inventario/acceso";
 import { payloadSesion } from "@/lib/adminleads/sucursal";
+import { veMapaClientesPorCorreo } from "@/lib/mapaClientes/accesoCorreo";
 import { esRolMarketingContenido, INICIO_MARKETING_CONTENIDO, RUTAS_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
 
 const intlMiddleware = createMiddleware(routing);
@@ -207,7 +208,9 @@ export default async function middleware(request: NextRequest) {
     // Cupo de crédito: vendedores, Gerencia comercial, SuperAdmin y BI (lib/cupo-credito/acceso.ts).
     pathname.includes("/cupo-credito") ||
     // Rotación de inventario: SuperAdmin, BI, Gerencia de Ventas y Oscar de Compras (lib/rotacion-inventario/acceso.ts).
-    pathname.includes("/rotacion-inventario");
+    pathname.includes("/rotacion-inventario") ||
+    // Mapa de clientes (solo cantidades) por correo (lib/mapaClientes/accesoCorreo.ts).
+    /^\/[a-z]{2}\/mapa-clientes(\/|$)/.test(pathname);
 
   if (isProtectedPath) {
     if (!token) {
@@ -381,6 +384,12 @@ export default async function middleware(request: NextRequest) {
       // 5b-ter. Mapa de clientes del Diseñador: el AdminLeads de Valencia entra
       // a /disenador, pero esta pantalla es solo del Diseñador (y superAdmin).
       if (pathname.includes("/disenador/mapa-clientes") && !isDisenador && !isSuperAdmin) {
+        return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url));
+      }
+
+      // 5b-quater. Mapa de clientes común (/mapa-clientes): Diseñador, SuperAdmin
+      // y los habilitados por correo (lib/mapaClientes/accesoCorreo.ts).
+      if (/^\/[a-z]{2}\/mapa-clientes(\/|$)/.test(pathname) && !isDisenador && !isSuperAdmin && !veMapaClientesPorCorreo(payload.email)) {
         return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url));
       }
 
