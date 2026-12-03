@@ -1,15 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, Building2, Loader2, LocateFixed, MapPinned, Minus, Plus, RefreshCw, Users, X } from "lucide-react";
+import { AlertCircle, Building2, Loader2, LocateFixed, MapPinned, Minus, Plus, RefreshCw, Search, Users, X } from "lucide-react";
 import type { Mapa3D } from "@/lib/mapaClientes/mapa3d";
-import { PAISES_MAPA, type MapaClientesRespuesta, type PaisMapa, type ZonaConteo } from "@/lib/mapaClientes/zonas";
+import { PAISES_MAPA, type ClienteZona, type MapaClientesRespuesta, type PaisMapa, type ZonaConteo } from "@/lib/mapaClientes/zonas";
 
 /**
- * Mapa de clientes del Diseñador: cuántos clientes hay en cada estado del país
- * de su sede, en 3D (lib/mapaClientes/mapa3d). Solo cantidades: la API no
- * manda nombres, RIF ni montos. three.js se carga aparte y solo en el
- * navegador; sin WebGL queda la lista.
+ * Mapa de clientes: cuántos clientes hay en cada estado, en 3D
+ * (lib/mapaClientes/mapa3d). Al Diseñador, solo cantidades del país de su
+ * sede; AdminLeads y SuperAdmin eligen país y, al tocar un estado, ven qué
+ * clientes hay (nombre y ciudad; `?zona=`, sin RIF, montos ni vendedor).
+ * three.js se carga aparte y solo en el navegador; sin WebGL queda la lista.
  */
 
 const numero = (n: number) => n.toLocaleString("es");
@@ -122,7 +123,7 @@ export default function MapaClientesDisenador() {
             Mapa de clientes
           </h1>
           <p className="mt-1 text-sm text-slate-500">
-            Cuántos clientes hay en cada estado{datos ? ` de ${datos.nombre_pais}` : ""}. Gira, inclina y toca un estado para ver sus ciudades.
+            Cuántos clientes hay en cada estado{datos ? ` de ${datos.nombre_pais}` : ""}. Gira, inclina y toca un estado para ver {datos?.puede_ver_clientes ? "sus ciudades y clientes" : "sus ciudades"}.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -244,12 +245,18 @@ export default function MapaClientesDisenador() {
         {/* Lista / detalle */}
         <div className="rounded-3xl border border-slate-200 bg-white shadow-sm">
           {zonaElegida ? (
-            <DetalleZona zona={zonaElegida} maximo={maximo} pct={pct(zonaElegida.clientes)} onCerrar={() => setElegida(null)} />
+            <DetalleZona
+              zona={zonaElegida}
+              maximo={maximo}
+              pct={pct(zonaElegida.clientes)}
+              pais={datos?.puede_ver_clientes ? pais : null}
+              onCerrar={() => setElegida(null)}
+            />
           ) : (
             <>
               <div className="border-b border-slate-100 px-5 py-4">
                 <h2 className="font-semibold text-slate-900">Estados</h2>
-                <p className="text-xs text-slate-500">Toca uno para ver sus ciudades</p>
+                <p className="text-xs text-slate-500">Toca uno para ver {datos?.puede_ver_clientes ? "sus ciudades y clientes" : "sus ciudades"}</p>
               </div>
               <ol className="space-y-1 p-3 lg:max-h-[560px] lg:overflow-y-auto">
                 {!datos &&
@@ -329,7 +336,20 @@ function BotonMapa({ titulo, onClick, children }: { titulo: string; onClick: () 
   );
 }
 
-function DetalleZona({ zona, maximo, pct, onCerrar }: { zona: ZonaConteo; maximo: number; pct: string; onCerrar: () => void }) {
+function DetalleZona({
+  zona,
+  maximo,
+  pct,
+  pais,
+  onCerrar,
+}: {
+  zona: ZonaConteo;
+  maximo: number;
+  pct: string;
+  /** Con país, se piden y muestran los clientes del estado (AdminLeads y SuperAdmin). */
+  pais: PaisMapa | null;
+  onCerrar: () => void;
+}) {
   const mayorCiudad = Math.max(1, ...zona.ciudades.map((c) => c.clientes));
   return (
     <div>
@@ -396,6 +416,76 @@ function DetalleZona({ zona, maximo, pct, onCerrar }: { zona: ZonaConteo; maximo
           </div>
         )}
       </div>
+      {pais && zona.clientes > 0 && <ClientesDeZona key={`${pais}-${zona.clave}`} pais={pais} clave={zona.clave} />}
+    </div>
+  );
+}
+
+/** Los clientes del estado elegido, con buscador por nombre o ciudad. */
+function ClientesDeZona({ pais, clave }: { pais: PaisMapa; clave: string }) {
+  const [clientes, setClientes] = useState<ClienteZona[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busqueda, setBusqueda] = useState("");
+
+  useEffect(() => {
+    let viva = true;
+    fetch(`/api/disenador/mapa-clientes?pais=${pais}&zona=${encodeURIComponent(clave)}`, { cache: "no-store" })
+      .then(async (res) => {
+        const j = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(j.error || "No se pudieron cargar los clientes");
+        if (viva) setClientes(j.clientes ?? []);
+      })
+      .catch((e) => viva && setError(e?.message || "No se pudieron cargar los clientes"));
+    return () => {
+      viva = false;
+    };
+  }, [pais, clave]);
+
+  const sinAcentos = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const filtro = sinAcentos(busqueda.trim());
+  const visibles = (clientes ?? []).filter((c) => !filtro || sinAcentos(`${c.nombre} ${c.ciudad}`).includes(filtro));
+
+  return (
+    <div className="border-t border-slate-100 px-5 py-4">
+      <h3 className="mb-2 text-sm font-semibold text-slate-700">
+        Clientes{clientes ? ` (${numero(clientes.length)})` : ""}
+      </h3>
+      {error ? (
+        <p className="text-sm text-rose-600">{error}</p>
+      ) : !clientes ? (
+        <div className="space-y-2">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div key={i} className="h-8 animate-pulse rounded-lg bg-slate-100" />
+          ))}
+        </div>
+      ) : (
+        <>
+          {clientes.length > 8 && (
+            <label className="relative mb-2 block">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <input
+                type="search"
+                value={busqueda}
+                onChange={(e) => setBusqueda(e.target.value)}
+                placeholder="Buscar cliente o ciudad"
+                className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-2 text-sm text-slate-700 outline-none focus:border-indigo-400"
+              />
+            </label>
+          )}
+          {visibles.length === 0 ? (
+            <p className="text-sm text-slate-400">Ningún cliente coincide.</p>
+          ) : (
+            <ul className="max-h-[360px] divide-y divide-slate-100 overflow-y-auto pr-1">
+              {visibles.map((c, i) => (
+                <li key={`${c.nombre}-${i}`} className="py-1.5">
+                  <p className="truncate text-sm text-slate-800" title={c.nombre}>{c.nombre}</p>
+                  {c.ciudad && <p className="truncate text-xs text-slate-500">{c.ciudad}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
     </div>
   );
 }
