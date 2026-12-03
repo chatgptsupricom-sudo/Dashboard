@@ -40,7 +40,8 @@ import {
  */
 
 /** Quién entra (el SuperAdmin siempre, por requireRoles). BI no: aquí se escribe. */
-export const ROLES_CLIENTES_MARKETING = ["adminleads", ROL_MARKETING_CONTENIDO];
+// Solo Marketing y Contenido (y el SuperAdmin, que siempre entra): AdminLeads no ve la facturación de los clientes.
+export const ROLES_CLIENTES_MARKETING = [ROL_MARKETING_CONTENIDO];
 
 export interface ClienteBase {
   clave: string;

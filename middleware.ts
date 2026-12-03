@@ -352,6 +352,10 @@ export default async function middleware(request: NextRequest) {
       if (pathname.includes("/adminleads") && isMarketingContenido && !RUTAS_MARKETING_CONTENIDO.test(pathname)) {
         return NextResponse.redirect(new URL(`/${locale}${INICIO_MARKETING_CONTENIDO}`, request.url));
       }
+      // 5a-bis. Clientes de mercadeo (facturación y crédito): solo Marketing y Contenido y el SuperAdmin.
+      if (/\/adminleads\/clientes(\/|$)/.test(pathname) && !isMarketingContenido && !isSuperAdmin) {
+        return NextResponse.redirect(new URL(`/${locale}/adminleads`, request.url));
+      }
 
       // 5b. Lógica para Diseñador / Productos (acceso: diseñador, adminleads de Valencia cids=9, superAdmin).
       // El AdminLeads de Caracas (cids=10) entra solo a Llegadas (5b-bis), no al resto de /disenador.
