@@ -489,6 +489,19 @@ console.log("ajustePermitido ok");
 }
 
 {
+  // Bancaribe abr-2026: la fila se escribio a mano como «SALDO INCIAL» y no se leia.
+  for (const rotulo of ["SALDO INCIAL", "Saldo Mes Anterior", "Saldo Anterior:"]) {
+    const leido = leerFilasExcel([
+      ["FECHA", "REFERENCIA", "DESCRIPCION", "MONTO"],
+      ["", "", rotulo, 25578.88],
+      [46113, 31016287583, "N/C TRANSFERENCIA", 27000],
+    ]);
+    assert.strictEqual(leido.filas.length, 1, rotulo);
+    assert.strictEqual(leido.saldoInicialDeclarado, 25578.88, rotulo);
+  }
+}
+
+{
   const codigo = "FT26106P4T9NL";
   const texto = "Transf Banesco Online DE CUENTA NO.- 1000497025 " + codigo + " ANDRES";
   const banco = { ...mov("valencia", "2026-04-16", texto.slice(0, 60), 360), referenciaCompleta: texto };
