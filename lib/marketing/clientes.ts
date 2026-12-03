@@ -40,8 +40,12 @@ import {
  */
 
 /** Quién entra (el SuperAdmin siempre, por requireRoles). BI no: aquí se escribe. */
-// Solo Marketing y Contenido (y el SuperAdmin, que siempre entra): AdminLeads no ve la facturación de los clientes.
-export const ROLES_CLIENTES_MARKETING = [ROL_MARKETING_CONTENIDO];
+export const ROLES_CLIENTES_MARKETING = ["adminleads", ROL_MARKETING_CONTENIDO];
+
+/** El AdminLeads de Caracas no ve esta sección (facturación y crédito de todos los clientes). */
+export function fueraDeClientes(payload: any): boolean {
+  return String(payload?.role || "").toLowerCase().trim() === "adminleads" && Number(payload?.cids) === 10;
+}
 
 export interface ClienteBase {
   clave: string;

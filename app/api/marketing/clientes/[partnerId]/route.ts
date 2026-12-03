@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireRoles } from "@/lib/auth/roles";
-import { ROLES_CLIENTES_MARKETING, agregarNota, fichaCliente, guardarRedes } from "@/lib/marketing/clientes";
+import { ROLES_CLIENTES_MARKETING, fueraDeClientes, agregarNota, fichaCliente, guardarRedes } from "@/lib/marketing/clientes";
 import { limpiarRedes, paisValido } from "@/lib/marketing/clientesTipos";
 
 export const runtime = "nodejs";
@@ -19,6 +19,7 @@ const quien = (p: any) => String(p?.name || p?.email || "Usuario");
 export async function GET(request: NextRequest, ctx: Ctx) {
   const auth = await requireRoles(request, ROLES_CLIENTES_MARKETING);
   if (auth.error) return auth.error;
+  if (fueraDeClientes(auth.payload)) return NextResponse.json({ error: "Sin acceso" }, { status: 403 });
   const id = await leerId(ctx);
   if (!id) return NextResponse.json({ error: "Cliente no válido" }, { status: 400 });
   try {
@@ -35,6 +36,7 @@ export async function GET(request: NextRequest, ctx: Ctx) {
 export async function PUT(request: NextRequest, ctx: Ctx) {
   const auth = await requireRoles(request, ROLES_CLIENTES_MARKETING);
   if (auth.error) return auth.error;
+  if (fueraDeClientes(auth.payload)) return NextResponse.json({ error: "Sin acceso" }, { status: 403 });
   const id = await leerId(ctx);
   if (!id) return NextResponse.json({ error: "Cliente no válido" }, { status: 400 });
   try {
@@ -54,6 +56,7 @@ export async function PUT(request: NextRequest, ctx: Ctx) {
 export async function POST(request: NextRequest, ctx: Ctx) {
   const auth = await requireRoles(request, ROLES_CLIENTES_MARKETING);
   if (auth.error) return auth.error;
+  if (fueraDeClientes(auth.payload)) return NextResponse.json({ error: "Sin acceso" }, { status: 403 });
   const id = await leerId(ctx);
   if (!id) return NextResponse.json({ error: "Cliente no válido" }, { status: 400 });
   try {

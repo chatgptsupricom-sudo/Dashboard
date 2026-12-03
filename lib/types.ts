@@ -226,6 +226,7 @@ export const rolePermissions: RolePermissions = {
       "frecuencia_cpm",
       "competencia_redes",
       "kpi_contenido",
+      "clientes_marketing", // menos el AdminLeads de Caracas (fueraDeClientes en lib/marketing/clientes.ts)
       "material_pop", // Inventario de Material POP (solo AdminLeads Valencia)
     ],
   },
