@@ -7,7 +7,13 @@ import type { PaisPrecios } from "@/lib/compras/actualizacionPrecios";
  * reemplaza sus renglones. Los precios de Odoo no se guardan: se leen al abrirla.
  * `pais` (ve = Valencia y Caracas, pa = Panamá) dice en qué listas se aplica;
  * la columna se agrega sola y lo de antes queda como Venezuela.
+ * `opcion` dice por qué botón entró (dic-2026): `excel` = «Cargar Excel»,
+ * `wilker` = «Cambio de precio / Wilker» (se aplica con motivo y aviso a
+ * Presidencia); se agrega sola y lo de antes queda como `excel`.
  */
+
+export type OpcionCarga = "excel" | "wilker";
+export const esOpcionCarga = (v: unknown): v is OpcionCarga => v === "excel" || v === "wilker";
 
 export interface FilaFactura {
   codigo: string;
@@ -18,6 +24,7 @@ export interface FilaFactura {
 export interface ResumenFactura {
   factura: string;
   pais: PaisPrecios;
+  opcion: OpcionCarga;
   archivo: string;
   productos: number;
   cargadoPor: string;
@@ -43,6 +50,10 @@ function asegurarTabla() {
         if (!(rows as any[]).length) {
           await query("ALTER TABLE compras_precios_facturas ADD COLUMN pais VARCHAR(2) NOT NULL DEFAULT 've' AFTER factura");
         }
+        const { rows: op } = await query("SHOW COLUMNS FROM compras_precios_facturas LIKE 'opcion'");
+        if (!(op as any[]).length) {
+          await query("ALTER TABLE compras_precios_facturas ADD COLUMN opcion VARCHAR(10) NOT NULL DEFAULT 'excel' AFTER pais");
+        }
       })
       .catch((e) => {
         tablaLista = null;
@@ -55,11 +66,12 @@ function asegurarTabla() {
 export async function listarFacturas(): Promise<ResumenFactura[]> {
   await asegurarTabla();
   const { rows } = await query(
-    "SELECT factura, pais, archivo, productos, cargado_por, updated_at FROM compras_precios_facturas ORDER BY updated_at DESC",
+    "SELECT factura, pais, opcion, archivo, productos, cargado_por, updated_at FROM compras_precios_facturas ORDER BY updated_at DESC",
   );
   return (rows as any[]).map((r) => ({
     factura: r.factura,
     pais: r.pais === "pa" ? "pa" : "ve",
+    opcion: r.opcion === "wilker" ? "wilker" : "excel",
     archivo: r.archivo,
     productos: Number(r.productos) || 0,
     cargadoPor: r.cargado_por || "",
@@ -75,6 +87,7 @@ export async function leerFactura(factura: string): Promise<(ResumenFactura & { 
   return {
     factura: r.factura,
     pais: r.pais === "pa" ? "pa" : "ve",
+    opcion: r.opcion === "wilker" ? "wilker" : "excel",
     archivo: r.archivo,
     productos: Number(r.productos) || 0,
     cargadoPor: r.cargado_por || "",
@@ -91,13 +104,20 @@ export async function borrarFactura(factura: string) {
 }
 
 /** Guarda (o reemplaza) los renglones de la factura. Devuelve si ya existía. */
-export async function guardarFactura(factura: string, archivo: string, filas: FilaFactura[], cargadoPor: string, pais: PaisPrecios = "ve") {
+export async function guardarFactura(
+  factura: string,
+  archivo: string,
+  filas: FilaFactura[],
+  cargadoPor: string,
+  pais: PaisPrecios = "ve",
+  opcion: OpcionCarga = "excel",
+) {
   await asegurarTabla();
   const { rows } = await query("SELECT 1 FROM compras_precios_facturas WHERE factura = ?", [factura]);
   await query(
-    `INSERT INTO compras_precios_facturas (factura, pais, archivo, filas, productos, cargado_por) VALUES (?, ?, ?, ?, ?, ?)
-     ON DUPLICATE KEY UPDATE pais = VALUES(pais), archivo = VALUES(archivo), filas = VALUES(filas), productos = VALUES(productos), cargado_por = VALUES(cargado_por)`,
-    [factura, pais, archivo, JSON.stringify(filas), filas.length, cargadoPor],
+    `INSERT INTO compras_precios_facturas (factura, pais, opcion, archivo, filas, productos, cargado_por) VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON DUPLICATE KEY UPDATE pais = VALUES(pais), opcion = VALUES(opcion), archivo = VALUES(archivo), filas = VALUES(filas), productos = VALUES(productos), cargado_por = VALUES(cargado_por)`,
+    [factura, pais, opcion, archivo, JSON.stringify(filas), filas.length, cargadoPor],
   );
   return { reemplazada: (rows as any[]).length > 0 };
 }

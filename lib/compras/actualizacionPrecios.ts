@@ -164,6 +164,25 @@ export async function aplicarPrecio(
       console.warn("[actualizacion-precios] sin nota en el chatter:", e2?.message);
     }
   }
+  // Lo que había antes del cambio (para el aviso de un cambio pedido por BI).
+  return actual;
+}
+
+export const MAX_CAMBIOS = 1000;
+
+/**
+ * Lee y valida `cambios: [{codigo, precio}]` del cuerpo de la petición (precio
+ * redondeado a 2 decimales y mayor que 0).
+ */
+export function leerCambios(raw: unknown, max = MAX_CAMBIOS): { cambios: { codigo: string; precio: number }[] } | { error: string } {
+  const cambios: { codigo: string; precio: number }[] = Array.isArray(raw)
+    ? raw.map((c: any) => ({ codigo: String(c?.codigo ?? "").trim(), precio: Math.round(Number(c?.precio) * 100) / 100 }))
+    : [];
+  if (!cambios.length) return { error: "No hay cambios" };
+  if (cambios.length > max) return { error: `Máximo ${max} cambios` };
+  const malo = cambios.find((c) => !c.codigo || !Number.isFinite(c.precio) || c.precio <= 0);
+  if (malo) return { error: `Precio inválido para ${malo.codigo || "un producto sin código"}` };
+  return { cambios };
 }
 
 /**

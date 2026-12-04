@@ -18,94 +18,28 @@ import { useToast } from "@/hooks/use-toast";
 import { Input } from "@/components/ui/input";
 import { CheckCircle2, FileSpreadsheet, Loader2, Search, Trash2, Upload } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import * as XLSX from "xlsx";
+import { distinto, leerExcel, PAISES, paisDe, usd, type FilaExcel, type Pais, type PrecioActual } from "@/lib/compras/actualizacionPreciosCliente";
+import { CambioPrecioBI, HistorialCambiosBI } from "@/components/compras/CambioPrecioBI";
 
-/** Fila del Excel de asignación por sede (CODIGO | DESCRIPCION | … | PRECIO DEFINITIVO). */
-interface FilaExcel {
-  codigo: string;
-  descripcion: string;
-  precio: number | null;
-}
-
-interface PrecioActual {
-  codigo: string;
-  productoId: number | null;
-  nombreOdoo: string;
-  valencia: number | null;
-  caracas: number | null;
-  panama: number | null;
-  error?: string;
-}
-
-/** En qué listas se aplica: Venezuela = Valencia y Caracas con el mismo precio; Panamá = la suya. */
-type Pais = "ve" | "pa";
-const PAISES: { id: Pais; nombre: string; listas: string; columnas: { clave: "valencia" | "caracas" | "panama"; titulo: string }[] }[] = [
-  {
-    id: "ve",
-    nombre: "Venezuela",
-    listas: "la lista de Valencia («Lista de Precios») y la de Caracas («Lista de Precios O»)",
-    columnas: [{ clave: "valencia", titulo: "Precio Valencia" }, { clave: "caracas", titulo: "Precio Caracas" }],
-  },
-  {
-    id: "pa",
-    nombre: "Panamá",
-    listas: "la lista de Panamá («Supricom S.A - Lista USD»)",
-    columnas: [{ clave: "panama", titulo: "Precio Panamá" }],
-  },
+/** Por qué botón entró el Excel: «Cargar Excel» o «Cambio de precio / Wilker». */
+type Opcion = "excel" | "wilker";
+const OPCIONES: { id: Opcion | "todos"; nombre: string }[] = [
+  { id: "todos", nombre: "Todos" },
+  { id: "excel", nombre: "Cargar Excel" },
+  { id: "wilker", nombre: "Cambio de precio / Wilker" },
 ];
-const paisDe = (id: Pais) => PAISES.find((p) => p.id === id) || PAISES[0];
-
-const norm = (v: unknown) =>
-  String(v ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").trim().toUpperCase();
-
-function numero(v: unknown): number | null {
-  if (typeof v === "number") return Number.isFinite(v) ? v : null;
-  const s = String(v ?? "").replace(/[^0-9.,-]/g, "");
-  if (!s) return null;
-  // "1.015,50" → 1015.50; "1,015.50" → 1015.50; "9,95" → 9.95
-  const t = s.includes(",") && s.lastIndexOf(",") > s.lastIndexOf(".") ? s.replace(/\./g, "").replace(",", ".") : s.replace(/,/g, "");
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
-}
 
 interface ResumenFactura {
   factura: string;
   pais: Pais;
+  opcion: Opcion;
   archivo: string;
   productos: number;
   cargadoPor: string;
   actualizado: string;
 }
 
-/** Busca la fila de encabezados en la primera hoja y lee los renglones con código. */
-function leerExcel(buf: ArrayBuffer, nombreArchivo: string): { filas: FilaExcel[]; factura: string } {
-  const wb = XLSX.read(buf, { type: "array" });
-  const filas: unknown[][] = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "" });
-  const h = filas.findIndex((f) => f.some((c) => norm(c).startsWith("CODIGO")) && f.some((c) => norm(c).includes("PRECIO DEFINITIVO")));
-  if (h < 0) throw new Error("No encontré las columnas CODIGO y PRECIO DEFINITIVO");
-  const cab = filas[h].map(norm);
-  const iCod = cab.findIndex((c) => c.startsWith("CODIGO"));
-  const iDesc = cab.findIndex((c) => c.startsWith("DESCRIP"));
-  const iPrecio = cab.findIndex((c) => c.includes("PRECIO DEFINITIVO"));
-
-  const salida: FilaExcel[] = [];
-  for (const f of filas.slice(h + 1)) {
-    const codigo = String(f[iCod] ?? "").trim();
-    if (!codigo) continue;
-    salida.push({ codigo, descripcion: iDesc >= 0 ? String(f[iDesc] ?? "").trim() : "", precio: numero(f[iPrecio]) });
-  }
-  // La factura (ej. INV00965) va arriba del encabezado; si no, en el nombre de la hoja o del archivo.
-  const inv = (t: unknown) => String(t ?? "").match(/INV\d+/i)?.[0];
-  const factura =
-    filas.slice(0, h).flat().map(inv).find(Boolean) ?? inv(wb.SheetNames[0]) ?? inv(nombreArchivo) ?? nombreArchivo.replace(/\.[^.]+$/, "");
-  return { filas: salida, factura: factura.trim().toUpperCase() };
-}
-
 const fecha = (iso: string) => new Date(iso).toLocaleString("es-VE", { dateStyle: "short", timeStyle: "short" });
-
-const usd = (v: number | null) =>
-  v == null ? "—" : `$${v.toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const distinto = (a: number | null, b: number | null) => a == null || b == null || Math.abs(a - b) > 0.005;
 
 export default function ActualizacionPreciosPage() {
   const { toast } = useToast();
@@ -120,6 +54,9 @@ export default function ActualizacionPreciosPage() {
   const [aplicando, setAplicando] = useState<Set<string>>(new Set());
   const [confirmarTodos, setConfirmarTodos] = useState(false);
   const [aBorrar, setABorrar] = useState<string | null>(null);
+  const [recargaBI, setRecargaBI] = useState(0);
+  const [verOpcion, setVerOpcion] = useState<Opcion | "todos">("todos");
+  const [abrirWilker, setAbrirWilker] = useState<{ factura: string; n: number } | null>(null);
   // El país con que se carga el próximo Excel; al abrir uno guardado, el suyo.
   const [pais, setPais] = useState<Pais>("ve");
   const datosPais = paisDe(pais);
@@ -227,8 +164,13 @@ export default function ActualizacionPreciosPage() {
 
   const facturasFiltradas = useMemo(() => {
     const q = buscar.trim().toUpperCase();
-    return q ? facturas.filter((f) => f.factura.includes(q) || f.archivo.toUpperCase().includes(q)) : facturas;
-  }, [facturas, buscar]);
+    return facturas.filter(
+      (f) =>
+        (verOpcion === "todos" || f.opcion === verOpcion) &&
+        (!q || f.factura.includes(q) || f.archivo.toUpperCase().includes(q)),
+    );
+  }, [facturas, buscar, verOpcion]);
+  const cuantos = (o: Opcion | "todos") => (o === "todos" ? facturas.length : facturas.filter((f) => f.opcion === o).length);
 
   async function aplicar(lista: FilaExcel[]) {
     const codigos = lista.map((f) => f.codigo);
@@ -301,6 +243,17 @@ export default function ActualizacionPreciosPage() {
             {cargando ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
             Cargar Excel de {datosPais.nombre}
           </Button>
+          <CambioPrecioBI
+            paisInicial={pais}
+            disabled={cargando || ocupado}
+            onExcelGuardado={listar}
+            abrirExcel={abrirWilker}
+            onAplicado={() => {
+              setRecargaBI((n) => n + 1);
+              // Si hay un Excel abierto, sus precios de Odoo pueden haber cambiado.
+              if (factura) abrir(factura);
+            }}
+          />
           <span className="text-sm text-muted-foreground">
             {filas.length > 0
               ? "Cierra el Excel abierto para cambiar de país."
@@ -311,7 +264,24 @@ export default function ActualizacionPreciosPage() {
 
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-          <CardTitle className="text-base">Excels cargados ({facturas.length})</CardTitle>
+          <div className="flex flex-wrap items-center gap-3">
+            <CardTitle className="text-base">Excels cargados ({facturas.length})</CardTitle>
+            <div className="inline-flex rounded-lg border p-0.5" role="group" aria-label="Opción con que se cargó">
+              {OPCIONES.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  aria-pressed={verOpcion === o.id}
+                  onClick={() => setVerOpcion(o.id)}
+                  className={`h-7 rounded-md px-2.5 text-xs transition-colors ${
+                    verOpcion === o.id ? "bg-primary font-medium text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {o.nombre} ({cuantos(o.id)})
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="relative w-full sm:w-64">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input placeholder="Buscar factura…" value={buscar} onChange={(e) => setBuscar(e.target.value)} className="pl-8" />
@@ -321,13 +291,16 @@ export default function ActualizacionPreciosPage() {
           {!facturas.length ? (
             <p className="text-sm text-muted-foreground">Todavía no se ha cargado ningún Excel.</p>
           ) : !facturasFiltradas.length ? (
-            <p className="text-sm text-muted-foreground">Ninguna factura coincide con «{buscar}».</p>
+            <p className="text-sm text-muted-foreground">
+              {buscar.trim() ? `Ninguna factura coincide con «${buscar}».` : "No hay Excels cargados con esta opción."}
+            </p>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Factura</TableHead>
                   <TableHead>País</TableHead>
+                  <TableHead>Opción</TableHead>
                   <TableHead>Archivo</TableHead>
                   <TableHead className="text-right">Productos</TableHead>
                   <TableHead>Cargado por</TableHead>
@@ -339,11 +312,28 @@ export default function ActualizacionPreciosPage() {
                 {facturasFiltradas.map((f) => (
                   <TableRow
                     key={f.factura}
-                    onClick={() => !cargando && !ocupado && (f.factura === factura ? cerrar() : abrir(f.factura))}
+                    onClick={() => {
+                      if (cargando || ocupado) return;
+                      // Uno de Wilker se abre en su ventana: se aplica con motivo y aviso a Hercilio.
+                      if (f.opcion === "wilker") {
+                        if (f.factura === factura) cerrar();
+                        setAbrirWilker({ factura: f.factura, n: Date.now() });
+                      } else if (f.factura === factura) cerrar();
+                      else abrir(f.factura);
+                    }}
                     className={`cursor-pointer ${f.factura === factura ? "bg-muted" : ""}`}
                   >
                     <TableCell className="font-mono font-semibold">{f.factura}</TableCell>
                     <TableCell className="text-xs">{paisDe(f.pais).nombre}</TableCell>
+                    <TableCell>
+                      {f.opcion === "wilker" ? (
+                        <Badge variant="outline" className="whitespace-nowrap border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                          Wilker
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="whitespace-nowrap">Cargar Excel</Badge>
+                      )}
+                    </TableCell>
                     <TableCell className="max-w-[280px] truncate" title={f.archivo}>
                       <span className="inline-flex items-center gap-1.5"><FileSpreadsheet className="h-4 w-4 shrink-0" /> {f.archivo}</span>
                     </TableCell>
@@ -445,6 +435,8 @@ export default function ActualizacionPreciosPage() {
           </CardContent>
         </Card>
       )}
+
+      <HistorialCambiosBI recarga={recargaBI} />
 
       <AlertDialog open={confirmarTodos} onOpenChange={setConfirmarTodos}>
         <AlertDialogContent>
