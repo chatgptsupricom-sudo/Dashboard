@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
 const CLAVE: Record<string, keyof PrecioActual> = { Valencia: "valencia", Caracas: "caracas", "Panamá": "panama" };
 
 /**
- * POST {pais, motivo, cambios: [{codigo, precio}]} — pone cada precio en las
+ * POST {pais, motivo, cambios: [{codigo, precio}], excel?} — pone cada precio en las
  * listas del país como el Excel, con la nota en Odoo del pedido de BI y su
  * motivo, y avisa por correo a Presidencia lo que sí se cambió.
  */
@@ -62,7 +62,7 @@ export async function POST(request: NextRequest) {
   }
 
   const aviso = cambiados.length
-    ? await registrarCambioBI({ pais, motivo: m.motivo, productos: cambiados, autor })
+    ? await registrarCambioBI({ pais, motivo: m.motivo, excel: String(body?.excel ?? "").trim().toUpperCase().slice(0, 60) || null, productos: cambiados, autor })
     : null;
 
   let data = null;

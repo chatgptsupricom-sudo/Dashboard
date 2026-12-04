@@ -58,10 +58,16 @@ export function CambioPrecioBI({
   paisInicial,
   disabled,
   onAplicado,
+  onExcelGuardado,
+  abrirExcel,
 }: {
   paisInicial: Pais;
   disabled?: boolean;
   onAplicado: () => void;
+  /** Un Excel cargado desde aquí se guarda en «Excels cargados» con la opción Wilker. */
+  onExcelGuardado: () => void;
+  /** Abre la ventana con un Excel guardado con la opción Wilker (`n` cambia en cada clic). */
+  abrirExcel?: { factura: string; n: number } | null;
 }) {
   const { toast } = useToast();
   const excel = useRef<HTMLInputElement>(null);
@@ -72,6 +78,8 @@ export function CambioPrecioBI({
   const [motivo, setMotivo] = useState("");
   const [leyendo, setLeyendo] = useState(false);
   const [aplicando, setAplicando] = useState(false);
+  // Excel guardado del que salen los productos (va en el historial y el correo).
+  const [excelActual, setExcelActual] = useState<string | null>(null);
   const datosPais = paisDe(pais);
 
   const abrir = () => {
@@ -79,8 +87,44 @@ export function CambioPrecioBI({
     setFilas([]);
     setNuevo("");
     setMotivo("");
+    setExcelActual(null);
     setAbierto(true);
   };
+
+  /** Abre un Excel guardado con la opción Wilker: sus productos y precios, con su país. */
+  useEffect(() => {
+    if (!abrirExcel) return;
+    let vivo = true;
+    (async () => {
+      try {
+        const r = await fetch(`/api/compras/actualizacion-precios/facturas?factura=${encodeURIComponent(abrirExcel.factura)}`, { cache: "no-store" });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.error || "No se pudo abrir el Excel");
+        if (!vivo) return;
+        const p: Pais = j.data.pais === "pa" ? "pa" : "ve";
+        const lista: Fila[] = [];
+        const ya = new Set<string>();
+        for (const f of j.data.filas as { codigo: string; precio: number | null }[]) {
+          const codigo = String(f.codigo || "").trim();
+          if (!codigo || ya.has(codigo) || lista.length >= MAX_PRODUCTOS) continue;
+          ya.add(codigo);
+          lista.push({ codigo, precio: f.precio != null && f.precio > 0 ? String(f.precio) : "" });
+        }
+        setPais(p);
+        setFilas(lista);
+        setNuevo("");
+        setMotivo("");
+        setExcelActual(j.data.factura);
+        setAbierto(true);
+        void leerPrecios(lista.map((f) => f.codigo), p);
+      } catch (e: any) {
+        toast({ title: `No se pudo abrir ${abrirExcel.factura}`, description: e.message, variant: "destructive" });
+      }
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [abrirExcel?.n]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Lee de Odoo el precio actual de esos códigos en las listas del país. */
   async function leerPrecios(codigos: string[], p: Pais) {
@@ -125,11 +169,21 @@ export function CambioPrecioBI({
     setNuevo("");
   }
 
+  /** Lee el Excel, lo guarda en «Excels cargados» con la opción Wilker y agrega sus productos. */
   async function cargarExcel(file: File) {
     try {
-      const { filas: leidas } = leerExcel(await file.arrayBuffer(), file.name);
-      if (!leidas.length) throw new Error("El Excel no trae productos");
-      agregar(leidas.map((f) => ({ codigo: f.codigo, precio: f.precio })));
+      const leido = leerExcel(await file.arrayBuffer(), file.name);
+      if (!leido.filas.length) throw new Error("El Excel no trae productos");
+      const r = await fetch("/api/compras/actualizacion-precios/facturas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ factura: leido.factura, archivo: file.name, filas: leido.filas, pais, opcion: "wilker" }),
+      });
+      const j = await r.json();
+      if (!r.ok) throw new Error(j.error || "No se pudo guardar el Excel");
+      setExcelActual(j.factura);
+      onExcelGuardado();
+      agregar(leido.filas.map((f) => ({ codigo: f.codigo, precio: f.precio })));
     } catch (e: any) {
       toast({ title: "No se pudo leer el Excel", description: e.message, variant: "destructive" });
     } finally {
@@ -159,7 +213,12 @@ export function CambioPrecioBI({
       const r = await fetch("/api/compras/actualizacion-precios/cambio-bi", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ pais, motivo, cambios: listos.map((f) => ({ codigo: f.codigo, precio: precioDe(f) })) }),
+        body: JSON.stringify({
+          pais,
+          motivo,
+          excel: excelActual,
+          cambios: listos.map((f) => ({ codigo: f.codigo, precio: precioDe(f) })),
+        }),
       });
       const j = await r.json();
       if (!r.ok) throw new Error(j.error || "No se pudo cambiar el precio");
@@ -211,6 +270,11 @@ export function CambioPrecioBI({
           <DialogHeader>
             <DialogTitle>Cambio de precio pedido por {SOLICITA}</DialogTitle>
             <DialogDescription>
+              {excelActual && (
+                <span className="mb-1 block font-medium text-foreground">
+                  Excel: <span className="font-mono">{excelActual}</span>
+                </span>
+              )}
               El precio se pone en {datosPais.listas} de Odoo, igual que con el Excel. Al aplicarlo le llega un correo a{" "}
               {AVISA_A} con los productos, el precio de antes y el nuevo, el motivo y quién lo cambió.
             </DialogDescription>
@@ -380,6 +444,7 @@ interface CambioGuardado {
   id: number;
   pais: Pais;
   motivo: string;
+  excel: string | null;
   productos: { codigo: string; nombre: string; precio: number; antes: { sede: string; precio: number | null }[] }[];
   aplicadoPor: string;
   aplicadoPorEmail: string;
@@ -430,6 +495,7 @@ export function HistorialCambiosBI({ recarga }: { recarga: number }) {
                   <TableCell className="whitespace-nowrap text-xs">
                     {fecha(c.creado)}
                     <div className="text-muted-foreground">{paisDe(c.pais).nombre}</div>
+                    {c.excel && <div className="font-mono text-muted-foreground">{c.excel}</div>}
                   </TableCell>
                   <TableCell className="min-w-[260px] text-xs">
                     {c.productos.map((p) => (

@@ -21,9 +21,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { distinto, leerExcel, PAISES, paisDe, usd, type FilaExcel, type Pais, type PrecioActual } from "@/lib/compras/actualizacionPreciosCliente";
 import { CambioPrecioBI, HistorialCambiosBI } from "@/components/compras/CambioPrecioBI";
 
+/** Por qué botón entró el Excel: «Cargar Excel» o «Cambio de precio / Wilker». */
+type Opcion = "excel" | "wilker";
+const OPCIONES: { id: Opcion | "todos"; nombre: string }[] = [
+  { id: "todos", nombre: "Todos" },
+  { id: "excel", nombre: "Cargar Excel" },
+  { id: "wilker", nombre: "Cambio de precio / Wilker" },
+];
+
 interface ResumenFactura {
   factura: string;
   pais: Pais;
+  opcion: Opcion;
   archivo: string;
   productos: number;
   cargadoPor: string;
@@ -46,6 +55,8 @@ export default function ActualizacionPreciosPage() {
   const [confirmarTodos, setConfirmarTodos] = useState(false);
   const [aBorrar, setABorrar] = useState<string | null>(null);
   const [recargaBI, setRecargaBI] = useState(0);
+  const [verOpcion, setVerOpcion] = useState<Opcion | "todos">("todos");
+  const [abrirWilker, setAbrirWilker] = useState<{ factura: string; n: number } | null>(null);
   // El país con que se carga el próximo Excel; al abrir uno guardado, el suyo.
   const [pais, setPais] = useState<Pais>("ve");
   const datosPais = paisDe(pais);
@@ -153,8 +164,13 @@ export default function ActualizacionPreciosPage() {
 
   const facturasFiltradas = useMemo(() => {
     const q = buscar.trim().toUpperCase();
-    return q ? facturas.filter((f) => f.factura.includes(q) || f.archivo.toUpperCase().includes(q)) : facturas;
-  }, [facturas, buscar]);
+    return facturas.filter(
+      (f) =>
+        (verOpcion === "todos" || f.opcion === verOpcion) &&
+        (!q || f.factura.includes(q) || f.archivo.toUpperCase().includes(q)),
+    );
+  }, [facturas, buscar, verOpcion]);
+  const cuantos = (o: Opcion | "todos") => (o === "todos" ? facturas.length : facturas.filter((f) => f.opcion === o).length);
 
   async function aplicar(lista: FilaExcel[]) {
     const codigos = lista.map((f) => f.codigo);
@@ -230,6 +246,8 @@ export default function ActualizacionPreciosPage() {
           <CambioPrecioBI
             paisInicial={pais}
             disabled={cargando || ocupado}
+            onExcelGuardado={listar}
+            abrirExcel={abrirWilker}
             onAplicado={() => {
               setRecargaBI((n) => n + 1);
               // Si hay un Excel abierto, sus precios de Odoo pueden haber cambiado.
@@ -246,7 +264,24 @@ export default function ActualizacionPreciosPage() {
 
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
-          <CardTitle className="text-base">Excels cargados ({facturas.length})</CardTitle>
+          <div className="flex flex-wrap items-center gap-3">
+            <CardTitle className="text-base">Excels cargados ({facturas.length})</CardTitle>
+            <div className="inline-flex rounded-lg border p-0.5" role="group" aria-label="Opción con que se cargó">
+              {OPCIONES.map((o) => (
+                <button
+                  key={o.id}
+                  type="button"
+                  aria-pressed={verOpcion === o.id}
+                  onClick={() => setVerOpcion(o.id)}
+                  className={`h-7 rounded-md px-2.5 text-xs transition-colors ${
+                    verOpcion === o.id ? "bg-primary font-medium text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {o.nombre} ({cuantos(o.id)})
+                </button>
+              ))}
+            </div>
+          </div>
           <div className="relative w-full sm:w-64">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input placeholder="Buscar factura…" value={buscar} onChange={(e) => setBuscar(e.target.value)} className="pl-8" />
@@ -256,13 +291,16 @@ export default function ActualizacionPreciosPage() {
           {!facturas.length ? (
             <p className="text-sm text-muted-foreground">Todavía no se ha cargado ningún Excel.</p>
           ) : !facturasFiltradas.length ? (
-            <p className="text-sm text-muted-foreground">Ninguna factura coincide con «{buscar}».</p>
+            <p className="text-sm text-muted-foreground">
+              {buscar.trim() ? `Ninguna factura coincide con «${buscar}».` : "No hay Excels cargados con esta opción."}
+            </p>
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Factura</TableHead>
                   <TableHead>País</TableHead>
+                  <TableHead>Opción</TableHead>
                   <TableHead>Archivo</TableHead>
                   <TableHead className="text-right">Productos</TableHead>
                   <TableHead>Cargado por</TableHead>
@@ -274,11 +312,28 @@ export default function ActualizacionPreciosPage() {
                 {facturasFiltradas.map((f) => (
                   <TableRow
                     key={f.factura}
-                    onClick={() => !cargando && !ocupado && (f.factura === factura ? cerrar() : abrir(f.factura))}
+                    onClick={() => {
+                      if (cargando || ocupado) return;
+                      // Uno de Wilker se abre en su ventana: se aplica con motivo y aviso a Hercilio.
+                      if (f.opcion === "wilker") {
+                        if (f.factura === factura) cerrar();
+                        setAbrirWilker({ factura: f.factura, n: Date.now() });
+                      } else if (f.factura === factura) cerrar();
+                      else abrir(f.factura);
+                    }}
                     className={`cursor-pointer ${f.factura === factura ? "bg-muted" : ""}`}
                   >
                     <TableCell className="font-mono font-semibold">{f.factura}</TableCell>
                     <TableCell className="text-xs">{paisDe(f.pais).nombre}</TableCell>
+                    <TableCell>
+                      {f.opcion === "wilker" ? (
+                        <Badge variant="outline" className="whitespace-nowrap border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+                          Wilker
+                        </Badge>
+                      ) : (
+                        <Badge variant="outline" className="whitespace-nowrap">Cargar Excel</Badge>
+                      )}
+                    </TableCell>
                     <TableCell className="max-w-[280px] truncate" title={f.archivo}>
                       <span className="inline-flex items-center gap-1.5"><FileSpreadsheet className="h-4 w-4 shrink-0" /> {f.archivo}</span>
                     </TableCell>

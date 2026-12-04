@@ -46,6 +46,8 @@ export interface CambioBI {
   pais: PaisPrecios;
   solicitadoPor: string;
   motivo: string;
+  /** Excel guardado del que salió (factura de `compras_precios_facturas`); null = escrito a mano. */
+  excel: string | null;
   productos: ProductoCambiado[];
   aplicadoPor: string;
   aplicadoPorEmail: string;
@@ -65,6 +67,7 @@ function asegurarTabla(): Promise<void> {
           pais VARCHAR(2) NOT NULL DEFAULT 've',
           solicitado_por VARCHAR(150) NOT NULL,
           motivo TEXT NOT NULL,
+          excel VARCHAR(60) NULL,
           productos_json MEDIUMTEXT NOT NULL,
           aplicado_por VARCHAR(255) NULL,
           aplicado_por_email VARCHAR(255) NULL,
@@ -98,6 +101,7 @@ export function leerMotivo(v: unknown): { motivo: string } | { error: string } {
 export async function registrarCambioBI(datos: {
   pais: PaisPrecios;
   motivo: string;
+  excel?: string | null;
   productos: ProductoCambiado[];
   autor: { nombre: string; email: string };
 }): Promise<{ id: number | null; guardado: boolean; avisado: boolean }> {
@@ -106,12 +110,13 @@ export async function registrarCambioBI(datos: {
     await asegurarTabla();
     const [res]: any = await db.execute(
       `INSERT INTO compras_cambios_precio_bi
-        (pais, solicitado_por, motivo, productos_json, aplicado_por, aplicado_por_email)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+        (pais, solicitado_por, motivo, excel, productos_json, aplicado_por, aplicado_por_email)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [
         datos.pais,
         SOLICITANTE_BI,
         datos.motivo,
+        datos.excel || null,
         JSON.stringify(datos.productos),
         datos.autor.nombre || datos.autor.email || null,
         datos.autor.email || null,
@@ -150,7 +155,7 @@ export async function listarCambiosBI(limite = 50): Promise<CambioBI[]> {
   await asegurarTabla();
   const n = Math.max(1, Math.min(200, Math.trunc(limite)));
   const [filas]: any = await db.query(
-    `SELECT id, pais, solicitado_por, motivo, productos_json, aplicado_por, aplicado_por_email, created_at, enviado_at
+    `SELECT id, pais, solicitado_por, motivo, excel, productos_json, aplicado_por, aplicado_por_email, created_at, enviado_at
        FROM compras_cambios_precio_bi
       ORDER BY id DESC
       LIMIT ${n}`,
@@ -167,6 +172,7 @@ export async function listarCambiosBI(limite = 50): Promise<CambioBI[]> {
       pais: f.pais === "pa" ? "pa" : "ve",
       solicitadoPor: String(f.solicitado_por || ""),
       motivo: String(f.motivo || ""),
+      excel: f.excel ? String(f.excel) : null,
       productos: Array.isArray(productos) ? productos : [],
       aplicadoPor: String(f.aplicado_por || ""),
       aplicadoPorEmail: String(f.aplicado_por_email || ""),
