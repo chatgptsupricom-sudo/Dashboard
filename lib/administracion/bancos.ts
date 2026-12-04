@@ -27,6 +27,9 @@ import {
   ajustePermitido,
   destinoPorApunte,
   saldosDelMes,
+  parejasDevueltas,
+  posiblesDuplicados,
+  aTasaUno,
   type ApunteDeCobro,
   type ComprobanteBanco,
   type EstadoLeido,
@@ -356,7 +359,7 @@ async function pagosOdoo(cuenta: CuentaBanco, desde: string, hasta: string): Pro
           ["date", "<=", hasta],
         ],
       ],
-      { fields: ["name", "date", "partner_id", "ref", "is_matched", ...camposCobroDiario], context: ctx },
+      { fields: ["name", "date", "partner_id", "ref", "is_matched", "amount_company_currency_signed", ...camposCobroDiario], context: ctx },
     ),
     pendientes.length
     ? callOdooRPCEstricto<any[]>(
@@ -374,7 +377,7 @@ async function pagosOdoo(cuenta: CuentaBanco, desde: string, hasta: string): Pro
             ["date", "<=", hasta],
           ],
         ],
-        { fields: ["move_id", "date", "amount_currency", "amount_residual", "amount_residual_currency", "partner_id", "name", "ref", "currency_id", "journal_id"], context: ctx },
+        { fields: ["move_id", "date", "amount_currency", "balance", "amount_residual", "amount_residual_currency", "partner_id", "name", "ref", "currency_id", "journal_id"], context: ctx },
       )
     : [],
   ]);
@@ -393,6 +396,7 @@ async function pagosOdoo(cuenta: CuentaBanco, desde: string, hasta: string): Pro
         ref: String(p.ref || ""),
         conciliado: destino?.apunte.reconciled ?? !!p.is_matched,
         admiteCruceExtendido: !!moneda && p.currency_id?.[1] === moneda,
+        usd: Number(p.amount_company_currency_signed) || 0,
       }];
     }),
     ...(apuntes || []).map((a) => ({
@@ -405,6 +409,7 @@ async function pagosOdoo(cuenta: CuentaBanco, desde: string, hasta: string): Pro
       conciliado: false,
       admiteCruceExtendido: !!moneda && a.currency_id?.[1] === moneda && a.journal_id?.[0] === cuenta.id,
       asientoId: Array.isArray(a.move_id) ? Number(a.move_id[0]) : undefined,
+      usd: Number(a.balance) || 0,
       residualRedondeo: moneda && a.currency_id?.[1] === moneda && Number(a.amount_residual) === 0
         && Math.abs(Number(a.amount_residual_currency)) === 0.01 && Math.abs(Number(a.amount_currency)) > 0.01
         ? Number(a.amount_residual_currency)
@@ -1213,10 +1218,11 @@ export async function amarrarPago(cuenta: CuentaBanco, movimiento: string, pagoI
  * "Comisiones Bancarias" (su 6.07.01.001 es "Debitos Bancarios"). IGTF: Valencia
  * "Gastos De IGTF", Caracas "Comision de IGTF - gastos".
  */
-const SUGERIDAS: Record<number, Partial<Record<"comision" | "igtf", string>>> = {
-  9: { comision: "6.07.01.002", igtf: "6.06.01.014" },
-  10: { comision: "6.07.01.001", igtf: "6.07.01.004" },
-  7: { comision: "6.07.01.001" },
+const SUGERIDAS: Record<number, Partial<Record<"comision" | "igtf" | "intereses", string>>> = {
+  // Intereses: las que ya usaban en Odoo (Caracas 8.01.1.004 «Ingreso Por Intereses y Rendimientos (BANCOS)»).
+  9: { comision: "6.07.01.002", igtf: "6.06.01.014", intereses: "4.03.01.002" },
+  10: { comision: "6.07.01.001", igtf: "6.07.01.004", intereses: "8.01.1.004" },
+  7: { comision: "6.07.01.001", intereses: "4.03.01.002" },
 };
 
 export type CuentaContable = { id: number; codigo: string; nombre: string };
@@ -1766,7 +1772,7 @@ export async function conciliarEnOdoo(
     if (!c) return { error: "Esa cuenta contable no es de la sede o no se puede usar de contrapartida" };
     cuentaId = c.id;
     detalle = `${c.codigo} ${c.nombre}`;
-    if (cuentaSugerida({ monto, descripcion: mov.descripcion, referencia: mov.referencia }) === "comision") {
+    if (monto < 0 && cuentaSugerida({ monto, descripcion: mov.descripcion, referencia: mov.referencia }) === "comision") {
       // Antes se sumaban las comisiones del mes en un asiento contra Pagos Pendientes: con ese asiento abierto,
       // registrar cada comision a gasto lo duplica. Hay que revertirlo en Odoo primero.
       const metodos = await leer("account.payment.method.line", [["journal_id", "=", cuenta.id]], ["payment_account_id"]);
@@ -2577,16 +2583,30 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
   );
   const pagosTomados = new Set(cruce.movimientos.flatMap((m) => [m.pago, ...m.otrosPagos]).filter((p) => p).map((p) => p!.id));
   for (const id of cruce.pagosConfirmadosApi) pagosTomados.add(id);
+  // Para que «no esta en Odoo» y «en Odoo y no en el banco» digan por que (ver bancosCruce).
+  const parejas = parejasDevueltas(deLaSemana.filter((m) => !m.pago && !m.odoo));
+  const sinMovimiento = cruce.pagosSinMovimiento.filter((p) => enSemana(p.fecha) && !p.conciliado);
+  const duplicados = posiblesDuplicados(
+    sinMovimiento,
+    deLaSemana.flatMap((m) => {
+      const con = m.odoo?.asiento || m.pago?.nombre;
+      return con ? [{ monto: m.monto, referencia: m.referencia, con }] : [];
+    }),
+  );
+  const enBs = /VEF|VES|BS/i.test(cuenta.moneda || "");
   return {
     /** Meses cerrados de la cuenta (YYYY-MM): sus movimientos ya no se tocan. */
     cerrados: await mesesCerrados(cuenta.id),
     /** La cuenta consulta los comprobantes en el banco (API de Mercantil). */
     mercantil,
     /** Entradas y salidas del periodo; `odoo` = ya pasado a Odoo desde el panel (con o sin conciliar). */
-    movimientos: deLaSemana,
+    movimientos: deLaSemana.map((m) => {
+      const p = parejas.get(m.id);
+      return { ...m, pareja: p ? { id: p.id, fecha: p.fecha, monto: p.monto, referencia: p.referencia } : null };
+    }),
     comprobantes: cruce.comprobantes.filter((c) => enSemana(c.fecha)),
     // Un cobro/pago ya conciliado en Odoo esta en el banco (lo concilio una linea del extracto): no es «en Odoo y no en el banco».
-    pagosSinMovimiento: cruce.pagosSinMovimiento.filter((p) => enSemana(p.fecha) && !p.conciliado),
+    pagosSinMovimiento: sinMovimiento.map((p) => ({ ...p, duplicadoDe: duplicados.get(p.id) ?? null, tasaUno: enBs && aTasaUno(p) })),
     /** Cobros y pagos de Odoo de la ventana que no tomo ningun movimiento: para amarrar a mano. */
     pagosLibres: pagos.filter((p) => !pagosTomados.has(p.id)),
     /** Dias del periodo que no cubre ningun estado de cuenta. */

@@ -134,17 +134,21 @@ const destinoDirecto = (m: MovimientoPeriodo) =>
   m.pago ? { pagos: [m.pago, ...m.otrosPagos].map((p) => p.id) } : { cuenta_contable: m.sugerida!.id };
 
 /** En que grupo cae cada movimiento: las tarjetas de la pestaña Conciliar filtran por esto. */
-type Grupo = "listos" | "revisar" | "sinOdoo" | "conciliados";
+type Grupo = "listos" | "revisar" | "registrar" | "sinOdoo" | "conciliados";
 function grupoDe(m: MovimientoPeriodo): Grupo {
   if (yaConciliado(m)) return "conciliados";
   if (directo(m)) return "listos";
   if (m.pago || m.estado === "comision") return "revisar";
+  // Sin cobro/pago, pero no le toca a nadie registrarlo en Odoo: se aprueba aqui contra una cuenta
+  // (intereses, comision devuelta) o es una salida que el banco devolvio (se anulan entre si).
+  if (m.sugerida || m.pareja) return "registrar";
   return "sinOdoo";
 }
 const GRUPOS: { clave: Grupo; titulo: string; tono: "verde" | "ambar" | "rojo" | "azul"; ayuda: string }[] = [
   { clave: "listos", titulo: "Listos para aprobar", tono: "verde", ayuda: "Coinciden fecha, referencia y monto, o son comisiones" },
   { clave: "revisar", titulo: "Por revisar", tono: "ambar", ayuda: "Algo no coincide: confírmalo o elige otro" },
-  { clave: "sinOdoo", titulo: "No están en Odoo", tono: "rojo", ayuda: "Sin cobro ni pago: regístralo o pásalo contra una cuenta" },
+  { clave: "registrar", titulo: "Se registran aquí", tono: "azul", ayuda: "Intereses, comisiones devueltas y transferencias que el banco devolvió: apruébalos contra la cuenta propuesta" },
+  { clave: "sinOdoo", titulo: "Faltan en Odoo", tono: "rojo", ayuda: "No hay nada en Odoo: hay que registrarlos allá" },
   { clave: "conciliados", titulo: "Conciliados", tono: "azul", ayuda: "Ya conciliados en Odoo" },
 ];
 
@@ -591,7 +595,7 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
   };
 
   const porGrupo = useMemo(() => {
-    const g: Record<Grupo, MovimientoPeriodo[]> = { listos: [], revisar: [], sinOdoo: [], conciliados: [] };
+    const g: Record<Grupo, MovimientoPeriodo[]> = { listos: [], revisar: [], registrar: [], sinOdoo: [], conciliados: [] };
     for (const m of movimientos) g[grupoDe(m)].push(m);
     return g;
   }, [movimientos]);
@@ -618,7 +622,7 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
         Descripción: m.descripcion,
         Monto: m.monto,
         Situación: GRUPOS.find((g) => g.clave === grupoDe(m))!.titulo,
-        "Cobro/pago en Odoo": m.pago ? [m.pago, ...m.otrosPagos].map((p) => p.nombre).join(" + ") : m.estado === "comision" ? "Comisión" : "No está en Odoo",
+        "Cobro/pago en Odoo": m.pago ? [m.pago, ...m.otrosPagos].map((p) => p.nombre).join(" + ") : m.estado === "comision" ? "Comisión" : m.pareja ? "Devuelta por el banco" : m.sugerida ? `${m.sugerida.codigo} ${m.sugerida.nombre}` : "Falta en Odoo",
         "Monto en Odoo": m.pago ? [m.pago, ...m.otrosPagos].reduce((s, p) => s + p.monto, 0) : "",
         "Memo en Odoo": m.pago ? [m.pago, ...m.otrosPagos].map((p) => p.ref).join(" + ") : "",
         "Fecha en Odoo": m.pago?.fecha || "",
@@ -903,6 +907,16 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
                             <TableCell className="text-right whitespace-nowrap">{cifra(p.monto)}</TableCell>
                             <TableCell>
                               <Cobro pago={p} />
+                              {p.duplicadoDe && (
+                                <Badge variant="outline" className="border-0 block w-fit mt-0.5 bg-amber-100 text-amber-800">
+                                  Posible duplicado: ese movimiento ya está con {p.duplicadoDe}
+                                </Badge>
+                              )}
+                              {p.tasaUno && (
+                                <Badge variant="outline" className="border-0 block w-fit mt-0.5 bg-red-100 text-red-800">
+                                  A tasa 1: los bolívares quedaron como dólares, corrígelo en Odoo
+                                </Badge>
+                              )}
                             </TableCell>
                           </TableRow>
                         ))}
@@ -1016,7 +1030,7 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
                     </CardContent>
                   </Card>
 
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
                     {GRUPOS.map((g) => {
                       const items = porGrupo[g.clave];
                       const activo = grupo === g.clave;
@@ -1040,7 +1054,14 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
                   {sinMovimiento.length > 0 && (
                     <Aviso>
                       {sinMovimiento.length} cobro{sinMovimiento.length === 1 ? "" : "s"} o pago{sinMovimiento.length === 1 ? "" : "s"} de Odoo de esta
-                      cuenta no aparece{sinMovimiento.length === 1 ? "" : "n"} en el estado de cuenta ({cifra(suma(sinMovimiento))} {moneda}).{" "}
+                      cuenta no aparece{sinMovimiento.length === 1 ? "" : "n"} en el estado de cuenta ({cifra(suma(sinMovimiento))} {moneda})
+                      {(() => {
+                        const dup = sinMovimiento.filter((p) => p.duplicadoDe).length;
+                        const t1 = sinMovimiento.filter((p) => p.tasaUno).length;
+                        const partes = [dup ? `${dup} parece${dup === 1 ? "" : "n"} duplicado${dup === 1 ? "" : "s"}` : "", t1 ? `${t1} a tasa 1` : ""].filter(Boolean);
+                        return partes.length ? `: ${partes.join(" y ")}` : "";
+                      })()}
+                      .{" "}
                       <button className="underline font-medium" onClick={() => setLista("odoo")}>
                         Ver cuáles
                       </button>
@@ -1223,8 +1244,20 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
                                       {m.sugerida ? `${m.sugerida.codigo} ${m.sugerida.nombre}` : "Elige la cuenta al aprobar"}
                                     </span>
                                   </span>
+                                ) : m.pareja ? (
+                                  <span className="text-xs">
+                                    {m.monto > 0 ? "Devolución" : "Devuelta por el banco"} el {dia(m.pareja.fecha)}
+                                    <span className="block text-gray-500">
+                                      Se anula con {cifra(m.pareja.monto)} ({m.pareja.referencia || "sin ref."}): aprueba las dos contra la misma cuenta
+                                    </span>
+                                  </span>
+                                ) : m.sugerida ? (
+                                  <span className="text-xs">
+                                    {m.monto > 0 ? "Del banco, sin cobro" : "Cargo del banco"}
+                                    <span className="block text-gray-500">{`${m.sugerida.codigo} ${m.sugerida.nombre}`}</span>
+                                  </span>
                                 ) : (
-                                  <span className="text-xs text-red-700">No está en Odoo</span>
+                                  <span className="text-xs text-red-700">Falta en Odoo</span>
                                 )}
                               </TableCell>
                               <TableCell className="text-right whitespace-nowrap align-top">
