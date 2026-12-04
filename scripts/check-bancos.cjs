@@ -584,3 +584,43 @@ console.log("ajustePermitido ok");
   assert.strictEqual(cruce([pago, { ...pago, id: 136 }]).pago, null);
   assert.strictEqual(cruce([pago], [banco, { ...banco, id: "otra" }]).pago, null);
 }
+
+// «No está en Odoo» con su motivo (Bancaribe nov-2026).
+{
+  const { cuentaSugerida, esComision, parejasDevueltas, posiblesDuplicados, aTasaUno } = m.exports;
+  assert.ok(esComision({ monto: -1370, descripcion: "EMISION DE ESTADO DE CUENTA" }));
+  assert.strictEqual(cuentaSugerida({ monto: 4950, descripcion: "REV COMISION TRANSFERENCIA INMEDIATA" }), "comision");
+  assert.strictEqual(cuentaSugerida({ monto: 526460.82, descripcion: "N/C INTERESES/RENDIMIENTOS CC" }), "intereses");
+  assert.strictEqual(cuentaSugerida({ monto: 3532.86, descripcion: "NC PAGO DE INTERESES" }), "intereses");
+  assert.strictEqual(cuentaSugerida({ monto: -500, descripcion: "PAGO DE INTERESES PRESTAMO" }), null);
+  assert.strictEqual(cuentaSugerida({ monto: 1000, descripcion: "PAGO MOVIL RECIBIDO" }), null);
+  console.log("motivos de sin Odoo ok");
+
+  const movs = [
+    { id: "s", fecha: "2026-11-25", monto: -1650000, descripcion: "TRANSFERENCIA INMEDIATA ENVIADA", referencia: "428135118327" },
+    { id: "e", fecha: "2026-11-25", monto: 1650000, descripcion: "NC OP CREDITO INMEDIATO ENV.DVLTA", referencia: "309135118327" },
+    { id: "x", fecha: "2026-11-25", monto: -1650000, descripcion: "TRANSFERENCIA INMEDIATA ENVIADA", referencia: "1" },
+    { id: "y", fecha: "2026-11-20", monto: 5000, descripcion: "PAGO MOVIL RECIBIDO", referencia: "2" },
+  ];
+  const par = parejasDevueltas(movs);
+  assert.strictEqual(par.get("e").id, "s");
+  assert.strictEqual(par.get("s").id, "e");
+  assert.ok(!par.has("x") && !par.has("y"), "una sola salida por devolucion");
+  assert.strictEqual(parejasDevueltas([movs[0], { ...movs[1], descripcion: "PAGO MOVIL RECIBIDO" }]).size, 0);
+  console.log("parejasDevueltas ok");
+
+  const pagos = [
+    { id: -1, nombre: "1812", fecha: "2026-11-12", monto: -5000000, cliente: "", ref: "1717743185" },
+    { id: -2, nombre: "1814", fecha: "2026-11-12", monto: -5000000, cliente: "", ref: "999" },
+  ];
+  const dup = posiblesDuplicados(pagos, [{ monto: -5000000, referencia: "4281717743185", con: "1824" }]);
+  assert.strictEqual(dup.get(-1), "1824");
+  assert.ok(!dup.has(-2));
+  assert.strictEqual(posiblesDuplicados([pagos[0]], [{ monto: -5000000, referencia: "4281717743185", con: "1812" }]).size, 0);
+  console.log("posiblesDuplicados ok");
+
+  assert.ok(aTasaUno({ monto: 195312314.02, usd: 195312314.02 }));
+  assert.ok(!aTasaUno({ monto: 195312314.02, usd: 197285.17 }));
+  assert.ok(!aTasaUno({ monto: 100 }));
+  console.log("aTasaUno ok");
+}
