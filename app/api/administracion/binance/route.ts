@@ -61,12 +61,12 @@ export async function GET(request: NextRequest) {
       const { comprobantes } = await conciliacion(semana, sede);
       return NextResponse.json({ success: true, semana, comprobantes: await conRegistroOdoo(comprobantes) });
     }
-    // Cuentas por Cobrar solo ve los conciliados que todavia no registro en Odoo
-    // (ni pendientes ni pagos sin comprobante). ?vista=cxc: la misma vista para
+    // Cuentas por Cobrar ve los conciliados que todavia no registro en Odoo y
+    // los pagos de su sede sin comprobante (no los pendientes). ?vista=cxc: la misma vista para
     // el SuperAdmin y Administracion.
     const esCxC = esRolCxC(auth.payload);
     if (esCxC || request.nextUrl.searchParams.get("vista") === "cxc") {
-      const { comprobantes } = await conciliacion(semana, sede);
+      const { comprobantes, sinComprobante } = await conciliacion(semana, sede);
       const conciliados = comprobantes.filter((c) => c.estado === "conciliado" || c.estado === "manual");
       let registradas: Set<string>;
       try {
@@ -80,6 +80,10 @@ export async function GET(request: NextRequest) {
         semana,
         conciliados: conciliados.filter((c) => !registradas.has(c.orderId)),
         registrados: conciliados.filter((c) => registradas.has(c.orderId)).length,
+        // Lineas del estado de cuenta que ningun comprobante tomo: lo que falta
+        // pedirle al cliente. La cuenta de Binance es una para las tres sedes y el
+        // estado de cuenta lo sube cualquiera (hoy Caracas): no se filtra por sede.
+        sinComprobante,
       });
     }
     const [datos, borrables] = await Promise.all([

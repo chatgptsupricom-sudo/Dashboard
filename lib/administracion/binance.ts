@@ -1507,6 +1507,8 @@ export function fechaConCarpeta(dia: number, horaTelefono: number | null) {
  */
 export const clienteDelArchivo = (nombre: string) =>
   nombre
+    // Sin la carpeta: hay archivos que llegan como "12-2026/CLIENTE.jpg".
+    .replace(/^.*[\\/]/, "")
     .replace(/\.[a-z0-9]{2,5}$/i, "")
     .replace(/^\s*\d+\s*-\s*/, "")
     .replace(/\s*\(\d+\)$/, "")
