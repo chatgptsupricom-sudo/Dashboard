@@ -208,10 +208,6 @@ export default function ActualizacionPreciosPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Actualización de precios</h1>
-        <p className="text-sm text-muted-foreground">
-          Carga el Excel de asignación por sede: se busca cada código en Odoo y el precio definitivo se pone en la lista de
-          precios de Valencia («Lista de Precios») y de Caracas («Lista de Precios O») o, si es de Panamá, en la de Panamá.
-        </p>
       </div>
 
       <Card>
@@ -254,11 +250,9 @@ export default function ActualizacionPreciosPage() {
               if (factura) abrir(factura);
             }}
           />
-          <span className="text-sm text-muted-foreground">
-            {filas.length > 0
-              ? "Cierra el Excel abierto para cambiar de país."
-              : `Los precios van a ${datosPais.listas}. Se guarda por su número de factura (ej. INV00965).`}
-          </span>
+          {filas.length > 0 && (
+            <span className="text-sm text-muted-foreground">Cierra el Excel abierto para cambiar de país.</span>
+          )}
         </CardContent>
       </Card>
 
