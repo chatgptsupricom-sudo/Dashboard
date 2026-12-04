@@ -109,6 +109,25 @@ const separado = leerFilasExcel([
 ]);
 assert.deepStrictEqual(separado.filas.map((f) => f.monto), [100, -5]);
 
+// Bancaribe nov-2026 trae Monto positivo tanto para notas de débito como de crédito, sin saldo.
+const notasBancaribe = [
+  ["Fecha", "Referencia", "Descripción", "Monto"],
+  ["02/11/2026", "31068080539", "NC TRANSFERENCIA INMEDIATA RECIBIDA CON SERIAL", "1.000.000,00"],
+  ["02/11/2026", "4281290909524", "ND TRANSFERENCIA INMEDIATA ENVIADA CON SERIAL", "500.000,00"],
+  ["02/11/2026", "4371290909524", "ND COMISION TRANSFERENCIA INMEDIATA REALIZADA CON SERIAL", "1.500,00"],
+  ["02/11/2026", "398730651276770", "N/D COMISION PAGO MOVIL CON SERIAL", "1.315,80"],
+  ["02/11/2026", "00123456", "N/C AJUSTE DE ABONO", "35,00"],
+  ["02/11/2026", "00123457", "DESCRIPCIÓN SIN NOTA", "-2,50"],
+];
+const bancaribeNoviembre = leerFilasExcel(notasBancaribe, true);
+assert.deepStrictEqual(bancaribeNoviembre.filas.map((f) => f.monto), [1000000, -500000, -1500, -1315.8, 35, -2.5]);
+assert.strictEqual(leerFilasExcel(notasBancaribe).filas[1].monto, 500000);
+assert.strictEqual(m.exports.montoPorNotaBancaribe("ND COMISION", -1500), -1500);
+assert.strictEqual(m.exports.montoPorNotaBancaribe("NCEJEMPLO", -35), -35);
+const noviembreMovimiento = { id: "nd-500000", ...bancaribeNoviembre.filas[1] };
+const noviembrePago = { id: -744383, nombre: "1663", fecha: "2026-11-02", monto: -500000, cliente: "", ref: "1290909524" };
+assert.strictEqual(cruzarBanco([noviembreMovimiento], [noviembrePago], [], new Map(), () => true).movimientos[0].pago?.id, -744383);
+
 // Captura sin signo, lo mas nuevo arriba (Banesco Panama): el signo sale del saldo
 const panama = armarEstado([
   { fecha: "2026-10-27", referencia: "", descripcion: "Transf DE CUENTA NO.- 221023059068", monto: 3321.2, saldo: 573812.91 },
