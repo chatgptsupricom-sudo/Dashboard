@@ -2499,9 +2499,26 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
   const cruce = cruzarBanco(movimientos, pagos, comprobantes, manuales, cubierto, yaConciliados, pagosAmpliados);
 
   const enSemana = (dia: string) => dia >= inicio && dia <= fin;
+  // Un cobro ya conciliado en Odoo con la linea de OTRO movimiento no concilia este: sin eso salia «Conciliado» sin
+  // linea en Odoo y el cierre no cuadraba (Regions nov-2026: -4.200 del 02/11 y +2.400 del 05/11 con PREGIO/2026/00510
+  // y 00504, conciliados con las lineas del 02/10 y 15/10).
+  const dudosos = [...new Set(cruce.movimientos.filter((m) => enSemana(m.fecha) && !conciliadoEnOdoo.has(m.id) && m.pago?.conciliado && m.pago.id > 0).map((m) => m.pago!.id))];
+  const deOtro = new Set<number>();
+  if (dudosos.length) {
+    const deOtros = new Set([...(await lineasLigadas(cuenta.id)), ...[...conciliadoEnOdoo.values()].map((l) => l.stLineId)]);
+    const leidos = (await callOdooRPCEstricto<any[]>("account.payment", "search_read", [[["id", "in", dudosos]]], {
+      fields: ["reconciled_statement_line_ids"],
+      context: { allowed_company_ids: [cuenta.sede] },
+    })) || [];
+    for (const p of leidos) {
+      const ids: number[] = p.reconciled_statement_line_ids || [];
+      if (ids.length && ids.every((id) => deOtros.has(id))) deOtro.add(p.id);
+    }
+  }
   const deLaSemana = await Promise.all(
     cruce.movimientos
       .filter((m) => enSemana(m.fecha))
+      .map((m) => (m.pago && deOtro.has(m.pago.id) && !conciliadoEnOdoo.has(m.id) ? { ...m, pago: null, otrosPagos: [] } : m))
       .map(async (m) => ({
         ...m,
         referencia: m.referenciaCompleta || m.referencia,
