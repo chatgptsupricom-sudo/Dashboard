@@ -171,7 +171,15 @@ export function saltosDeSaldo(filas: FilaEstado[]): number {
 const SALDO_INICIAL = /saldo (ini?ci?al|(mes )?anterior)/;
 const SALDO_INICIAL_CELDA = /^saldo (ini?ci?al|(mes )?anterior)[:.]?$/;
 
-export function leerFilasExcel(celdas: unknown[][]): EstadoLeido | null {
+/** Bancaribe marca los débitos y créditos en el concepto, aunque Monto venga positivo en ambos. */
+export function montoPorNotaBancaribe(descripcion: string, monto: number): number {
+  const nota = /^N\s*\/?\s*([DC])(?=\s|[.:-]|$)/i.exec(descripcion.trim())?.[1]?.toUpperCase();
+  if (nota === "D") return -Math.abs(monto);
+  if (nota === "C") return Math.abs(monto);
+  return monto;
+}
+
+export function leerFilasExcel(celdas: unknown[][], bancaribe = false): EstadoLeido | null {
   for (let h = 0; h < Math.min(celdas.length, 40); h++) {
     const titulos = (celdas[h] || []).map((c) => sinAcentos(String(c ?? "")));
     const col = (clave: string) => titulos.findIndex((t) => t && COLUMNAS[clave].test(t));
@@ -243,6 +251,11 @@ export function leerFilasExcel(celdas: unknown[][]): EstadoLeido | null {
       dias.push(new Date(Date.UTC(+ult.slice(0, 4), +ult.slice(5, 7), 0)).toISOString().slice(0, 10));
     }
     const estado = armarEstado(filas, dias);
+    if (bancaribe) {
+      // El código explícito de la nota prevalece sobre el signo inferido por el saldo.
+      estado.filas = estado.filas.map((f) => ({ ...f, monto: montoPorNotaBancaribe(f.descripcion, f.monto) }));
+      estado.saltos = saltosDeSaldo(estado.filas);
+    }
     if (aperturas.size === 1) estado.saldoInicialDeclarado = [...aperturas][0];
     return estado;
   }

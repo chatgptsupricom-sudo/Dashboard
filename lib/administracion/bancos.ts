@@ -21,6 +21,7 @@ import {
   errorPagos,
   errorPeriodo,
   leerFilasExcel,
+  montoPorNotaBancaribe,
   celular58,
   mismaReferencia,
   ajustePermitido,
@@ -463,15 +464,17 @@ const ESQUEMA_ESTADO = {
   },
 } as const;
 
+const esBancaribe = (cuenta: CuentaBanco) => /\b(?:bancaribe|banco\s+del\s+caribe)\b/i.test(cuenta.nombre);
+
 /** Filas del estado de cuenta: el Excel se lee aca; la captura o el PDF, con la IA. */
-async function leerEstado(datos: Buffer, nombre: string, mime: string): Promise<EstadoLeido> {
+async function leerEstado(cuenta: CuentaBanco, datos: Buffer, nombre: string, mime: string): Promise<EstadoLeido> {
   if (esExcel(nombre)) {
     // raw: las fechas y montos llegan como el texto de la celda ("27/10/2026",
     // "+1.394.295,35"); si no, SheetJS lee 2026/10/22 como mes/dia.
     const libro = XLSX.read(datos, { type: "buffer", raw: true });
     for (const hoja of libro.SheetNames) {
       const celdas = XLSX.utils.sheet_to_json<unknown[]>(libro.Sheets[hoja], { header: 1, raw: true, defval: "" });
-      const leido = leerFilasExcel(celdas);
+      const leido = leerFilasExcel(celdas, esBancaribe(cuenta));
       if (leido) return leido;
     }
     throw new ArchivoIlegible("No encontré las columnas Fecha y Monto (o Débito/Crédito) en el archivo");
@@ -536,7 +539,7 @@ export async function guardarEstado(
   if (previo.length) {
     // Un PDF subido antes de guardar el saldo inicial: subirlo otra vez solo le lee ese saldo (los movimientos no se tocan).
     if (previo[0].saldo_inicial === null && !esExcel(archivo.nombre)) {
-      const leido = await leerEstado(archivo.datos, archivo.nombre, archivo.mime);
+      const leido = await leerEstado(cuenta, archivo.datos, archivo.nombre, archivo.mime);
       if (leido.saldoInicialDeclarado !== undefined) {
         await query("UPDATE banco_estados SET saldo_inicial = ? WHERE id = ?", [leido.saldoInicialDeclarado, previo[0].id]);
         return { yaEstaba: true as const, saldoInicial: leido.saldoInicialDeclarado };
@@ -544,7 +547,7 @@ export async function guardarEstado(
     }
     return { yaEstaba: true as const };
   }
-  const leido = await leerEstado(archivo.datos, archivo.nombre, archivo.mime);
+  const leido = await leerEstado(cuenta, archivo.datos, archivo.nombre, archivo.mime);
   // db.execute y no query(): la auditoria guardaria el archivo entero en sql_params.
   const [res]: any = await db.execute(
     `INSERT INTO banco_estados (company_id, journal_id, archivo_nombre, archivo_mime, archivo, archivo_sha, desde, hasta, filas, saltos, subido_por, saldo_inicial)
@@ -1574,6 +1577,9 @@ export async function conciliarEnOdoo(
   const cerrado = await errorMesCerrado(cuenta.id, mov.fecha);
   if (cerrado) return { error: cerrado };
   const monto = Number(mov.monto);
+  if (esBancaribe(cuenta) && montoPorNotaBancaribe(mov.descripcion, monto) !== monto) {
+    return { error: "El signo del monto no coincide con la nota de Bancaribe. Corrige el extracto cargado antes de aprobar este movimiento." };
+  }
   const ctx = { allowed_company_ids: [cuenta.sede], company_id: cuenta.sede };
   const leer = async (modelo: string, dominio: any[], campos: string[]) =>
     (await rpc<any[]>(cuenta.sede, modelo, "search_read", [dominio], { fields: campos, context: ctx })) || [];
@@ -2408,7 +2414,7 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
     if (!rows[0]?.archivo) continue;
     let leido: EstadoLeido;
     try {
-      leido = await leerEstado(rows[0].archivo, rows[0].archivo_nombre, "");
+      leido = await leerEstado(cuenta, rows[0].archivo, rows[0].archivo_nombre, "");
     } catch (error) {
       console.warn("[bancos] No se pudo recuperar la referencia del archivo", id);
       continue;
@@ -2660,7 +2666,7 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
     } else if (e.desde === inicio && esExcel(e.archivo_nombre)) {
       const { rows } = await query("SELECT archivo FROM banco_estados WHERE id = ? AND journal_id = ?", [e.id, cuenta.id]);
       if (rows[0]?.archivo) {
-        const leido = await leerEstado(rows[0].archivo, e.archivo_nombre, "");
+        const leido = await leerEstado(cuenta, rows[0].archivo, e.archivo_nombre, "");
         if (leido.desde === inicio) apertura = leido.saldoInicialDeclarado;
       }
     }
