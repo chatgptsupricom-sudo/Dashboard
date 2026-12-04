@@ -1851,7 +1851,15 @@ export async function conciliarEnOdoo(
   if (enBolivares && !tasa) return { error: `No se encontró la tasa para el ${mov.fecha}` };
 
   const importId = `panel-${huellaMov}`;
-  let linea = (await leer("account.bank.statement.line", [["unique_import_id", "=", importId]], ["move_id"]))[0];
+  let linea = (await leer("account.bank.statement.line", [["unique_import_id", "=", importId]], ["move_id", "state"]))[0];
+  // Una linea del panel que cancelaron en Odoo no cuenta: se le libera el unique_import_id para crear otra
+  // (Caracas, REGIO/2026/00909, +3.000 del 04/11, cancelada y el panel la seguia dando por conciliada, dic-2026).
+  if (linea && linea.state !== "posted") {
+    await rpc(cuenta.sede, "account.bank.statement.line", "write", [[linea.id], { unique_import_id: `${importId}-anulada-${linea.id}` }], {
+      context: ctx,
+    });
+    linea = undefined;
+  }
   // Si la linea ya existe es un reintento: lo que falta es solo conciliar (o nada).
   if (!linea) {
     if (errorPendiente) return { error: errorPendiente };
@@ -2411,14 +2419,14 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
     pagosOdoo(cuenta, sumarDias(inicio, -DIAS_CRUCE_EXACTO), sumarDias(fin, DIAS_CRUCE_EXACTO)),
     query("SELECT huella, st_line_id, detalle, aprobado_por, created_at FROM banco_conciliaciones WHERE journal_id = ?", [cuenta.id]),
   ]);
-  // Solo las lineas que siguen en Odoo (alguien pudo romper la conciliacion y borrarla alla).
+  // Solo las lineas que siguen publicadas en Odoo (alguien pudo romper la conciliacion y borrarla o cancelarla alla).
   const enSemanaHuellas = new Set(movs.rows.map((r: any) => r.huella));
   const filasConc = concs.rows.filter((r: any) => enSemanaHuellas.has(r.huella));
   const idsLinea = filasConc.map((r: any) => Number(r.st_line_id));
   // id de la linea -> si ya esta conciliada (una "sin conciliar" pudo terminarse en Odoo) y su asiento.
   const vivas = new Map<number, { conciliada: boolean; asientoId: number; asiento: string }>(
     idsLinea.length
-      ? ((await callOdooRPCEstricto<any[]>("account.bank.statement.line", "search_read", [[["id", "in", idsLinea]]], {
+      ? ((await callOdooRPCEstricto<any[]>("account.bank.statement.line", "search_read", [[["id", "in", idsLinea], ...SOLO_PUBLICADAS]], {
           fields: ["is_reconciled", "move_id"],
           context: { allowed_company_ids: [cuenta.sede] },
         })) || []).map((l) => [
