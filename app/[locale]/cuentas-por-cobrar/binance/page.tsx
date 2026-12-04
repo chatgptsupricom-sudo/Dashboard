@@ -7,7 +7,7 @@ import { Aviso, FilaVacia } from "@/components/administracion/comunes";
 import ConciliacionBinance from "@/components/administracion/ConciliacionBinance";
 import type { Comprobante, PagoBinance } from "@/lib/administracion/binance";
 import { ETIQUETA_ESTADO } from "@/lib/administracion/binanceEstados";
-import { Bitcoin, ChevronLeft, ChevronRight, Loader2, Search, Upload, ClipboardList } from "lucide-react";
+import { Bitcoin, ChevronLeft, ChevronRight, Loader2, Search, Upload, ClipboardList, FileQuestion } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -86,6 +86,8 @@ export default function BinanceCxCPage() {
   const [conciliados, setConciliados] = useState<Comprobante[] | null>(null);
   // Conciliados de la semana que ya estan como pago en Odoo (no se muestran).
   const [registrados, setRegistrados] = useState(0);
+  // Pagos del estado de cuenta de la sede que ningun comprobante tomo.
+  const [sinComprobante, setSinComprobante] = useState<PagoBinance[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -99,8 +101,10 @@ export default function BinanceCxCPage() {
       if (json.success) {
         setConciliados(json.conciliados || []);
         setRegistrados(json.registrados || 0);
+        setSinComprobante(json.sinComprobante || []);
       } else {
         setConciliados([]);
+        setSinComprobante([]);
         setError(json.error || "No se pudo cargar");
       }
     } catch {
@@ -129,6 +133,7 @@ export default function BinanceCxCPage() {
         [c.cliente, c.orderId, c.binance?.pagador || "", String(c.monto)].some((v) => v.toLowerCase().includes(texto)),
       )
     : lista;
+  const pagosSin = sinComprobante;
   const etiquetaSemana = todas ? "todas" : opciones.find((o) => o.value === semana)?.label;
 
   // Las semanas van de la mas nueva a la mas vieja: "anterior" es el indice siguiente.
@@ -194,6 +199,13 @@ export default function BinanceCxCPage() {
             Por registrar en Odoo
             {conciliados && conciliados.length > 0 && (
               <Badge variant="secondary" className="ml-1">{conciliados.length}</Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="sin" className="gap-2 px-3 py-2">
+            <FileQuestion className="h-4 w-4" />
+            Sin comprobante
+            {sinComprobante.length > 0 && (
+              <Badge variant="secondary" className="ml-1">{sinComprobante.length}</Badge>
             )}
           </TabsTrigger>
         </TabsList>
@@ -300,6 +312,50 @@ export default function BinanceCxCPage() {
                         </TableCell>
                         <TableCell>
                           <Linea pago={c.binance} />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="sin" className="mt-0 space-y-3 min-w-0">
+          <p className="text-sm text-gray-600">
+            Pagos del estado de cuenta de Binance (uno para las tres sedes) que todavía no tienen comprobante · {pagosSin.length} ·{" "}
+            {porMoneda(pagosSin)}
+          </p>
+          <Card>
+            <CardContent className="p-0 overflow-x-auto">
+              {cargando ? (
+                <div className="flex justify-center py-16">
+                  <Loader2 className="h-7 w-7 animate-spin text-blue-600" />
+                </div>
+              ) : (
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Fecha</TableHead>
+                      <TableHead>Pagador</TableHead>
+                      <TableHead className="text-right">Monto</TableHead>
+                      <TableHead>Moneda</TableHead>
+                      <TableHead>Línea del estado de cuenta</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {pagosSin.length === 0 && (
+                      <FilaVacia columnas={5} texto="Todos los pagos del estado de cuenta tienen comprobante (o no hay estado de cuenta cargado)." />
+                    )}
+                    {pagosSin.map((p) => (
+                      <TableRow key={p.id}>
+                        <TableCell className="whitespace-nowrap">{fechaHora(p.fecha)}</TableCell>
+                        <TableCell>{p.pagador || "—"}</TableCell>
+                        <TableCell className="text-right whitespace-nowrap">{cifra(p.monto)}</TableCell>
+                        <TableCell>{p.moneda}</TableCell>
+                        <TableCell>
+                          <Linea pago={p} />
                         </TableCell>
                       </TableRow>
                     ))}
