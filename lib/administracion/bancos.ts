@@ -274,7 +274,7 @@ async function diariosPorCuentaPendiente(cuenta: CuentaBanco) {
   const bancos = await cuentasBancarias([cuenta.sede]);
   const [metodos, empresa] = await Promise.all([
     callOdooRPCEstricto<any[]>("account.payment.method.line", "search_read",
-      [[["journal_id", "in", bancos.map((b) => b.id)]]],
+      [[["journal_id.company_id", "=", cuenta.sede], ["journal_id.type", "=", "bank"]]],
       { fields: ["journal_id", "payment_account_id"], context: ctx }),
     bancos.some((b) => !b.moneda) || !cuenta.moneda
       ? callOdooRPCEstricto<any[]>("res.company", "read", [[cuenta.sede]], { fields: ["currency_id"], context: ctx })
@@ -282,14 +282,16 @@ async function diariosPorCuentaPendiente(cuenta: CuentaBanco) {
   ]);
   const monedaEmpresa = String(empresa?.[0]?.currency_id?.[1] || "");
   const bancosPorId = new Map(bancos.map((b) => [b.id, { id: b.id, moneda: b.moneda || monedaEmpresa }]));
-  const diarios = new Map<number, { id: number; moneda: string }[]>();
+  const diarios = new Map<number, { id: number; moneda: string; disponibleEnPanel: boolean }[]>();
   for (const metodo of metodos || []) {
-    const banco = bancosPorId.get(metodo.journal_id?.[0]);
+    const diarioId = metodo.journal_id?.[0];
     const pendiente = metodo.payment_account_id?.[0];
-    if (!banco || !pendiente) continue;
+    if (!diarioId || !pendiente) continue;
+    // Un diario sin extractos puede ser el origen del cobro, pero no el banco de destino.
+    const banco = bancosPorId.get(diarioId);
     const grupo = diarios.get(pendiente) ?? [];
-    if (grupo.some((b) => b.id === banco.id)) continue;
-    grupo.push(banco);
+    if (grupo.some((b) => b.id === diarioId)) continue;
+    grupo.push({ id: diarioId, moneda: banco?.moneda ?? "", disponibleEnPanel: !!banco });
     diarios.set(pendiente, grupo);
   }
   const pendientes = [...diarios].filter(([, bancos]) => bancos.some((b) => b.id === cuenta.id)).map(([id]) => id);

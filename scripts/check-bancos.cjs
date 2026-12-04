@@ -34,6 +34,21 @@ assert.strictEqual(destinoPorApunte({ ...cobroReclasificado, is_internal_transfe
 assert.strictEqual(destinoPorApunte(cobroReclasificado, [{ ...apunteReclasificado, amount_currency: 37853 }], diariosPendientes), undefined);
 assert.strictEqual(destinoPorApunte(cobroReclasificado, [{ ...apunteReclasificado, currency_id: [1, "USD"] }], diariosPendientes), undefined);
 
+// El diario sin extractos identifica el origen. Solo un banco disponible y exclusivo puede recibir el cobro.
+const origenSinExtracto = { id: 229, moneda: "", disponibleEnPanel: false };
+const bancosConOrigen = new Map([...diariosPendientes, [518, [origenSinExtracto]]]);
+for (const amount of [800700, 500000]) {
+  const cobroUsdt = { ...cobroReclasificado, journal_id: [229, "USDT $"], outstanding_account_id: [518, "Recibos USDT"], amount };
+  const apunteBancaribe = { ...apunteReclasificado, account_id: [497, "Recibos Bancaribe"], amount_currency: amount };
+  assert.deepStrictEqual(destinoPorApunte(cobroUsdt, [apunteBancaribe], bancosConOrigen),
+    { diarioId: 230, cuentaId: 497, apunte: apunteBancaribe });
+  assert.strictEqual(destinoPorApunte(cobroUsdt, [apunteBancaribe, { ...apunteBancaribe, account_id: [518, "Recibos USDT"] }], bancosConOrigen), undefined);
+  assert.strictEqual(destinoPorApunte(cobroUsdt, [apunteBancaribe],
+    new Map([...bancosConOrigen, [497, [...diariosPendientes.get(497), { ...origenSinExtracto, id: 250 }]]])), undefined);
+}
+assert.strictEqual(destinoPorApunte(cobroReclasificado, [{ ...apunteReclasificado, account_id: [518, "Recibos USDT"] }],
+  new Map([...diariosPendientes, [518, [{ ...origenSinExtracto, moneda: "VEF" }]]])), undefined);
+
 // Montos y fechas
 assert.strictEqual(montoDeCelda("+1.394.295,35"), 1394295.35);
 assert.strictEqual(montoDeCelda("-391,00"), -391);

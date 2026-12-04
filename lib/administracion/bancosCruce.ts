@@ -342,7 +342,7 @@ export type ApunteDeCobro = {
   reconciled: boolean;
 };
 
-export type DiariosPorPendiente = ReadonlyMap<number, readonly { id: number; moneda: string }[]>;
+export type DiariosPorPendiente = ReadonlyMap<number, readonly { id: number; moneda: string; disponibleEnPanel?: boolean }[]>;
 
 /** Solo mueve un cobro de banco si su único apunte de pendientes identifica otro diario sin ambigüedad. */
 export function destinoPorApunte(
@@ -358,7 +358,7 @@ export function destinoPorApunte(
   const destinos = diarios.get(pendienteReal);
   if (destinos?.length !== 1) return;
   const [destino] = destinos;
-  if (destino.id === origen || destino.moneda !== pago.currency_id[1] || apunte.currency_id[0] !== pago.currency_id[0]) return;
+  if (destino.disponibleEnPanel === false || destino.id === origen || destino.moneda !== pago.currency_id[1] || apunte.currency_id[0] !== pago.currency_id[0]) return;
   if (!(pago.amount > 0) || Math.abs(pago.amount - apunte.amount_currency) >= 0.005) return;
   return { diarioId: destino.id, cuentaId: pendienteReal, apunte };
 }
