@@ -1695,6 +1695,11 @@ export async function conciliarEnOdoo(
       const bs = lineas.reduce((t, l) => t + Math.abs(Number(l.amount_currency) || 0), 0);
       const usd = lineas.reduce((t, l) => t + Math.abs(Number(l.balance) || 0), 0);
       tasa = usd > 0 ? bs / usd : null;
+      // Bolivares cargados como dolares (tasa 1): la linea del banco saldria igual y el banco quedaria inflado en USD
+      // (Caracas dic-2026: asiento 2117, 201.250 Bs = $201.250). Se corrige el asiento en Odoo antes de conciliar.
+      if (tasa !== null && tasa < 10) {
+        return { error: `Lo elegido está en Odoo a tasa ${tasa.toFixed(2)} (bolívares cargados como dólares): corrige la tasa del asiento o cobro en Odoo y vuelve a intentarlo` };
+      }
     }
     const importesPendientes = lineas.map((l) => Math.abs(Number(l.amount_residual_currency) || 0));
     errorPendiente = errorPagos(monto, importesPendientes);
