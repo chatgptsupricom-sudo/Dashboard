@@ -318,6 +318,8 @@ export type PagoOdoo = {
   /** Solo los apuntes de asientos (id negativo): el asiento, para el enlace a Odoo. */
   asientoId?: number;
   admiteCruceExtendido?: boolean;
+  /** Residual en la moneda del banco con saldo en moneda de la empresa en cero. */
+  residualRedondeo?: number;
 };
 
 type RelacionOdoo = false | [number, string];

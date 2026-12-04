@@ -1187,6 +1187,11 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
                                       </a>
                                     )}
                                     {m.odoo.detalle}
+                                    {m.redondeos?.map((r) => (
+                                      <span key={r.id} className="mt-1 block text-gray-600">
+                                        {r.nombre} · Diferencia de redondeo de {cifra(Math.abs(r.monto))} {moneda}
+                                      </span>
+                                    ))}
                                   </span>
                                 ) : m.pago ? (
                                   <>
