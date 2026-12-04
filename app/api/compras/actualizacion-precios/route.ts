@@ -1,8 +1,8 @@
 import { requireRoles } from "@/lib/auth/roles";
-import { aplicarPrecio, esPaisPrecios, preciosActuales } from "@/lib/compras/actualizacionPrecios";
+import { aplicarPrecio, esPaisPrecios, leerCambios, MAX_CAMBIOS, preciosActuales } from "@/lib/compras/actualizacionPrecios";
 import { NextRequest, NextResponse } from "next/server";
 
-const MAX = 1000;
+const MAX = MAX_CAMBIOS;
 
 /** POST {codigos, pais?} — precio actual de cada SKU en las listas del país (ve = Valencia y Caracas, pa = Panamá). Solo lee. */
 export async function POST(request: NextRequest) {
@@ -33,13 +33,9 @@ export async function PUT(request: NextRequest) {
   if (auth.error) return auth.error;
 
   const body = await request.json().catch(() => ({}));
-  const cambios: { codigo: string; precio: number }[] = Array.isArray(body?.cambios)
-    ? body.cambios.map((c: any) => ({ codigo: String(c?.codigo ?? "").trim(), precio: Math.round(Number(c?.precio) * 100) / 100 }))
-    : [];
-  if (!cambios.length) return NextResponse.json({ error: "No hay cambios" }, { status: 400 });
-  if (cambios.length > MAX) return NextResponse.json({ error: `Máximo ${MAX} cambios` }, { status: 400 });
-  const malo = cambios.find((c) => !c.codigo || !Number.isFinite(c.precio) || c.precio <= 0);
-  if (malo) return NextResponse.json({ error: `Precio inválido para ${malo.codigo || "un producto sin código"}` }, { status: 400 });
+  const leido = leerCambios(body?.cambios, MAX);
+  if ("error" in leido) return NextResponse.json({ error: leido.error }, { status: 400 });
+  const { cambios } = leido;
 
   const p = auth.payload as any;
   const autor = { uid: Number(p?.uid) || undefined, nombre: String(p?.name || p?.nombre || ""), email: String(p?.email || "") };
