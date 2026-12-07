@@ -494,7 +494,8 @@ export const aTasaUno = (p: { monto: number; usd?: number }) =>
 /**
  * Si los cobros/pagos elegidos cubren el movimiento (lo que les falta conciliar,
  * en la moneda del diario): uno solo puede ser mayor (un cobro que el banco
- * abono en varias partes); varios tienen que sumar justo el movimiento. null = ok.
+ * abono en varias partes); varios tienen que sumar el movimiento, salvo un redondeo de hasta
+ * MAX_REDONDEO (cobro dividido en Bs, cada pieza redondeada aparte). null = ok.
  */
 export function errorPagos(monto: number, pendientes: number[]): string | null {
   const objetivo = Math.abs(monto);
@@ -502,8 +503,15 @@ export function errorPagos(monto: number, pendientes: number[]): string | null {
   if (pendientes.some((p) => p < 0.005)) return "Uno de ellos ya está conciliado en Odoo";
   const total = pendientes.reduce((s, p) => s + p, 0);
   if (pendientes.length === 1) return total + 0.005 >= objetivo ? null : `Le quedan ${total.toFixed(2)} por conciliar y el movimiento es por ${objetivo.toFixed(2)}`;
-  return Math.abs(total - objetivo) < 0.01 ? null : `Suman ${total.toFixed(2)} y el movimiento es por ${objetivo.toFixed(2)}`;
+  return dentroDeRedondeo(total, objetivo) ? null : `Suman ${total.toFixed(2)} y el movimiento es por ${objetivo.toFixed(2)}`;
 }
+/**
+ * Varios cobros/pagos que no suman justo el banco por céntimos (Caracas, 04/11: RIGTP/2026/11/0001 +
+ * IVA25/2026/11/0005 = 14.595,04 y el banco 14.595,05, los dos ya aplicados a la factura): se concilian igual
+ * y la diferencia queda abierta en la cuenta de pendientes (en Bs; en USD es 0 a la tasa de la línea).
+ */
+export const MAX_REDONDEO = 0.05;
+export const dentroDeRedondeo = (total: number, objetivo: number) => Math.abs(Math.abs(total) - Math.abs(objetivo)) <= MAX_REDONDEO + 0.001;
 /** Hasta que diferencia se deja corregir en Odoo el monto de un cobro/pago para que sea el del banco (un error al escribirlo). */
 export const MAX_AJUSTE = 0.01;
 
