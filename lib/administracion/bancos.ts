@@ -24,6 +24,7 @@ import {
   montoPorNotaBancaribe,
   celular58,
   mismaReferencia,
+  esOtroSerialBancaribe,
   ajustePermitido,
   destinoPorApunte,
   saldosDelMes,
@@ -1866,12 +1867,23 @@ export async function conciliarEnOdoo(
     // Ya hay en Odoo una linea del mismo dia y monto que no es de otro movimiento del estado de cuenta: creada a mano,
     // importada o por el panel con un estado de cuenta que se borro. Crear otra la duplicaria.
     const ligadas = await lineasLigadas(cuenta.id);
-    const importada = (
+    const candidatas = (
       await leer("account.bank.statement.line", [["journal_id", "=", cuenta.id], ["date", "=", mov.fecha], ["amount", "=", monto], ...SOLO_PUBLICADAS], [
         "move_id",
         "unique_import_id",
+        "ref",
       ])
-    ).find((l) => !ligadas.has(l.id));
+    ).filter((l) => !ligadas.has(l.id));
+    const serialActual = String(mov.referencia || "").trim();
+    const otrosSeriales = new Set<string>();
+    if (esBancaribe(cuenta) && candidatas.length && serialActual) {
+      const otras = await query(
+        "SELECT DISTINCT referencia FROM banco_movimientos WHERE journal_id = ? AND fecha = ? AND monto = ? AND huella <> ?",
+        [cuenta.id, mov.fecha, monto, huellaMov],
+      );
+      for (const fila of otras.rows) otrosSeriales.add(String(fila.referencia || "").trim());
+    }
+    const importada = candidatas.find((l) => !esOtroSerialBancaribe(serialActual, String(l.ref || "").trim(), otrosSeriales));
     if (importada) {
       const delPanel = String(importada.unique_import_id || "").startsWith("panel-");
       return {
@@ -2011,7 +2023,7 @@ export async function lineasViejasOdoo(cuenta: CuentaBanco, inicio: string, fin:
   const lineas = await leer(
     "account.bank.statement.line",
     [["journal_id", "=", cuenta.id], ["date", ">=", inicio], ["date", "<=", fin], ["unique_import_id", "not ilike", "panel-"], ...SOLO_PUBLICADAS],
-    ["date", "amount", "payment_ref", "is_reconciled", "move_id"],
+    ["date", "amount", "payment_ref", "ref", "is_reconciled", "move_id"],
   );
   if (!lineas.length) return [];
   const movesIds = lineas.map((l) => l.move_id[0]);
@@ -2038,7 +2050,7 @@ export async function lineasViejasOdoo(cuenta: CuentaBanco, inicio: string, fin:
     [cuenta.id, inicio, fin],
   );
   const delPanel = emparejarViejas(
-    lineas.map((l) => ({ id: l.id, fecha: String(l.date), monto: Number(l.amount) || 0, ref: String(l.payment_ref || "") })),
+    lineas.map((l) => ({ id: l.id, fecha: String(l.date), monto: Number(l.amount) || 0, ref: String((esBancaribe(cuenta) && l.ref) || l.payment_ref || "") })),
     rows.map((r: any) => ({ fecha: r.fecha, monto: Number(r.monto), referencia: String(r.referencia || "") })),
   );
 
@@ -2533,12 +2545,12 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
         "account.bank.statement.line",
         "search_read",
         [[["journal_id", "=", cuenta.id], ["date", ">=", sumarDias(desde, -3)], ["date", "<=", sumarDias(hasta, 3)], ...SOLO_PUBLICADAS]],
-        { fields: ["date", "amount", "payment_ref", "is_reconciled", "move_id", "unique_import_id"], context: { allowed_company_ids: [cuenta.sede] } },
+        { fields: ["date", "amount", "payment_ref", "ref", "is_reconciled", "move_id", "unique_import_id"], context: { allowed_company_ids: [cuenta.sede] } },
       )) || []
     ).filter((l) => !ligadas.has(l.id));
     const porId = new Map(lineas.map((l) => [l.id, l]));
     const pares = emparejarViejas(
-      lineas.map((l) => ({ id: l.id, fecha: String(l.date), monto: Number(l.amount) || 0, ref: String(l.payment_ref || "") })),
+      lineas.map((l) => ({ id: l.id, fecha: String(l.date), monto: Number(l.amount) || 0, ref: String((esBancaribe(cuenta) && l.ref) || l.payment_ref || "") })),
       sinLinea.map((m) => ({ id: m.id, fecha: m.fecha, monto: m.monto, referencia: m.referencia })),
     );
     const lineaDeMov = new Map([...pares].map(([lineaId, mov]) => [mov.id, porId.get(lineaId)]));
