@@ -269,6 +269,7 @@ export const rolePermissions: RolePermissions = {
       "reports", // Reportes
       "MapaClientes", // Para Christian Rodriguez
       "inventory", // Stock publicitario
+      "inventario_fisico", // Inventario físico del Central de Valencia: lo dirige (lib/inventario-fisico)
       "integraciondepago", // Integración De Pago,
       "audit", // Auditoria de Odoo
       "auditoria_panel", // Auditoría de acciones

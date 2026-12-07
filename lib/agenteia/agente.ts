@@ -25,6 +25,7 @@ import {
   type Alcance,
 } from "@/lib/agenteia/alcance";
 import { ensureBitacora } from "@/lib/agenteia/bitacora";
+import { errorSiCongelaCambioOdoo } from "@/lib/inventario-fisico/congelamiento";
 import { callOdooRPCEstricto } from "@/lib/odoo";
 import { jwtSecretBytes } from "@/lib/secretos";
 
@@ -467,6 +468,16 @@ async function conResponsable(c: Cambio, autor: Autor) {
 export async function ejecutarCambio(token: string, autor: Autor): Promise<string> {
   const c = leerToken(token, autor.uid);
   if (typeof c === "string") return `⚠️ ${c}`;
+  // Inventario físico en curso: no se cambia el inventario del Central
+  // congelado (lib/inventario-fisico/congelamiento.ts). El botón sigue
+  // sirviendo cuando termine: no se gastó.
+  try {
+    const congelado = await errorSiCongelaCambioOdoo(c.model, c.ids, c.values);
+    if (congelado) return `⚠️ ${congelado}`;
+  } catch (e: any) {
+    console.error("[agenteia] no se pudo revisar el congelamiento del inventario:", e?.message);
+    return "⚠️ No se pudo revisar si hay un inventario físico en curso, así que no se ejecutó. Reintenta en un momento.";
+  }
   // Primero la bitácora: sin registro de quién lo hizo, no se ejecuta.
   let fila: number;
   try {

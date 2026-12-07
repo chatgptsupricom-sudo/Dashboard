@@ -4,6 +4,7 @@ import { normalizarCodigo } from "@/lib/escaneo/codigos";
 import { SUCURSALES, esFacturaEspecial, type EstadoOdoo } from "@/lib/recepcion/flujo";
 import { cargarRecepcion } from "@/lib/recepcion/servidor";
 import { asegurarColumnasOdoo } from "@/lib/recepcion/columnasOdoo";
+import { errorSiCongelaRecepcion } from "@/lib/inventario-fisico/congelamiento";
 
 export { asegurarColumnasOdoo };
 
@@ -1394,6 +1395,11 @@ export async function cargarEnOdoo(
 
   const resultado = leerResultado(rec.odoo_resultado);
   try {
+    // Inventario fisico en curso (lib/inventario-fisico/congelamiento.ts): si
+    // la OC recibe en el Central congelado, no se escribe nada en Odoo; queda
+    // en error con el motivo y se reintenta desde el detalle al terminar.
+    const congelado = await errorSiCongelaRecepcion(Number(rec.cids), poId);
+    if (congelado) throw new Error(congelado);
     // Primero, si un intento anterior se corto a mitad de una validacion.
     await resolverIntento(id, resultado);
     // Una recepcion por OC: si la recepcion donde se fue escribiendo ya se

@@ -62,7 +62,8 @@ import { useEffect } from "react";
 // dentro; en su dominio la URL es /notas-credito y llega `publico` desde el
 // layout (lib/notas-credito/hostCliente.ts).
 // "/mi-ruta" es el rutagrama que llena el nuevo ingreso con su enlace (lib/rutagrama/).
-const RUTAS_PUBLICAS = ["/servicio-tecnico", "/credito-clientes", "/mi-ruta"];
+// /conteo-inventario: el teléfono de quien cuenta el inventario físico entra con el QR, sin usuario.
+const RUTAS_PUBLICAS = ["/servicio-tecnico", "/credito-clientes", "/mi-ruta", "/conteo-inventario"];
 
 export function AuthProvider({ children, publico = false }: { children: React.ReactNode; publico?: boolean }) {
   const { isLoading, user, initializeFromToken } = useAuthStore();
