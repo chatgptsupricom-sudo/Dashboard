@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Aviso } from "@/components/administracion/comunes";
 import type { ConciliacionBanco, CuentaContable } from "@/lib/administracion/bancos";
-import { ajustePermitido, type PagoOdoo } from "@/lib/administracion/bancosCruce";
+import { ajustePermitido, dentroDeRedondeo, type PagoOdoo } from "@/lib/administracion/bancosCruce";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
@@ -204,8 +204,11 @@ export function AprobarMovimiento({
                     ))}
                   </div>
                 )}
-                <p className={`text-xs ${elegidos.length > 1 && Math.abs(totalElegido - m.monto) >= 0.01 ? "text-red-700" : "text-gray-500"}`}>
-                  Elegido: {cifra(totalElegido)} de {cifra(m.monto)}. Uno solo puede ser mayor (se abonó en partes); varios tienen que sumar justo el movimiento.
+                <p className={`text-xs ${elegidos.length > 1 && !dentroDeRedondeo(totalElegido, m.monto) ? "text-red-700" : "text-gray-500"}`}>
+                  Elegido: {cifra(totalElegido)} de {cifra(m.monto)}. Uno solo puede ser mayor (se abonó en partes); varios tienen que sumar el movimiento.
+                  {elegidos.length > 1 && Math.abs(Math.abs(totalElegido) - Math.abs(m.monto)) >= 0.005 && dentroDeRedondeo(totalElegido, m.monto)
+                    ? ` La diferencia de ${cifra(Math.abs(Math.abs(totalElegido) - Math.abs(m.monto)))} es redondeo: se concilia igual y queda abierta en la cuenta de pendientes.`
+                    : ""}
                 </p>
                 {ofrecerAjuste && unico && (
                   <label className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm cursor-pointer">

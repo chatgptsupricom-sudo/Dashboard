@@ -239,6 +239,9 @@ assert.strictEqual(cuentaSugerida({ monto: -30, descripcion: "PAGO PROVEEDOR" })
 // Varios cobros: suman justo el movimiento; uno solo puede ser mayor (cobro abonado en partes)
 assert.strictEqual(errorPagos(1000, [600, 400]), null);
 assert.ok(errorPagos(1000, [600, 500]));
+assert.strictEqual(errorPagos(14595.05, [2304.48, 12290.56]), null); // redondeo de un centimo (Caracas, 04/11)
+assert.strictEqual(errorPagos(-1000, [600, 399.95]), null);
+assert.ok(errorPagos(1000, [600, 399.9]));
 assert.strictEqual(errorPagos(-400, [1000]), null);
 assert.ok(errorPagos(1000, [400]));
 assert.ok(errorPagos(1000, [1000, 0]));
