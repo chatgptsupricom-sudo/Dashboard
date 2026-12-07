@@ -508,7 +508,7 @@ export function errorPagos(monto: number, pendientes: number[]): string | null {
 /**
  * Varios cobros/pagos que no suman justo el banco por céntimos (Caracas, 04/11: RIGTP/2026/11/0001 +
  * IVA25/2026/11/0005 = 14.595,04 y el banco 14.595,05, los dos ya aplicados a la factura): se concilian igual
- * y la diferencia queda abierta en la cuenta de pendientes (en Bs; en USD es 0 a la tasa de la línea).
+ * y la diferencia (en Bs; en USD es 0 a la tasa de la línea) se asienta en Operaciones varias contra 1.01.05.005 Retención IVA * Cobrar.
  */
 export const MAX_REDONDEO = 0.05;
 export const dentroDeRedondeo = (total: number, objetivo: number) => Math.abs(Math.abs(total) - Math.abs(objetivo)) <= MAX_REDONDEO + 0.001;
