@@ -19,6 +19,7 @@ import {
   cuentaSugerida,
   emparejarViejas,
   errorPagos,
+  MAX_REDONDEO,
   errorPeriodo,
   leerFilasExcel,
   montoPorNotaBancaribe,
@@ -1949,14 +1950,59 @@ export async function conciliarEnOdoo(
     return { error: "Ese movimiento ya se pasó a Odoo con otra contrapartida: termínalo o deshazlo en Odoo" };
   }
 
+  /**
+   * Céntimos que quedan abiertos en pendientes al conciliar un cobro dividido (en Bs; en USD 0): asiento en
+   * Operaciones varias contra 1.01.05.005 Retención IVA * Cobrar de la sede (lo pidió el contador, dic-2026) y se concilia.
+   */
+  const asentarRedondeo = async (residuo: number, residuoUsd: number, texto: string) => {
+    const [diario] = await leer("account.journal", [["company_id", "=", cuenta.sede], ["type", "=", "general"], ["code", "=", "MISC"]], ["id"]);
+    const [retencion] = await leer("account.account", [["company_id", "=", cuenta.sede], ["code", "=", "1.01.05.005"]], ["id"]);
+    if (!diario || !retencion) throw new Error("no está el diario de Operaciones varias o la cuenta 1.01.05.005");
+    const moneda = Array.isArray(contra.currency_id) ? contra.currency_id[0] : false;
+    const nombre = `Redondeo cobro dividido, ref ${mov.referencia || "—"} del ${mov.fecha}`;
+    const linea = (cta: number | null, signo: number) => [0, 0, {
+      account_id: cta, name: nombre, currency_id: moneda,
+      amount_currency: signo * residuo, balance: signo * residuoUsd,
+    }];
+    const asiento = await rpc(cuenta.sede, "account.move", "create", [{
+      move_type: "entry", journal_id: diario.id, date: mov.fecha, ref: nombre,
+      line_ids: [linea(cuentaId, -1), linea(retencion.id, 1)],
+    }], { context: ctx });
+    const id = Array.isArray(asiento) ? asiento[0] : asiento;
+    try {
+      await rpc(cuenta.sede, "account.move", "action_post", [[id]], { context: ctx });
+    } catch (e) {
+      await rpc(cuenta.sede, "account.move", "unlink", [[id]], { context: ctx }).catch(() => null);
+      throw e;
+    }
+    const [pend] = await leer("account.move.line", [["move_id", "=", id], ["account_id", "=", cuentaId]], ["id"]);
+    await conciliar([contra.id, pend.id]);
+    await rpc(cuenta.sede, "account.move", "message_post", [[id]], {
+      body:
+        `Redondeo de ${texto} del movimiento del banco del ${mov.fecha} (ref ${escaparHtml(mov.referencia || "—")}): ` +
+        `se concilió contra varios cobros que difieren en ${texto} del banco. Se cierra contra Retención IVA * Cobrar ` +
+        `para no dejar el céntimo abierto en pendientes. Aprobado en el panel (Conciliación bancaria) por ${escaparHtml(autor.nombre || autor.email)}.`,
+      message_type: "comment",
+      subtype_xmlid: "mail.mt_note",
+    }).catch(() => null);
+  };
+
   let aviso: string | undefined;
   if (destino.tipo === "pagos" && !contra.reconciled) {
     if (errorPendiente) return { error: errorPendiente };
     await conciliar([contra.id, ...lineasPago]);
-    const resto = (await leer("account.move.line", [["id", "=", contra.id]], ["amount_residual_currency", "reconciled"]))[0];
-    const centimos = Math.abs(Number(resto?.amount_residual_currency) || 0);
-    if (lineasPago.length > 1 && !resto?.reconciled && centimos >= 0.005) {
-      aviso = `Quedaron ${centimos.toFixed(2).replace(".", ",")} de redondeo sin conciliar en la cuenta de pendientes`;
+    const resto = (await leer("account.move.line", [["id", "=", contra.id]], ["amount_residual_currency", "amount_residual", "reconciled"]))[0];
+    const residuo = Number(resto?.amount_residual_currency) || 0;
+    const centimos = Math.abs(residuo);
+    if (lineasPago.length > 1 && !resto?.reconciled && centimos >= 0.005 && centimos <= MAX_REDONDEO + 0.001) {
+      const texto = centimos.toFixed(2).replace(".", ",");
+      try {
+        await asentarRedondeo(residuo, Number(resto?.amount_residual) || 0, texto);
+        aviso = `Los ${texto} de redondeo se asentaron contra Retención IVA * Cobrar`;
+      } catch (e: any) {
+        console.warn("[bancos] redondeo sin asentar:", e?.message);
+        aviso = `Quedaron ${texto} de redondeo sin conciliar en la cuenta de pendientes (Odoo no dejó asentarlos: ${e?.message || e})`;
+      }
     }
   }
   if (destino.tipo === "transferencia" && !contra.reconciled) {
