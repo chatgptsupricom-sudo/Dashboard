@@ -4,6 +4,7 @@ import https from "https";
 import tls from "tls";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
+import * as XLSX from "xlsx";
 import { db, query } from "@/lib/db";
 import { esRolAdministracion, sedeDelToken } from "@/lib/auth/sedeRol";
 import { callOdooRPCEstricto } from "@/lib/odoo";
@@ -89,6 +90,7 @@ export type PagoBinance = {
   pagador: string;
   /** Cuando se subio el estado de cuenta con este pago (no viene con la API). */
   subidoEl?: string;
+  fechaUtcConfirmada?: boolean;
 };
 
 /**
@@ -538,7 +540,9 @@ export function cruzar(bases: BaseComprobante[], pagos: PagoBinance[], origen: O
  * la lectura que concilia mas comprobantes.
  */
 function ajustarZona(bases: BaseComprobante[], pagos: PagoBinance[]) {
-  const comoUtc = pagos.map((p) => ({ ...p, fecha: new Date(Date.parse(p.fecha) - OFFSET_CARACAS_MS).toISOString() }));
+  const comoUtc = pagos.map((p) => p.fechaUtcConfirmada
+    ? p
+    : { ...p, fecha: new Date(Date.parse(p.fecha) - OFFSET_CARACAS_MS).toISOString() });
   const conciliados = (lista: PagoBinance[]) =>
     cruzar(bases, lista, "estado").comprobantes.filter((c) => c.estado === "conciliado" || c.estado === "nombre_distinto")
       .length;
@@ -700,6 +704,7 @@ async function ensureTablaMovimientos() {
     "y1 INT NULL",
     "company_id INT NULL",
     "otras_sedes TINYINT(1) NOT NULL DEFAULT 0",
+    "fecha_utc_confirmada TINYINT(1) NOT NULL DEFAULT 0",
   ]) {
     await agregarColumna("binance_movimientos", col);
   }
@@ -715,7 +720,7 @@ async function ensureTablaMovimientos() {
 async function movimientosEnRango(desde: number, hasta: number): Promise<PagoBinance[]> {
   await ensureTablaMovimientos();
   const { rows } = await query(
-    `SELECT id, DATE_FORMAT(fecha, '%Y-%m-%dT%H:%i:%sZ') AS fecha, contraparte, monto, moneda, created_at
+    `SELECT id, DATE_FORMAT(fecha, '%Y-%m-%dT%H:%i:%sZ') AS fecha, contraparte, monto, moneda, created_at, fecha_utc_confirmada
        FROM binance_movimientos WHERE fecha BETWEEN ? AND ? ORDER BY fecha`,
     [aMysql(desde), aMysql(hasta)],
   );
@@ -727,6 +732,7 @@ async function movimientosEnRango(desde: number, hasta: number): Promise<PagoBin
     tipo: "Estado de cuenta",
     pagador: r.contraparte,
     subidoEl: new Date(r.created_at).toISOString(),
+    fechaUtcConfirmada: Number(r.fecha_utc_confirmada) === 1,
   }));
 }
 
@@ -734,6 +740,7 @@ type Region = { y0: number; y1: number };
 
 export type Movimiento = {
   fechaMs: number;
+  fechaUtcConfirmada?: boolean;
   contraparte: string;
   monto: number;
   moneda: string;
@@ -780,13 +787,14 @@ export async function guardarMovimientos(
       // company_id: MySQL asigna de izquierda a derecha. Las columnas van con la tabla delante: el
       // alias `nuevo` tiene las mismas y sin eso MySQL responde "Column
       // 'estado_id' in field list is ambiguous".
-      `INSERT INTO binance_movimientos (fecha, contraparte, monto, moneda, subido_por, estado_id, y0, y1, company_id)
-         VALUES (?,?,?,?,?,?,?,?,?) AS nuevo
+      `INSERT INTO binance_movimientos (fecha, contraparte, monto, moneda, subido_por, estado_id, y0, y1, company_id, fecha_utc_confirmada)
+         VALUES (?,?,?,?,?,?,?,?,?,?) AS nuevo
        ON DUPLICATE KEY UPDATE
          binance_movimientos.estado_id = IF(binance_movimientos.y0 IS NULL AND nuevo.y0 IS NOT NULL,
            nuevo.estado_id, COALESCE(binance_movimientos.estado_id, nuevo.estado_id)),
          binance_movimientos.y1 = IF(binance_movimientos.y0 IS NULL, nuevo.y1, binance_movimientos.y1),
          binance_movimientos.y0 = IF(binance_movimientos.y0 IS NULL, nuevo.y0, binance_movimientos.y0),
+         binance_movimientos.fecha_utc_confirmada = GREATEST(binance_movimientos.fecha_utc_confirmada, nuevo.fecha_utc_confirmada),
          binance_movimientos.otras_sedes = IF(binance_movimientos.company_id <=> nuevo.company_id,
            binance_movimientos.otras_sedes, 1)`,
       [
@@ -799,10 +807,12 @@ export async function guardarMovimientos(
         conLinea ? m.linea!.y0 : null,
         conLinea ? m.linea!.y1 : null,
         usuario.sede,
+        Number(m.fechaUtcConfirmada === true),
       ],
     );
-    // 1 = fila nueva; 2 = ya estaba y tomo el recorte; 0 = ya estaba igual.
-    if (Number((rows as any)?.affectedRows) === 1) nuevos++;
+    // FOUND_ROWS también puede devolver 1 para un duplicado sin cambios. La fila nueva trae su ID generado.
+    const resultado = rows as unknown as { affectedRows: number; insertId: number };
+    if (resultado.affectedRows === 1 && resultado.insertId > 0) nuevos++;
   }
   const enviados = movs.filter((m) => m.monto < 0).length;
   return { nuevos, repetidos: movs.length - nuevos, recibidos: movs.length - enviados, enviados };
@@ -1368,6 +1378,54 @@ export async function ampliar(datos: Buffer, mime: string): Promise<Archivo> {
 
 /** Un archivo que no se puede leer: el mensaje se le muestra a quien lo subio. */
 export class ArchivoIlegible extends Error {}
+
+const COLUMNAS_EXCEL_BINANCE = [
+  "fecha (hora caracas)", "de quien viene el pago", "monto", "moneda", "fecha utc (binance)", "id unico de correo",
+];
+const textoCelda = (valor: unknown) => String(valor ?? "").trim();
+const encabezadoExcel = (valor: unknown) => textoCelda(valor).normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+  .replace(/\s+/g, " ").toLowerCase();
+
+/** Reporte de pagos recibidos generado a partir de los avisos de Binance Pay. */
+export function leerEstadoExcel(datos: Buffer): Movimiento[] {
+  let libro: XLSX.WorkBook;
+  try {
+    libro = XLSX.read(datos, { type: "buffer", raw: true });
+  } catch {
+    throw new ArchivoIlegible("No se pudo abrir el Excel de Binance Pay");
+  }
+
+  const movs: Movimiento[] = [];
+  for (const hoja of libro.SheetNames) {
+    if (/^anexo\b/i.test(hoja.trim())) continue;
+    const filas = XLSX.utils.sheet_to_json<unknown[]>(libro.Sheets[hoja], { header: 1, raw: true, defval: "" });
+    let columnas: number[] | undefined;
+    for (const [indice, fila] of filas.entries()) {
+      if (!columnas) {
+        const encabezados = fila.map(encabezadoExcel);
+        const indices = COLUMNAS_EXCEL_BINANCE.map((nombre) => encabezados.indexOf(nombre));
+        if (indices.every((i) => i >= 0)) columnas = indices;
+        continue;
+      }
+      const [local, pagador, monto, codigo, utc, correo] = columnas.map((i) => fila[i]);
+      const fecha = textoCelda(utc);
+      // Los títulos por día y los totales ocupan la columna local y pueden traer monto, pero no tienen hora ni correo.
+      if (!fecha && !textoCelda(correo) && !/^\d{4}-\d{2}-\d{2}/.test(textoCelda(local))) continue;
+      const iso = fecha.replace(" ", "T").replace(/ UTC$/i, "Z");
+      const fechaMs = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(iso) ? Date.parse(iso) : NaN;
+      const contraparte = textoCelda(pagador).replace(/[‐-―−]/g, "-").replace(/\s+/g, " ");
+      const moneda = textoCelda(codigo).toUpperCase();
+      if (!Number.isFinite(fechaMs) || new Date(fechaMs).toISOString().replace(".000", "") !== iso ||
+          typeof monto !== "number" || !Number.isFinite(monto) || monto <= 0 || !contraparte || !/^[A-Z0-9]{1,12}$/.test(moneda)) {
+        const filaExcel = XLSX.utils.decode_range(libro.Sheets[hoja]["!ref"] || "A1").s.r + indice + 1;
+        throw new ArchivoIlegible(`Revisa la fecha UTC, el pagador, el monto y la moneda en «${hoja}», fila ${filaExcel}`);
+      }
+      movs.push({ fechaMs, contraparte, monto, moneda, fechaUtcConfirmada: true, linea: null });
+    }
+  }
+  if (!movs.length) throw new ArchivoIlegible("No encontré pagos en las hojas principales del reporte Excel de Binance Pay");
+  return movs;
+}
 
 const ESQUEMA_ESTADO = {
   type: "object",

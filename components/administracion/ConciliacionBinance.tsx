@@ -174,13 +174,15 @@ function carpetaDe(ruta: string) {
  * "02-10-2026-20261027T150000Z-001.zip" con la carpeta adentro; si los archivos
  * vienen sueltos en el zip, la fecha sale del nombre del zip.
  */
-async function abrirZip(zip: File): Promise<Elegido[]> {
+async function abrirZip(zip: File, tipoArchivo: TipoArchivo): Promise<Elegido[]> {
   const { default: JSZip } = await import("jszip");
   const z = await JSZip.loadAsync(zip);
   const salida: Elegido[] = [];
   for (const e of Object.values(z.files)) {
     const nombre = e.name.split("/").pop() || "";
-    const tipo = MIME_POR_EXTENSION[nombre.split(".").pop()?.toLowerCase() || ""];
+    const tipo = tipoArchivo === "estado" && /\.xlsx$/i.test(nombre)
+      ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      : MIME_POR_EXTENSION[nombre.split(".").pop()?.toLowerCase() || ""];
     // "._x.jpg" / "__MACOSX": basura que agrega la Mac al comprimir.
     if (e.dir || !tipo || nombre.startsWith("._") || e.name.startsWith("__MACOSX")) continue;
     const archivo = new File([await e.async("blob")], nombre, { type: tipo });
@@ -335,7 +337,7 @@ export default function ConciliacionBinance({
       const json = await res.json().catch(() => ({ error: `El servidor respondió ${res.status}` }));
       if (json.success && json.estado) {
         return json.yaEstaba
-          ? { nombre, ok: true, texto: "Esta captura ya estaba cargada (no se volvió a leer)" }
+          ? { nombre, ok: true, texto: "Este archivo ya estaba cargado" }
           : {
               nombre,
               ok: true,
@@ -364,7 +366,7 @@ export default function ConciliacionBinance({
 
   /**
    * Sube los archivos elegidos (o los de la carpeta) varios a la vez. De una
-   * carpeta solo se suben fotos y PDF; lo demas se cuenta como ignorado. Un .zip
+   * carpeta se suben fotos, PDF y, para el estado de cuenta, Excel. Un .zip
    * (la carpeta de Google Drive descargada) se abre aca y se sube lo de adentro.
    */
   const subir = async (archivos: FileList | null, tipo: TipoArchivo) => {
@@ -372,14 +374,14 @@ export default function ConciliacionBinance({
     const todos = [...archivos];
     const zips = todos.filter(esZip);
     const lista: Elegido[] = todos
-      .filter((f) => TIPOS_ARCHIVO.has(f.type))
+      .filter((f) => TIPOS_ARCHIVO.has(f.type) || (tipo === "estado" && /\.xlsx$/i.test(f.name)))
       .map((f) => ({ archivo: f, nombre: f.name, carpeta: carpetaDe(f.webkitRelativePath) }));
+    setIgnorados(todos.length - zips.length - lista.length);
     try {
-      for (const z of zips) lista.push(...(await abrirZip(z)));
+      for (const z of zips) lista.push(...(await abrirZip(z, tipo)));
     } catch {
       setError("No se pudo abrir el .zip");
     }
-    setIgnorados(todos.length - zips.length - todos.filter((f) => TIPOS_ARCHIVO.has(f.type)).length);
     await subirLista(lista, tipo);
   };
 
@@ -648,7 +650,7 @@ export default function ConciliacionBinance({
               <span className="text-emerald-700">{subidas.filter((s) => s.ok).length} cargados</span> ·{" "}
               <span className="text-red-700">{subidas.filter((s) => !s.ok).length} con error</span>
               {ignorados > 0 && (
-                <span className="text-gray-500"> · {ignorados} ignorados (no son fotos ni PDF)</span>
+                <span className="text-gray-500"> · {ignorados} de formato no admitido</span>
               )}
             </p>
             {!subiendo && subidas.some((s) => !s.ok) && (
@@ -686,7 +688,7 @@ export default function ConciliacionBinance({
 
       {datos?.errorBinance && (
         <Aviso>
-          Esta semana no tiene estado de cuenta: súbelo con «Subir estado de cuenta» (capturas o PDF de los movimientos
+          Esta semana no tiene estado de cuenta: súbelo con «Subir estado de cuenta» (capturas, PDF o Excel de los movimientos
           de Binance Pay) para conciliar. La consulta directa a Binance tampoco respondió ({datos.errorBinance}).
         </Aviso>
       )}
@@ -702,7 +704,7 @@ export default function ConciliacionBinance({
         ref={inputEstado}
         type="file"
         multiple
-        accept="image/jpeg,image/png,image/webp,application/pdf"
+        accept="image/jpeg,image/png,image/webp,application/pdf,.xlsx"
         className="hidden"
         onChange={(e) => subir(e.target.files, "estado")}
       />
@@ -1208,7 +1210,7 @@ export default function ConciliacionBinance({
                     className="h-9"
                     disabled={!!subiendo}
                     onClick={() => carpetaEstado.current?.click()}
-                    title="Elegir una carpeta y subir todas sus capturas y PDF"
+                    title="Elegir una carpeta con capturas, PDF o Excel"
                   >
                     <FolderUp className="h-4 w-4 mr-2" />
                     Carpeta
@@ -1216,6 +1218,9 @@ export default function ConciliacionBinance({
                 </div>
               </CardHeader>
               <CardContent className="overflow-x-auto">
+                <p className="mb-3 text-sm text-muted-foreground">
+                  Puedes subir el reporte Excel de pagos recibidos (.xlsx). Las hojas «Anexo» quedan fuera de la carga.
+                </p>
                 <Table>
                   <TableHeader>
                     <TableRow>
