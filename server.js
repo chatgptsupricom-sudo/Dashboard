@@ -115,6 +115,28 @@ function salasMercancia(sesion) {
   return rol === "almacen" ? [`mercancia_${cids}`, `almacen_${cids}`] : [`mercancia_${cids}`];
 }
 
+// Sala del inventario fisico (lib/inventario-fisico/datos.ts, `avisar`):
+// el aviso solo dice "algo cambio" y cada pantalla vuelve a pedir lo suyo
+// con su sesion. superadmin escucha `inventario_todas`; quien dirige
+// (Gerente de Operaciones) y quien cuenta (Almacen) escuchan los de su sede.
+// Mientras la seccion se desarrolla solo escuchan estos correos: copia de
+// CORREOS_EN_DESARROLLO de lib/inventario-fisico/tipos.ts (las dos listas
+// iguales, lo revisa scripts/check-inventario-fisico.cjs).
+const CORREOS_INVENTARIO_EN_DESARROLLO = ["lino@supricom.com.ve"];
+
+function salasInventario(sesion) {
+  if (CORREOS_INVENTARIO_EN_DESARROLLO.length) {
+    const correo = String(sesion?.email || "").toLowerCase().trim();
+    return correo && CORREOS_INVENTARIO_EN_DESARROLLO.includes(correo) ? ["inventario_todas"] : [];
+  }
+  const rol = String(sesion?.role || "").toLowerCase().trim();
+  if (rol === "superadmin") return ["inventario_todas"];
+  if (rol !== "gerente de operaciones" && rol !== "almacen") return [];
+  const cids = Number(sesion?.cids);
+  if (!Number.isFinite(cids) || cids <= 0) return [];
+  return [`inventario_${cids}`];
+}
+
 app.prepare().then(() => {
   const httpServer = createServer((req, res) => handle(req, res));
 
@@ -137,7 +159,7 @@ app.prepare().then(() => {
     // Mercancia en vivo: la sala se resuelve al conectar, sin que el cliente
     // pida nada — asi el listado, el detalle y los dashboards se enteran de
     // una carga o una verificacion sin recargar la pagina.
-    const salas = salasMercancia(sesion);
+    const salas = [...salasMercancia(sesion), ...salasInventario(sesion)];
     if (salas.length) {
       socket.join(salas);
       console.log(`Socket ${socket.id} unido a sala(s) ${salas.join(", ")}`);

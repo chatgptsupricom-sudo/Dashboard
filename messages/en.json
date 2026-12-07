@@ -258,7 +258,8 @@
     "almacen_recepcion": "Reception (packing list)",
     "recepcion_packing": "Packing lists",
     "llegadas": "Packing List",
-    "almacen_actas_rma": "RMA receipt signatures"
+    "almacen_actas_rma": "RMA receipt signatures",
+    "inventario_fisico": "Physical inventory"
   },
   "rma": {
     "portal_warranty": "Warranty when reported",
