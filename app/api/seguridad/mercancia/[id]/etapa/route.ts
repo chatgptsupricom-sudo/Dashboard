@@ -44,6 +44,7 @@ import {
 import { faltaMigracion, sincronizarSeriales } from "@/lib/seguridad/seriales";
 import { firmasDeActa } from "@/lib/seguridad/firmas";
 import { pickingValidado, validarPickingEnOdoo } from "@/lib/seguridad/validarOdoo";
+import { CODIGO_CONGELADO, errorSiCongelaPicking } from "@/lib/inventario-fisico/congelamiento";
 import { unidadEnTaller } from "@/lib/mantenimiento/datos";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -491,6 +492,9 @@ async function ejecutar(
           }
           console.warn(`[egreso ${id}] ${mensajeOdoo} (por ${quien})`);
         } catch (e: any) {
+          if (e?.codigo === CODIGO_CONGELADO) {
+            return NextResponse.json({ error: `No pasó a Seguridad. ${e.message}`, codigo: CODIGO_CONGELADO }, { status: 409 });
+          }
           console.error(`[egreso ${id}] no se pudo validar en Odoo al pasar al porton:`, e?.message || e);
           return NextResponse.json(
             {
@@ -735,6 +739,9 @@ async function ejecutar(
               : `La orden ${mov.odoo_picking_name} ya estaba validada en Odoo.`;
           console.warn(`[egreso ${id}] ${mensajeOdoo} (por ${quien})`);
         } catch (e: any) {
+          if (e?.codigo === CODIGO_CONGELADO) {
+            return NextResponse.json({ error: `No se aprobó. ${e.message}`, codigo: CODIGO_CONGELADO }, { status: 409 });
+          }
           console.error(`[egreso ${id}] no se pudo validar en Odoo:`, e?.message || e);
           return NextResponse.json(
             {
@@ -745,6 +752,12 @@ async function ejecutar(
           );
         }
       } else if (despachar && mov.odoo_picking_id) {
+        // Sin validar en Odoo tampoco sale del Central congelado: si no, el
+        // conteo no la encuentra y Odoo todavía la tiene.
+        const congelado = await errorSiCongelaPicking(Number(mov.odoo_picking_id));
+        if (congelado) {
+          return NextResponse.json({ error: `No salió. ${congelado}`, codigo: CODIGO_CONGELADO }, { status: 409 });
+        }
         mensajeOdoo = `Salió con novedades: la orden ${mov.odoo_picking_name} NO se validó en Odoo. Valídala allá con las cantidades que salieron.`;
       }
 

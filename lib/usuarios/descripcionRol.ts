@@ -9,6 +9,7 @@
  * viejos); `node scripts/check-descripcion-rol.cjs` avisa cuáles faltan.
  */
 import { UserRole, rolePermissions } from "@/lib/types";
+import { seccionEnDesarrollo } from "@/lib/inventario-fisico/tipos";
 
 type Area =
   | "General"
@@ -180,6 +181,11 @@ export const SECCIONES: Record<string, Seccion> = {
   almacen_unidades: { area: "Almacén y Seguridad", nombre: "Unidades", detalle: "los camiones de la empresa" },
   almacen_mantenimiento: { area: "Almacén y Seguridad", nombre: "Mantenimiento", detalle: "el mantenimiento de camiones y montacargas" },
   almacen_actas_rma: { area: "Almacén y Seguridad", nombre: "Actas de RMA", detalle: "las actas de entrada y salida de equipos de RMA" },
+  inventario_fisico: {
+    area: "Almacén y Seguridad",
+    nombre: "Inventario físico",
+    detalle: "dirigir el inventario físico del Central de Valencia: registro por QR, grupos, reparto por marca, corte de Odoo y el avance del conteo en vivo",
+  },
 
   // RMA
   rma: { area: "Servicio Técnico (RMA)", nombre: "Servicio técnico", detalle: "los casos de RMA" },
@@ -251,6 +257,8 @@ export function describirRol(nombreRol: string | null | undefined): DescripcionR
   const porArea = new Map<Area, { nombre: string; detalle: string }[]>();
   const vistos = new Set<string>();
   for (const id of rolePermissions[rol].sections) {
+    // El inventario físico, mientras se desarrolla, no lo ve nadie del rol.
+    if (id.startsWith("inventario_fisico") && seccionEnDesarrollo()) continue;
     const s = SECCIONES[id];
     if (!s) continue;
     const clave = `${s.area}|${s.nombre}`;

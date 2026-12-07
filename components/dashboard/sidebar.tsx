@@ -3,6 +3,7 @@
 import { useAuthStore } from "@/lib/stores/auth.store";
 import { cidsEnPantalla } from "@/lib/adminleads/sucursal";
 import { puedeVerRotacion } from "@/lib/rotacion-inventario/acceso";
+import { puedeEntrarInventario, seccionEnDesarrollo } from "@/lib/inventario-fisico/tipos";
 import { rolePermissions, UserRole } from "@/lib/types";
 import { esRolBI } from "@/lib/auth/inteligenciaNegocio";
 import { esRolMarketingElectro } from "@/lib/auth/marketingElectro";
@@ -50,6 +51,7 @@ import {
   Container,
   ChevronDown,
   ClipboardList,
+  ClipboardCheck,
   CreditCard,
   DollarSign,
   FileSearch,
@@ -468,6 +470,11 @@ export function Sidebar({
     { id: "almacen_mantenimiento", label: t("almacen_mantenimiento"), icon: Wrench, slug: "/seguridad/mercancia/mantenimiento", absoluteHref: true },
     // Almacén firma su parte (opcional) de las actas de RMA desde su panel.
     { id: "almacen_actas_rma", label: t("almacen_actas_rma"), icon: FileText, slug: "/seguridad/mercancia/actas-rma", absoluteHref: true },
+    // Inventario físico del Central de Valencia (lib/inventario-fisico): lo
+    // dirige el Gerente de Operaciones; los que cuentan entran con el QR de la
+    // jornada, sin usuario del panel. Quién lo ve lo decide
+    // puedeEntrarInventario (abajo), no cidsOnly.
+    { id: "inventario_fisico", label: t("inventario_fisico"), icon: ClipboardCheck, slug: "/inventario-fisico", absoluteHref: true },
     // Seguridad vive en /seguridad, fuera del dashboard, igual que RMA. Se
     // llega desde el panel en vez de por un subdominio propio.
     { id: "rma_nota_credito", label: t("nota_credito"), icon: FileText, slug: "/rma/nota-credito", absoluteHref: true },
@@ -655,11 +662,22 @@ export function Sidebar({
       userRole?.toLowerCase().trim() === "vendedor") &&
     (user as any).activo === 0;
 
+  // Inventario físico: por rol y sede (Gerente de Operaciones de Valencia) y,
+  // mientras se desarrolla, solo los correos de CORREOS_EN_DESARROLLO, con
+  // cualquier rol (lib/inventario-fisico/tipos.ts).
+  const idsInventarioFisico = ["inventario_fisico"];
+  const veInventarioFisico = (_id: string) => puedeEntrarInventario(userRole, userCids, user?.email);
+  const seccionPermitida = (id: string) =>
+    idsInventarioFisico.includes(id)
+      ? veInventarioFisico(id) &&
+        (allowedSections.includes(id) || (seccionEnDesarrollo() && !soloSecciones && userRole !== "superAdmin"))
+      : allowedSections.includes(id);
+
   // Filtramos los items base
   const availableItems = menuItems
     .filter(
       (item) =>
-        allowedSections.includes(item.id) &&
+        seccionPermitida(item.id) &&
         ((item as any).adminLeadsOnly ? (userRole === "adminLeads" || userRole === "superAdmin" || esRolMarketingContenido(userRole)) : true) &&
         // cidsOnly: el item se oculta si el rol tiene un cids asignado que no
         // coincide. superAdmin (sin cids) siempre lo ve.
@@ -1335,6 +1353,9 @@ export function Sidebar({
                         { label: t("almacen_unidades"), href: `/${locale}/seguridad/mercancia/unidades` },
                         { label: t("almacen_mantenimiento"), href: `/${locale}/seguridad/mercancia/mantenimiento` },
                         { label: t("almacen_actas_rma"), href: `/${locale}/seguridad/mercancia/actas-rma` },
+                        ...(veInventarioFisico("inventario_fisico")
+                          ? [{ label: t("inventario_fisico"), href: `/${locale}/inventario-fisico` }]
+                          : []),
                       ].map((sub, index) => {
                         const isSubActive = pathname.startsWith(sub.href);
                         return (
