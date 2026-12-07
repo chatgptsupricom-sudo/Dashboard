@@ -277,20 +277,33 @@ async function pendientesDelDiario(cuenta: CuentaBanco): Promise<number[]> {
 async function diariosPorCuentaPendiente(cuenta: CuentaBanco) {
   const ctx = { allowed_company_ids: [cuenta.sede] };
   const bancos = await cuentasBancarias([cuenta.sede]);
-  const [metodos, empresa] = await Promise.all([
+  const [metodos, empresa, diariosBanco] = await Promise.all([
     callOdooRPCEstricto<any[]>("account.payment.method.line", "search_read",
       [[["journal_id.company_id", "=", cuenta.sede], ["journal_id.type", "=", "bank"]]],
       { fields: ["journal_id", "payment_account_id"], context: ctx }),
     bancos.some((b) => !b.moneda) || !cuenta.moneda
       ? callOdooRPCEstricto<any[]>("res.company", "read", [[cuenta.sede]], { fields: ["currency_id"], context: ctx })
       : [],
+    callOdooRPCEstricto<any[]>("account.journal", "search_read",
+      [[["company_id", "=", cuenta.sede], ["type", "=", "bank"]]], { fields: ["default_account_id"], context: ctx }),
   ]);
   const monedaEmpresa = String(empresa?.[0]?.currency_id?.[1] || "");
   const bancosPorId = new Map(bancos.map((b) => [b.id, { id: b.id, moneda: b.moneda || monedaEmpresa }]));
+  // Un diario sin extractos que lleva a la misma cuenta del banco que uno del panel es ese banco con otro nombre
+  // (Caracas: «Deposito / Transferencia Banesco» = Banesco 3049, los dos con 1.01.02.002 y 1.01.02.002R).
+  const cuentaDeDiario = new Map<number, number>();
+  for (const d of diariosBanco || []) if (d.default_account_id) cuentaDeDiario.set(d.id, d.default_account_id[0]);
+  const bancoPorCuenta = new Map<number, number>();
+  for (const b of bancos) {
+    const c = cuentaDeDiario.get(b.id);
+    if (c) bancoPorCuenta.set(c, b.id);
+  }
   const diarios = new Map<number, { id: number; moneda: string; disponibleEnPanel: boolean }[]>();
   for (const metodo of metodos || []) {
-    const diarioId = metodo.journal_id?.[0];
     const pendiente = metodo.payment_account_id?.[0];
+    const propio = metodo.journal_id?.[0];
+    const alias = bancoPorCuenta.get(cuentaDeDiario.get(propio) ?? 0);
+    const diarioId = bancosPorId.has(propio) ? propio : alias ?? propio;
     if (!diarioId || !pendiente) continue;
     // Un diario sin extractos puede ser el origen del cobro, pero no el banco de destino.
     const banco = bancosPorId.get(diarioId);
