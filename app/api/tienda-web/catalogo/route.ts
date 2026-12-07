@@ -7,7 +7,8 @@ import { SEDES_TIENDA } from "@/lib/tienda-web/tipos";
  * GET /api/tienda-web/catalogo?sede=valencia|caracas|panama
  *
  * Endpoint PÚBLICO (sin sesión) de la tienda web (odoo/landing): los productos publicados en la web
- * con categoría, marca y si hay existencia en el almacén principal de la sede (`d`: 1/0). No devuelve
+ * con categoría, marca y si hay existencia en el almacén principal de la sede (`d`: 1/0); sin los que no tienen
+ * existencia ni precio en la lista de la sede (`catalogoTienda`). No devuelve
  * precios, costos ni cantidades: no agregarlos, todo lo que sale de aquí queda expuesto.
  */
 export async function GET(request: Request) {

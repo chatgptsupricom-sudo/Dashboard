@@ -24,9 +24,13 @@ import {
   montoPorNotaBancaribe,
   celular58,
   mismaReferencia,
+  esOtroSerialBancaribe,
   ajustePermitido,
   destinoPorApunte,
   saldosDelMes,
+  parejasDevueltas,
+  posiblesDuplicados,
+  aTasaUno,
   type ApunteDeCobro,
   type ComprobanteBanco,
   type EstadoLeido,
@@ -273,24 +277,39 @@ async function pendientesDelDiario(cuenta: CuentaBanco): Promise<number[]> {
 async function diariosPorCuentaPendiente(cuenta: CuentaBanco) {
   const ctx = { allowed_company_ids: [cuenta.sede] };
   const bancos = await cuentasBancarias([cuenta.sede]);
-  const [metodos, empresa] = await Promise.all([
+  const [metodos, empresa, diariosBanco] = await Promise.all([
     callOdooRPCEstricto<any[]>("account.payment.method.line", "search_read",
-      [[["journal_id", "in", bancos.map((b) => b.id)]]],
+      [[["journal_id.company_id", "=", cuenta.sede], ["journal_id.type", "=", "bank"]]],
       { fields: ["journal_id", "payment_account_id"], context: ctx }),
     bancos.some((b) => !b.moneda) || !cuenta.moneda
       ? callOdooRPCEstricto<any[]>("res.company", "read", [[cuenta.sede]], { fields: ["currency_id"], context: ctx })
       : [],
+    callOdooRPCEstricto<any[]>("account.journal", "search_read",
+      [[["company_id", "=", cuenta.sede], ["type", "=", "bank"]]], { fields: ["default_account_id"], context: ctx }),
   ]);
   const monedaEmpresa = String(empresa?.[0]?.currency_id?.[1] || "");
   const bancosPorId = new Map(bancos.map((b) => [b.id, { id: b.id, moneda: b.moneda || monedaEmpresa }]));
-  const diarios = new Map<number, { id: number; moneda: string }[]>();
+  // Un diario sin extractos que lleva a la misma cuenta del banco que uno del panel es ese banco con otro nombre
+  // (Caracas: «Deposito / Transferencia Banesco» = Banesco 3049, los dos con 1.01.02.002 y 1.01.02.002R).
+  const cuentaDeDiario = new Map<number, number>();
+  for (const d of diariosBanco || []) if (d.default_account_id) cuentaDeDiario.set(d.id, d.default_account_id[0]);
+  const bancoPorCuenta = new Map<number, number>();
+  for (const b of bancos) {
+    const c = cuentaDeDiario.get(b.id);
+    if (c) bancoPorCuenta.set(c, b.id);
+  }
+  const diarios = new Map<number, { id: number; moneda: string; disponibleEnPanel: boolean }[]>();
   for (const metodo of metodos || []) {
-    const banco = bancosPorId.get(metodo.journal_id?.[0]);
     const pendiente = metodo.payment_account_id?.[0];
-    if (!banco || !pendiente) continue;
+    const propio = metodo.journal_id?.[0];
+    const alias = bancoPorCuenta.get(cuentaDeDiario.get(propio) ?? 0);
+    const diarioId = bancosPorId.has(propio) ? propio : alias ?? propio;
+    if (!diarioId || !pendiente) continue;
+    // Un diario sin extractos puede ser el origen del cobro, pero no el banco de destino.
+    const banco = bancosPorId.get(diarioId);
     const grupo = diarios.get(pendiente) ?? [];
-    if (grupo.some((b) => b.id === banco.id)) continue;
-    grupo.push(banco);
+    if (grupo.some((b) => b.id === diarioId)) continue;
+    grupo.push({ id: diarioId, moneda: banco?.moneda ?? "", disponibleEnPanel: !!banco });
     diarios.set(pendiente, grupo);
   }
   const pendientes = [...diarios].filter(([, bancos]) => bancos.some((b) => b.id === cuenta.id)).map(([id]) => id);
@@ -354,7 +373,7 @@ async function pagosOdoo(cuenta: CuentaBanco, desde: string, hasta: string): Pro
           ["date", "<=", hasta],
         ],
       ],
-      { fields: ["name", "date", "partner_id", "ref", "is_matched", ...camposCobroDiario], context: ctx },
+      { fields: ["name", "date", "partner_id", "ref", "is_matched", "amount_company_currency_signed", ...camposCobroDiario], context: ctx },
     ),
     pendientes.length
     ? callOdooRPCEstricto<any[]>(
@@ -372,7 +391,7 @@ async function pagosOdoo(cuenta: CuentaBanco, desde: string, hasta: string): Pro
             ["date", "<=", hasta],
           ],
         ],
-        { fields: ["move_id", "date", "amount_currency", "partner_id", "name", "ref", "currency_id", "journal_id"], context: ctx },
+        { fields: ["move_id", "date", "amount_currency", "balance", "amount_residual", "amount_residual_currency", "partner_id", "name", "ref", "currency_id", "journal_id"], context: ctx },
       )
     : [],
   ]);
@@ -391,6 +410,7 @@ async function pagosOdoo(cuenta: CuentaBanco, desde: string, hasta: string): Pro
         ref: String(p.ref || ""),
         conciliado: destino?.apunte.reconciled ?? !!p.is_matched,
         admiteCruceExtendido: !!moneda && p.currency_id?.[1] === moneda,
+        usd: Number(p.amount_company_currency_signed) || 0,
       }];
     }),
     ...(apuntes || []).map((a) => ({
@@ -403,6 +423,11 @@ async function pagosOdoo(cuenta: CuentaBanco, desde: string, hasta: string): Pro
       conciliado: false,
       admiteCruceExtendido: !!moneda && a.currency_id?.[1] === moneda && a.journal_id?.[0] === cuenta.id,
       asientoId: Array.isArray(a.move_id) ? Number(a.move_id[0]) : undefined,
+      usd: Number(a.balance) || 0,
+      residualRedondeo: moneda && a.currency_id?.[1] === moneda && Number(a.amount_residual) === 0
+        && Math.abs(Number(a.amount_residual_currency)) === 0.01 && Math.abs(Number(a.amount_currency)) > 0.01
+        ? Number(a.amount_residual_currency)
+        : undefined,
     })),
   ];
 }
@@ -412,6 +437,50 @@ async function pagosOdoo(cuenta: CuentaBanco, desde: string, hasta: string): Pro
  * habia sumado por dia, anuladas por duplicadas) seguia emparejando su movimiento como «ya estaba en Odoo».
  */
 const SOLO_PUBLICADAS = [["move_id.state", "=", "posted"]];
+
+/** Solo atribuye un residual si Odoo lo vincula directamente a una línea conciliada del extracto visible. */
+async function residualesEnExtracto(cuenta: CuentaBanco, pagos: PagoOdoo[], lineas: ReadonlyMap<number, string>) {
+  const candidatos = new Map(pagos.filter((p) => p.id < 0 && p.residualRedondeo !== undefined).map((p) => [-p.id, p]));
+  const resultado = new Map<number, string>();
+  if (!candidatos.size || !lineas.size) return resultado;
+
+  const context = { allowed_company_ids: [cuenta.sede] };
+  const ids = [...candidatos.keys()];
+  const parciales = await callOdooRPCEstricto<{
+    debit_move_id: [number, string];
+    credit_move_id: [number, string];
+    debit_amount_currency: number;
+    credit_amount_currency: number;
+  }[]>("account.partial.reconcile", "search_read", [["|", ["debit_move_id", "in", ids], ["credit_move_id", "in", ids]]], {
+    fields: ["debit_move_id", "credit_move_id", "debit_amount_currency", "credit_amount_currency"],
+    context,
+  });
+  const contras = new Map<number, Set<number>>();
+  for (const parcial of parciales || []) {
+    const debito = parcial.debit_move_id[0];
+    const credito = parcial.credit_move_id[0];
+    const pares = [[debito, credito, parcial.debit_amount_currency], [credito, debito, parcial.credit_amount_currency]];
+    for (const [origen, contra, aplicado] of pares) {
+      if (!candidatos.has(origen) || !aplicado) continue;
+      const grupo = contras.get(origen) ?? new Set<number>();
+      grupo.add(contra);
+      contras.set(origen, grupo);
+    }
+  }
+  const idsContra = [...new Set([...contras.values()].flatMap((grupo) => [...grupo]))];
+  if (!idsContra.length) return resultado;
+  const apuntesBanco = await callOdooRPCEstricto<{ id: number; statement_line_id: [number, string] }[]>(
+    "account.move.line", "search_read",
+    [[["id", "in", idsContra], ["company_id", "=", cuenta.sede], ["statement_line_id", "in", [...lineas.keys()]]]],
+    { fields: ["statement_line_id"], context },
+  );
+  const movimientoPorApunte = new Map((apuntesBanco || []).map((a) => [a.id, lineas.get(a.statement_line_id[0])!]));
+  for (const [origen, grupo] of contras) {
+    const movimientos = new Set([...grupo].map((id) => movimientoPorApunte.get(id)).filter((mov) => mov !== undefined));
+    if (movimientos.size === 1) resultado.set(-origen, [...movimientos][0]);
+  }
+  return resultado;
+}
 
 // ---------- Estado de cuenta ----------
 
@@ -1163,10 +1232,11 @@ export async function amarrarPago(cuenta: CuentaBanco, movimiento: string, pagoI
  * "Comisiones Bancarias" (su 6.07.01.001 es "Debitos Bancarios"). IGTF: Valencia
  * "Gastos De IGTF", Caracas "Comision de IGTF - gastos".
  */
-const SUGERIDAS: Record<number, Partial<Record<"comision" | "igtf", string>>> = {
-  9: { comision: "6.07.01.002", igtf: "6.06.01.014" },
-  10: { comision: "6.07.01.001", igtf: "6.07.01.004" },
-  7: { comision: "6.07.01.001" },
+const SUGERIDAS: Record<number, Partial<Record<"comision" | "igtf" | "intereses", string>>> = {
+  // Intereses: las que ya usaban en Odoo (Caracas 8.01.1.004 «Ingreso Por Intereses y Rendimientos (BANCOS)»).
+  9: { comision: "6.07.01.002", igtf: "6.06.01.014", intereses: "4.03.01.002" },
+  10: { comision: "6.07.01.001", igtf: "6.07.01.004", intereses: "8.01.1.004" },
+  7: { comision: "6.07.01.001", intereses: "4.03.01.002" },
 };
 
 export type CuentaContable = { id: number; codigo: string; nombre: string };
@@ -1716,7 +1786,7 @@ export async function conciliarEnOdoo(
     if (!c) return { error: "Esa cuenta contable no es de la sede o no se puede usar de contrapartida" };
     cuentaId = c.id;
     detalle = `${c.codigo} ${c.nombre}`;
-    if (cuentaSugerida({ monto, descripcion: mov.descripcion, referencia: mov.referencia }) === "comision") {
+    if (monto < 0 && cuentaSugerida({ monto, descripcion: mov.descripcion, referencia: mov.referencia }) === "comision") {
       // Antes se sumaban las comisiones del mes en un asiento contra Pagos Pendientes: con ese asiento abierto,
       // registrar cada comision a gasto lo duplica. Hay que revertirlo en Odoo primero.
       const metodos = await leer("account.payment.method.line", [["journal_id", "=", cuenta.id]], ["payment_account_id"]);
@@ -1795,19 +1865,38 @@ export async function conciliarEnOdoo(
   if (enBolivares && !tasa) return { error: `No se encontró la tasa para el ${mov.fecha}` };
 
   const importId = `panel-${huellaMov}`;
-  let linea = (await leer("account.bank.statement.line", [["unique_import_id", "=", importId]], ["move_id"]))[0];
+  let linea = (await leer("account.bank.statement.line", [["unique_import_id", "=", importId]], ["move_id", "state"]))[0];
+  // Una linea del panel que cancelaron en Odoo no cuenta: se le libera el unique_import_id para crear otra
+  // (Caracas, REGIO/2026/00909, +3.000 del 04/11, cancelada y el panel la seguia dando por conciliada, dic-2026).
+  if (linea && linea.state !== "posted") {
+    await rpc(cuenta.sede, "account.bank.statement.line", "write", [[linea.id], { unique_import_id: `${importId}-anulada-${linea.id}` }], {
+      context: ctx,
+    });
+    linea = undefined;
+  }
   // Si la linea ya existe es un reintento: lo que falta es solo conciliar (o nada).
   if (!linea) {
     if (errorPendiente) return { error: errorPendiente };
     // Ya hay en Odoo una linea del mismo dia y monto que no es de otro movimiento del estado de cuenta: creada a mano,
     // importada o por el panel con un estado de cuenta que se borro. Crear otra la duplicaria.
     const ligadas = await lineasLigadas(cuenta.id);
-    const importada = (
+    const candidatas = (
       await leer("account.bank.statement.line", [["journal_id", "=", cuenta.id], ["date", "=", mov.fecha], ["amount", "=", monto], ...SOLO_PUBLICADAS], [
         "move_id",
         "unique_import_id",
+        "ref",
       ])
-    ).find((l) => !ligadas.has(l.id));
+    ).filter((l) => !ligadas.has(l.id));
+    const serialActual = String(mov.referencia || "").trim();
+    const otrosSeriales = new Set<string>();
+    if (esBancaribe(cuenta) && candidatas.length && serialActual) {
+      const otras = await query(
+        "SELECT DISTINCT referencia FROM banco_movimientos WHERE journal_id = ? AND fecha = ? AND monto = ? AND huella <> ?",
+        [cuenta.id, mov.fecha, monto, huellaMov],
+      );
+      for (const fila of otras.rows) otrosSeriales.add(String(fila.referencia || "").trim());
+    }
+    const importada = candidatas.find((l) => !esOtroSerialBancaribe(serialActual, String(l.ref || "").trim(), otrosSeriales));
     if (importada) {
       const delPanel = String(importada.unique_import_id || "").startsWith("panel-");
       return {
@@ -1947,7 +2036,7 @@ export async function lineasViejasOdoo(cuenta: CuentaBanco, inicio: string, fin:
   const lineas = await leer(
     "account.bank.statement.line",
     [["journal_id", "=", cuenta.id], ["date", ">=", inicio], ["date", "<=", fin], ["unique_import_id", "not ilike", "panel-"], ...SOLO_PUBLICADAS],
-    ["date", "amount", "payment_ref", "is_reconciled", "move_id"],
+    ["date", "amount", "payment_ref", "ref", "is_reconciled", "move_id"],
   );
   if (!lineas.length) return [];
   const movesIds = lineas.map((l) => l.move_id[0]);
@@ -1974,7 +2063,7 @@ export async function lineasViejasOdoo(cuenta: CuentaBanco, inicio: string, fin:
     [cuenta.id, inicio, fin],
   );
   const delPanel = emparejarViejas(
-    lineas.map((l) => ({ id: l.id, fecha: String(l.date), monto: Number(l.amount) || 0, ref: String(l.payment_ref || "") })),
+    lineas.map((l) => ({ id: l.id, fecha: String(l.date), monto: Number(l.amount) || 0, ref: String((esBancaribe(cuenta) && l.ref) || l.payment_ref || "") })),
     rows.map((r: any) => ({ fecha: r.fecha, monto: Number(r.monto), referencia: String(r.referencia || "") })),
   );
 
@@ -2355,14 +2444,14 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
     pagosOdoo(cuenta, sumarDias(inicio, -DIAS_CRUCE_EXACTO), sumarDias(fin, DIAS_CRUCE_EXACTO)),
     query("SELECT huella, st_line_id, detalle, aprobado_por, created_at FROM banco_conciliaciones WHERE journal_id = ?", [cuenta.id]),
   ]);
-  // Solo las lineas que siguen en Odoo (alguien pudo romper la conciliacion y borrarla alla).
+  // Solo las lineas que siguen publicadas en Odoo (alguien pudo romper la conciliacion y borrarla o cancelarla alla).
   const enSemanaHuellas = new Set(movs.rows.map((r: any) => r.huella));
   const filasConc = concs.rows.filter((r: any) => enSemanaHuellas.has(r.huella));
   const idsLinea = filasConc.map((r: any) => Number(r.st_line_id));
   // id de la linea -> si ya esta conciliada (una "sin conciliar" pudo terminarse en Odoo) y su asiento.
   const vivas = new Map<number, { conciliada: boolean; asientoId: number; asiento: string }>(
     idsLinea.length
-      ? ((await callOdooRPCEstricto<any[]>("account.bank.statement.line", "search_read", [[["id", "in", idsLinea]]], {
+      ? ((await callOdooRPCEstricto<any[]>("account.bank.statement.line", "search_read", [[["id", "in", idsLinea], ...SOLO_PUBLICADAS]], {
           fields: ["is_reconciled", "move_id"],
           context: { allowed_company_ids: [cuenta.sede] },
         })) || []).map((l) => [
@@ -2403,7 +2492,6 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
     monto: Number(r.monto),
     saldo: r.saldo === null ? null : Number(r.saldo),
   }));
-  const pagos = pagosAmpliados.filter((p) => p.fecha >= desde && p.fecha <= hasta);
   const excelIds = new Set(estados.rows.filter((e: any) => esExcel(e.archivo_nombre)).map((e: any) => e.id));
   const recortados = new Map<number, Movimiento[]>();
   for (const [i, m] of movimientos.entries()) {
@@ -2470,12 +2558,12 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
         "account.bank.statement.line",
         "search_read",
         [[["journal_id", "=", cuenta.id], ["date", ">=", sumarDias(desde, -3)], ["date", "<=", sumarDias(hasta, 3)], ...SOLO_PUBLICADAS]],
-        { fields: ["date", "amount", "payment_ref", "is_reconciled", "move_id", "unique_import_id"], context: { allowed_company_ids: [cuenta.sede] } },
+        { fields: ["date", "amount", "payment_ref", "ref", "is_reconciled", "move_id", "unique_import_id"], context: { allowed_company_ids: [cuenta.sede] } },
       )) || []
     ).filter((l) => !ligadas.has(l.id));
     const porId = new Map(lineas.map((l) => [l.id, l]));
     const pares = emparejarViejas(
-      lineas.map((l) => ({ id: l.id, fecha: String(l.date), monto: Number(l.amount) || 0, ref: String(l.payment_ref || "") })),
+      lineas.map((l) => ({ id: l.id, fecha: String(l.date), monto: Number(l.amount) || 0, ref: String((esBancaribe(cuenta) && l.ref) || l.payment_ref || "") })),
       sinLinea.map((m) => ({ id: m.id, fecha: m.fecha, monto: m.monto, referencia: m.referencia })),
     );
     const lineaDeMov = new Map([...pares].map(([lineaId, mov]) => [mov.id, porId.get(lineaId)]));
@@ -2496,7 +2584,22 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
     }
   }
   const yaConciliados = new Set([...conciliadoEnOdoo].filter(([, linea]) => linea.conciliada).map(([id]) => id));
-  const cruce = cruzarBanco(movimientos, pagos, comprobantes, manuales, cubierto, yaConciliados, pagosAmpliados);
+  const lineasConciliadas = new Map([...conciliadoEnOdoo].filter(([id]) => yaConciliados.has(id)).map(([id, linea]) => [linea.stLineId, id]));
+  const residuales = await residualesEnExtracto(cuenta, pagosAmpliados, lineasConciliadas).catch((error) => {
+    console.warn("[bancos] No se pudieron comprobar los residuales de conciliación", error);
+    return new Map<number, string>();
+  });
+  const redondeos = new Map<string, { id: number; asientoId?: number; nombre: string; monto: number }[]>();
+  for (const p of pagosAmpliados) {
+    const movimiento = residuales.get(p.id);
+    if (!movimiento || p.residualRedondeo === undefined) continue;
+    const grupo = redondeos.get(movimiento) ?? [];
+    grupo.push({ id: p.id, asientoId: p.asientoId, nombre: p.nombre, monto: p.residualRedondeo });
+    redondeos.set(movimiento, grupo);
+  }
+  const pagosDisponibles = pagosAmpliados.filter((p) => !residuales.has(p.id));
+  const pagos = pagosDisponibles.filter((p) => p.fecha >= desde && p.fecha <= hasta);
+  const cruce = cruzarBanco(movimientos, pagos, comprobantes, manuales, cubierto, yaConciliados, pagosDisponibles);
 
   const enSemana = (dia: string) => dia >= inicio && dia <= fin;
   // Un cobro ya conciliado en Odoo con la linea de OTRO movimiento no concilia este: sin eso salia «Conciliado» sin
@@ -2523,22 +2626,37 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
         ...m,
         referencia: m.referenciaCompleta || m.referencia,
         odoo: conciliadoEnOdoo.get(m.id) ?? null,
+        redondeos: redondeos.get(m.id) ?? [],
         /** Cuenta que se propone si no tiene cobro/pago (comision, IGTF). */
         sugerida: m.pago ? null : await sugeridaPara(cuenta, m).catch(() => null),
       })),
   );
   const pagosTomados = new Set(cruce.movimientos.flatMap((m) => [m.pago, ...m.otrosPagos]).filter((p) => p).map((p) => p!.id));
   for (const id of cruce.pagosConfirmadosApi) pagosTomados.add(id);
+  // Para que «no esta en Odoo» y «en Odoo y no en el banco» digan por que (ver bancosCruce).
+  const parejas = parejasDevueltas(deLaSemana.filter((m) => !m.pago && !m.odoo));
+  const sinMovimiento = cruce.pagosSinMovimiento.filter((p) => enSemana(p.fecha) && !p.conciliado);
+  const duplicados = posiblesDuplicados(
+    sinMovimiento,
+    deLaSemana.flatMap((m) => {
+      const con = m.odoo?.asiento || m.pago?.nombre;
+      return con ? [{ monto: m.monto, referencia: m.referencia, con }] : [];
+    }),
+  );
+  const enBs = /VEF|VES|BS/i.test(cuenta.moneda || "");
   return {
     /** Meses cerrados de la cuenta (YYYY-MM): sus movimientos ya no se tocan. */
     cerrados: await mesesCerrados(cuenta.id),
     /** La cuenta consulta los comprobantes en el banco (API de Mercantil). */
     mercantil,
     /** Entradas y salidas del periodo; `odoo` = ya pasado a Odoo desde el panel (con o sin conciliar). */
-    movimientos: deLaSemana,
+    movimientos: deLaSemana.map((m) => {
+      const p = parejas.get(m.id);
+      return { ...m, pareja: p ? { id: p.id, fecha: p.fecha, monto: p.monto, referencia: p.referencia } : null };
+    }),
     comprobantes: cruce.comprobantes.filter((c) => enSemana(c.fecha)),
     // Un cobro/pago ya conciliado en Odoo esta en el banco (lo concilio una linea del extracto): no es «en Odoo y no en el banco».
-    pagosSinMovimiento: cruce.pagosSinMovimiento.filter((p) => enSemana(p.fecha) && !p.conciliado),
+    pagosSinMovimiento: sinMovimiento.map((p) => ({ ...p, duplicadoDe: duplicados.get(p.id) ?? null, tasaUno: enBs && aTasaUno(p) })),
     /** Cobros y pagos de Odoo de la ventana que no tomo ningun movimiento: para amarrar a mano. */
     pagosLibres: pagos.filter((p) => !pagosTomados.has(p.id)),
     /** Dias del periodo que no cubre ningun estado de cuenta. */
@@ -2583,7 +2701,7 @@ export async function mesesCerrados(journalId: number): Promise<string[]> {
 async function errorMesCerrado(journalId: number, dia: string): Promise<string | null> {
   const mes = dia.slice(0, 7);
   return (await mesesCerrados(journalId)).includes(mes)
-    ? `${nombreMes(mes)} ya está cerrado en esta cuenta: no se puede modificar (solo el SuperAdmin lo reabre)`
+    ? `${nombreMes(mes)} ya está cerrado en esta cuenta: para modificarlo, reabre el mes indicando el motivo`
     : null;
 }
 
@@ -2953,7 +3071,7 @@ export async function cerrarMes(
   return { ok: true };
 }
 
-/** Reabre un mes cerrado (solo el SuperAdmin, con motivo): la fila queda de historial. */
+/** Reabre un mes cerrado con motivo: la fila queda de historial. */
 export async function reabrirMes(cuenta: CuentaBanco, mes: string, motivo: string, email: string) {
   await ensureTablas();
   const [res]: any = await db.execute(

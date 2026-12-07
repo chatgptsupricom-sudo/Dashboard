@@ -398,6 +398,12 @@ export function resumenCambios(antes: DatosPerfil | null, despues: DatosPerfil):
 }
 
 /* ------------------------------------------------------------------ Precios de su lista */
+/**
+ * Un precio de 0,01 o menos no es un precio: es de relleno en la lista (dic-2026: 16 en Valencia, 5 en Caracas, 21 en
+ * Panamá). No se le muestra al cliente; se cotiza como uno sin precio y sale en «Precios faltantes de la tienda».
+ */
+export const PRECIO_SIMBOLICO = 0.01;
+
 /** Renglón de `product.pricelist.item` como se lee de Odoo (solo los de precio fijo). */
 export interface ItemLista {
   applied_on: string;
@@ -411,7 +417,7 @@ export interface ItemLista {
 
 /**
  * El precio de cada producto (product.template) en la lista del cliente: el del producto o, si la lista lo
- * tiene por variante, el más bajo de sus variantes. Solo precio fijo mayor que cero, vigente hoy y desde una
+ * tiene por variante, el más bajo de sus variantes. Solo precio fijo mayor que 0,01, vigente hoy y desde una
  * unidad; lo demás (sin precio en la lista) se cotiza con el vendedor. `plantillaDe`: variante → producto.
  */
 export function preciosDeLista(items: ItemLista[], plantillaDe: Map<number, number>, hoy: string): Record<number, number> {
@@ -419,7 +425,7 @@ export function preciosDeLista(items: ItemLista[], plantillaDe: Map<number, numb
   const porVariante: Record<number, number> = {};
   for (const it of items) {
     const precio = Number(it.fixed_price);
-    if (!(precio > 0) || Number(it.min_quantity) > 1) continue;
+    if (!(precio > PRECIO_SIMBOLICO) || Number(it.min_quantity) > 1) continue;
     if (it.date_start && String(it.date_start).slice(0, 10) > hoy) continue;
     if (it.date_end && String(it.date_end).slice(0, 10) < hoy) continue;
     if (it.applied_on === "1_product" && it.product_tmpl_id) {
@@ -524,18 +530,24 @@ export interface DespachoPanel {
   despachado: number | null;
   verificado_at: string | null;
   decision_seguridad: string | null;
-  chofer_nombre: string | null;
-  placa_vehiculo: string | null;
   creado: string | null;
+  /**
+   * Método de retiro del pedido (`ventas_metodo_retiro.metodo`): con «transporte» (o la «encomienda» de antes, que
+   * es lo mismo) el egreso es «puerta», pero lo que sale es el transporte del cliente, no un retiro en la sucursal.
+   */
+  metodo?: string | null;
+  /** Del mismo método: la ruta y la compañía del transporte. Ni el chofer ni la placa van al cliente (dic-2026). */
+  ruta?: string | null;
+  agencia?: string | null;
 }
 export interface PasoDespacho { nombre: string; estado: "hecho" | "actual" | "pendiente"; fecha: string }
 
-const MODO_DESPACHO: Record<string, string> = { ruta: "Por nuestra ruta", puerta: "Retiro en la sucursal", encomienda: "Por encomienda" };
+const MODO_DESPACHO: Record<string, string> = { ruta: "Por nuestra ruta", puerta: "Retiro en la sucursal", transporte: "Por tu transporte" };
 const ETAPAS_LISTO = ["por_asignar_despacho", "por_verificar", "por_calificar", "cerrado"];
 
 /**
  * Los pasos que ve el cliente en «Mi cuenta» para un despacho: recibido → preparando → listo para salir → salió
- * (o «Lo retiraste» / «Entregado a la encomienda»). Sale de las etapas del egreso del panel (Almacén arma y asigna,
+ * (o «Lo retiraste» / «Entregado a tu transporte»). Sale de las etapas del egreso del panel (Almacén arma y asigna,
  * Seguridad aprueba en el portón: lib/seguridad/egresoFlujo.ts). Un despacho que Seguridad canceló no salió.
  */
 export function pasosDespacho(d: DespachoPanel): { modo: string; pasos: PasoDespacho[]; transporte: string } {
@@ -543,9 +555,11 @@ export function pasosDespacho(d: DespachoPanel): { modo: string; pasos: PasoDesp
   const salio = Number(d.despachado) === 1 && d.decision_seguridad !== "cancelar";
   const listo = salio || ETAPAS_LISTO.includes(etapa);
   const preparando = listo || Boolean(d.armado_inicio_at) || ["armando", "pre_despacho", "por_empaquetar"].includes(etapa);
-  const tipo = d.tipo_entrega || "";
-  const nombreSalida = tipo === "puerta" ? "Lo retiraste" : tipo === "encomienda" ? "Entregado a la encomienda" : "Salió a entregarse";
-  const nombreListo = tipo === "puerta" ? "Listo para retirar" : "Listo para salir";
+  // La encomienda (egresos de antes) y el transporte externo son lo mismo: lo lleva el transporte del cliente.
+  const porTransporte = d.metodo === "transporte" || d.metodo === "encomienda" || d.tipo_entrega === "encomienda";
+  const tipo = porTransporte ? "transporte" : d.tipo_entrega || "";
+  const nombreSalida = tipo === "puerta" ? "Lo retiraste" : tipo === "transporte" ? "Entregado a tu transporte" : "Salió a entregarse";
+  const nombreListo = tipo === "puerta" || tipo === "transporte" ? "Listo para retirar" : "Listo para salir";
   const marca = (hecho: boolean, actual: boolean): PasoDespacho["estado"] => (hecho ? "hecho" : actual ? "actual" : "pendiente");
   const dia = (t: string | null) => (t ? String(t).replace("T", " ").slice(0, 16) : "");
   const pasos: PasoDespacho[] = [
@@ -555,6 +569,110 @@ export function pasosDespacho(d: DespachoPanel): { modo: string; pasos: PasoDesp
     { nombre: nombreSalida, estado: salio ? "hecho" : "pendiente", fecha: salio ? dia(d.verificado_at) : "" },
   ];
   // Si ya salió, el paso «listo» queda hecho; el actual es el primero que no está hecho.
-  const transporte = tipo === "ruta" ? [d.chofer_nombre ? `Chofer: ${d.chofer_nombre}` : "", d.placa_vehiculo ? `placa ${d.placa_vehiculo}` : ""].filter(Boolean).join(", ") : "";
+  // Cuál ruta o cuál transporte; ni el chofer ni la placa (decidido dic-2026, igual que en el aviso «salió»).
+  const transporte = tipo === "ruta" && d.ruta ? `Ruta: ${d.ruta}` : tipo === "transporte" && d.agencia ? `Transporte: ${d.agencia}` : "";
   return { modo: MODO_DESPACHO[tipo] || "", pasos, transporte };
+}
+
+/* ------------------------------------------------------------------ Aviso de despacho */
+/**
+ * Cómo salió un despacho, para el correo «salió» (lib/tienda-web/clientes/avisoDespacho.ts): sale del método de
+ * retiro que cargó el vendedor (`ventas_metodo_retiro.metodo`) y, si no hay, del tipo de entrega del egreso.
+ * Ni el chofer ni la placa van al cliente (decidido dic-2026).
+ */
+export type SalidaDespacho = "ruta" | "sucursal" | "transporte";
+export function salidaDespacho(metodo: string | null | undefined, tipoEntrega: string | null | undefined): SalidaDespacho {
+  // La encomienda ya no existe (dic-2026): es transporte externo, también la de los pedidos y egresos de antes.
+  if (metodo === "encomienda" || metodo === "transporte") return "transporte";
+  if (metodo === "ruta" || metodo === "sucursal") return metodo;
+  if (tipoEntrega === "encomienda") return "transporte";
+  if (tipoEntrega === "ruta") return "ruta";
+  return "sucursal"; // "puerta" o sin dato: lo retiró en la sucursal
+}
+
+/** Quién recibe el aviso de una empresa: los usuarios de Mi cuenta que ya crearon su acceso, sin repetir ni internos. */
+export function destinatariosDespacho(usuarios: { correo: string; activo: boolean }[]): string[] {
+  const vistos = new Set<string>();
+  for (const u of usuarios) {
+    const c = String(u.correo || "").trim().toLowerCase();
+    if (u.activo && c.includes("@") && !esCorreoInterno(c)) vistos.add(c);
+  }
+  return [...vistos];
+}
+
+/* ------------------------------------------------------------------ Pagos reportados */
+/**
+ * El cliente avisa desde Mi cuenta que pagó unas facturas (lib/tienda-web/clientes/pagos.ts); Cuentas por Cobrar lo
+ * revisa en el panel y lo aplica o lo rechaza (lib/cxc/pagosReportados.ts).
+ */
+export const METODOS_PAGO = [
+  { id: "transferencia", nombre: "Transferencia" },
+  { id: "pago_movil", nombre: "Pago Móvil" },
+  { id: "zelle", nombre: "Zelle" },
+  { id: "binance", nombre: "Binance" },
+  { id: "deposito", nombre: "Depósito" },
+  { id: "efectivo", nombre: "Efectivo" },
+  { id: "otro", nombre: "Otro" },
+] as const;
+export type MetodoPago = (typeof METODOS_PAGO)[number]["id"];
+export const MONEDAS_PAGO = ["USD", "VES", "USDT"] as const;
+export type EstadoPago = "por_revisar" | "aplicado" | "rechazado";
+export const NOMBRE_ESTADO_PAGO: Record<EstadoPago, string> = { por_revisar: "En revisión", aplicado: "Aplicado", rechazado: "Rechazado" };
+export const MIMES_COMPROBANTE = ["image/jpeg", "image/png", "image/webp", "application/pdf"] as const;
+export const MAX_COMPROBANTE_BYTES = 6 * 1024 * 1024;
+export const MAX_FACTURAS_PAGO = 30;
+/** Hasta cuántos días atrás se puede reportar un pago. */
+export const DIAS_PAGO_ATRAS = 120;
+
+export interface DatosPago {
+  companyId: number;
+  facturas: number[];
+  monto: number;
+  moneda: (typeof MONEDAS_PAGO)[number];
+  fecha: string;
+  referencia: string;
+  metodo: MetodoPago;
+  banco: string;
+  nota: string;
+  archivo: { nombre: string; mime: string; datos: Buffer } | null;
+}
+
+const COMPANIA_DE_SEDE: Record<string, number> = { valencia: 9, caracas: 10, panama: 7 };
+const sumarDiasIso = (dia: string, n: number) => new Date(Date.parse(`${dia}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+/** Referencia como se compara: sin espacios, guiones ni ceros adelante, en mayúsculas. */
+export const referenciaNormal = (r: unknown) => String(r ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^0+/, "");
+
+/** Valida lo que manda Mi cuenta al reportar un pago. `hoy` = AAAA-MM-DD de Caracas. */
+export function validarPago(c: any, hoy: string): { ok: true; datos: DatosPago } | { ok: false; error: string; campo?: string } {
+  const companyId = COMPANIA_DE_SEDE[String(c?.sede ?? "")];
+  if (!companyId) return { ok: false, error: "Elige la sede de las facturas", campo: "sede" };
+  const facturas = [...new Set((Array.isArray(c?.facturas) ? c.facturas : []).map(Number).filter((n: number) => Number.isInteger(n) && n > 0))] as number[];
+  if (!facturas.length) return { ok: false, error: "Marca al menos una factura", campo: "facturas" };
+  if (facturas.length > MAX_FACTURAS_PAGO) return { ok: false, error: `Puedes marcar hasta ${MAX_FACTURAS_PAGO} facturas por pago`, campo: "facturas" };
+  const monto = Math.round(Number(String(c?.monto ?? "").replace(",", ".")) * 100) / 100;
+  if (!(monto > 0) || monto > 10_000_000) return { ok: false, error: "Escribe el monto que pagaste", campo: "monto" };
+  const moneda = String(c?.moneda || "USD").toUpperCase() as DatosPago["moneda"];
+  if (!(MONEDAS_PAGO as readonly string[]).includes(moneda)) return { ok: false, error: "Elige la moneda del pago", campo: "moneda" };
+  const fecha = String(c?.fecha ?? "");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha) || Number.isNaN(Date.parse(fecha))) return { ok: false, error: "Escribe la fecha del pago", campo: "fecha" };
+  if (fecha > sumarDiasIso(hoy, 1)) return { ok: false, error: "La fecha del pago no puede ser futura", campo: "fecha" };
+  if (fecha < sumarDiasIso(hoy, -DIAS_PAGO_ATRAS)) return { ok: false, error: `Para un pago de hace más de ${DIAS_PAGO_ATRAS} días, escríbele a tu vendedor`, campo: "fecha" };
+  const metodo = String(c?.metodo ?? "") as MetodoPago;
+  if (!METODOS_PAGO.some((m) => m.id === metodo)) return { ok: false, error: "Elige cómo pagaste", campo: "metodo" };
+  const referencia = String(c?.referencia ?? "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 60);
+  if (metodo !== "efectivo" && referenciaNormal(referencia).length < 3) return { ok: false, error: "Escribe la referencia del pago", campo: "referencia" };
+  const banco = String(c?.banco ?? "").replace(/[<>]/g, "").replace(/\s+/g, " ").trim().slice(0, 80);
+  const nota = String(c?.nota ?? "").replace(/[<>]/g, "").replace(/\r\n/g, "\n").trim().slice(0, 500);
+  let archivo: DatosPago["archivo"] = null;
+  const a = c?.archivo;
+  if (a && a.datos) {
+    const mime = String(a.mime || "");
+    if (!(MIMES_COMPROBANTE as readonly string[]).includes(mime)) return { ok: false, error: "El comprobante tiene que ser una foto (JPG, PNG) o un PDF", campo: "archivo" };
+    const datos = Buffer.from(String(a.datos), "base64");
+    if (!datos.length) return { ok: false, error: "No pudimos leer el comprobante. Vuelve a elegirlo.", campo: "archivo" };
+    if (datos.length > MAX_COMPROBANTE_BYTES) return { ok: false, error: "El comprobante pesa más de 6 MB", campo: "archivo" };
+    archivo = { nombre: String(a.nombre || "comprobante").replace(/[^\w.\- ]+/g, "_").slice(0, 120), mime, datos };
+  }
+  if (!archivo && metodo !== "efectivo") return { ok: false, error: "Adjunta el comprobante del pago", campo: "archivo" };
+  return { ok: true, datos: { companyId, facturas, monto, moneda, fecha, referencia, metodo, banco, nota, archivo } };
 }

@@ -6,7 +6,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Aviso } from "@/components/administracion/comunes";
 import type { CuadreMes, librosDelMes } from "@/lib/administracion/bancos";
-import { useAuthStore } from "@/lib/stores/auth.store";
 import { CheckCircle2, Loader2, Lock, LockOpen, XCircle } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
@@ -35,8 +34,8 @@ const tramos = (dias: string[]) => {
  * Cierre del mes de una cuenta de banco (al final de la pestaña Conciliar):
  * saldo final del banco contra el saldo en libros de Odoo al ultimo dia, lo que
  * falta para cerrar y, si cuadra, «Cerrar el mes» (desde ahi el servidor no deja
- * conciliar, revertir, amarrar ni subir/quitar movimientos de ese mes; el
- * SuperAdmin lo reabre con motivo). Un mes sin estado de cuenta pregunta si la
+ * conciliar, revertir, amarrar ni subir/quitar movimientos de ese mes hasta
+ * que se reabra con motivo). Un mes sin estado de cuenta pregunta si la
  * cuenta tuvo movimientos: si no, se cierra con el saldo con que arranco. Los dias
  * que el estado de cuenta no cubre se pueden confirmar sin movimientos (quedan
  * anotados en el cierre). `incrustado`: va dentro de la tarjeta de avance, sin
@@ -61,8 +60,6 @@ export function CierreMesBanco({
   subirEstado: React.ReactNode;
   alCambiar: () => void;
 }) {
-  const { user } = useAuthStore();
-  const superAdmin = String((user as any)?.role || "").toLowerCase().trim() === "superadmin";
   const [c, setC] = useState<CuadreMes | null>(null);
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -202,7 +199,7 @@ export function CierreMesBanco({
     if (
       !confirm(
         `¿Cerrar ${nombreMes(mes)} en esta cuenta con saldo ${cifra(saldoBanco)} ${moneda}?\n\n` +
-          "Después no se podrá conciliar, revertir ni cambiar el estado de cuenta de ese mes. Solo el SuperAdmin lo reabre.",
+          "Después no se podrá conciliar, revertir ni cambiar el estado de cuenta de ese mes. Para reabrirlo debes indicar el motivo.",
       )
     ) {
       return;
@@ -232,11 +229,9 @@ export function CierreMesBanco({
             <Badge className="bg-emerald-100 text-emerald-800 hover:bg-emerald-100">
               Cerrado{c.cierre.sinMovimientos ? " sin movimientos" : ""} · {c.cierre.cerradoPor} · {cuando(c.cierre.cerradoEl)}
             </Badge>
-            {superAdmin && (
-              <Button size="sm" variant="outline" disabled={enviando} onClick={reabrir}>
-                Reabrir
-              </Button>
-            )}
+            <Button size="sm" variant="outline" disabled={enviando} onClick={reabrir}>
+              Reabrir
+            </Button>
           </div>
         ) : (
           <Badge variant="outline">Abierto</Badge>

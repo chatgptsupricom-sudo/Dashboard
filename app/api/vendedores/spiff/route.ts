@@ -1,22 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/roles";
-import { sedeDelSpiff } from "@/lib/spiff/acceso";
 import { respuestaSedeNoPermitida } from "@/lib/auth/sedeRol";
+import { sedeDelSpiff } from "@/lib/spiff/acceso";
 import { calcularSpiffDelMes } from "@/lib/spiff/calculo";
 
+export const dynamic = "force-dynamic";
+
 /**
- * Spiff del vendedor (y ranking de la sede). Usa el MISMO cálculo que el
- * resumen de Gerencia de Ventas (lib/spiff/calculo.ts), así lo que ve el
- * vendedor coincide con lo que se le paga: respeta las fechas de cada regla,
- * las reglas de producto cuentan solo ese producto, las notas de crédito
- * restan, y el total incluye reglas de marca y de producto.
+ * El spiff del vendedor en sesión para un mes (`?mes=YYYY-MM`, por defecto el
+ * actual), en su sede (`cids`): sus reglas del mes con lo que lleva en cada
+ * una y las facturas/NC que lo soportan. Es el MISMO cálculo que ve Gerencia
+ * y Administración (`calcularSpiffDelMes`), así lo que ve es lo que se le paga.
  *
- * Antes esta ruta tenía su propio cálculo: ignoraba las fechas de la regla,
- * aplicaba cada regla de producto a todos los productos de la marca, no
- * restaba devoluciones y el total solo sumaba las reglas de marca.
- *
- * `?company_id=` lo usa el administrador de reglas del SuperAdmin (y BI) para
- * ver el ranking de una sede; el resto de los roles ve la suya.
+ * De los demás vendedores solo sale su posición en el ranking (por spiff) y
+ * cuántos son: ni nombres, ni montos, ni facturas.
  */
 export async function GET(request: NextRequest) {
   const sesion = await requireSession(request);
@@ -24,95 +21,37 @@ export async function GET(request: NextRequest) {
   const payload = sesion.payload;
 
   try {
-    const uid = Number(payload.uid);
     const sp = request.nextUrl.searchParams;
-    const now = new Date();
-    const mes = parseInt(sp.get("month") || "", 10) || now.getMonth() + 1;
-    const anio = parseInt(sp.get("year") || "", 10) || now.getFullYear();
-
     const companyId = sedeDelSpiff(payload, sp);
     if (companyId === null) return respuestaSedeNoPermitida();
 
-    // `regla_id`: el ranking de una regla del administrador la pide aunque
-    // esté inactiva o fuera de fecha.
-    const reglaId = parseInt(sp.get("regla_id") || "", 10);
-    const resumen = await calcularSpiffDelMes(companyId, anio, mes, Number.isFinite(reglaId) ? { incluirReglaId: reglaId } : {});
-    const mm = String(mes).padStart(2, "0");
-    const fechaInicioGlobal = `${anio}-${mm}-01`;
-    const fechaFinGlobal = `${anio}-${mm}-${String(new Date(anio, mes, 0).getDate()).padStart(2, "0")}`;
+    const now = new Date();
+    const mesParam = sp.get("mes") || "";
+    const [anio, mes] = /^\d{4}-\d{2}$/.test(mesParam)
+      ? mesParam.split("-").map(Number)
+      : [now.getFullYear(), now.getMonth() + 1];
 
-    const yo = resumen.vendedores.find((v) => v.userId === uid);
-    const totalGeneral = yo?.facturado ?? 0;
-    const reglasMarca = (yo?.detalle || []).filter((d) => d.tipo === "marca");
-    const reglasProducto = (yo?.detalle || []).filter((d) => d.tipo === "producto");
+    const resumen = await calcularSpiffDelMes(companyId, anio, mes, { conFacturas: true });
+    const uid = Number(payload.uid);
+    const yo = resumen.vendedores.find((v) => v.userId === uid) || null;
 
-    const marcas = reglasMarca
-      .map((d) => ({
-        nombre: d.marca,
-        monto: d.monto,
-        cantidad: d.cantidad,
-        porcentaje: totalGeneral > 0 ? parseFloat(((d.monto / totalGeneral) * 100).toFixed(1)) : 0,
-        spiffMeta: d.meta,
-        spiffPorMeta: d.spiffPorMeta,
-        spiffGanado: d.spiff,
-        tieneRegla: true,
-        modo: d.modo,
-        productos: d.productos.slice(0, 5).map((p) => ({
-          ...p,
-          porcentaje: d.monto > 0 ? parseFloat(((p.monto / d.monto) * 100).toFixed(1)) : 0,
-        })),
-      }))
-      .sort((a, b) => b.monto - a.monto);
-
-    const allProducts = reglasProducto
-      .map((d) => ({
-        nombre: d.producto || d.productos[0]?.nombre || d.marca,
-        marca: d.marca,
-        monto: d.monto,
-        cantidad: d.cantidad,
-        spiffGanado: d.spiff,
-        spiffMeta: d.meta,
-        spiffPorMeta: d.spiffPorMeta,
-        modo: d.modo,
-      }))
-      .sort((a, b) => b.spiffGanado - a.spiffGanado || b.monto - a.monto);
-
-    // Ranking: sin asistentes ni cuentas internas (mismo criterio que el
-    // resumen de gerencia y que el ranking del administrador de reglas).
-    const rankingVendedores = resumen.vendedores
-      .filter((v) => !v.excluido && v.facturado > 0)
-      .sort((a, b) => b.totalSpiff - a.totalSpiff || b.facturado - a.facturado)
-      .map((v, i) => ({ posicion: i + 1, nombre: v.nombre, totalSpiff: v.totalSpiff, totalFacturado: v.facturado }));
-    const miPosicion = rankingVendedores.find((r) => yo && r.nombre === yo.nombre);
-
-    // Por vendedor y regla, para el ranking por regla del administrador.
-    const sellerRuleData: Record<string, Record<number, { monto: number; cantidad: number; metas: number; spiff: number }>> = {};
-    resumen.vendedores.filter((v) => !v.excluido).forEach((v) => {
-      sellerRuleData[v.nombre] = {};
-      v.detalle.forEach((d) => {
-        sellerRuleData[v.nombre][d.reglaId] = { monto: d.monto, cantidad: d.cantidad, metas: d.metasCumplidas, spiff: d.spiff };
-      });
-    });
+    // Ranking por spiff (y lo facturado de desempate), sin asistentes ni cuentas internas.
+    const ranking = resumen.vendedores
+      .filter((v) => !v.excluido && (v.facturado > 0 || v.totalSpiff > 0))
+      .sort((a, b) => b.totalSpiff - a.totalSpiff || b.facturado - a.facturado);
+    const posicion = yo ? ranking.findIndex((v) => v.userId === uid) + 1 : 0;
 
     return NextResponse.json({
-      marcas,
-      totalGeneral,
-      totalSpiff: yo?.totalSpiff ?? 0,
-      totalFacturas: yo?.facturas ?? 0,
-      reglasActivas: resumen.reglas,
-      marcasPorSpiff: [...marcas].sort((a, b) => b.spiffGanado - a.spiffGanado),
-      allProducts,
-      totalSpiffProductos: allProducts.reduce((s, p) => s + p.spiffGanado, 0),
-      rankingVendedores,
-      miPosicion: miPosicion || { posicion: 0, nombre: yo?.nombre || "", totalSpiff: yo?.totalSpiff ?? 0, totalFacturado: totalGeneral },
-      fechaInicioGlobal,
-      fechaFinGlobal,
-      sellerRuleData,
-      selectedMonth: mes,
-      selectedYear: anio,
+      success: true,
+      mes: resumen.mes,
+      companyId,
+      reglas: resumen.reglasDelMes,
+      yo,
+      posicion,
+      vendedores: ranking.length,
     });
   } catch (e: any) {
-    console.error("Error API spiff:", e.message);
+    console.error("Error API spiff del vendedor:", e.message);
     return NextResponse.json({ error: "Error interno" }, { status: 500 });
   }
 }

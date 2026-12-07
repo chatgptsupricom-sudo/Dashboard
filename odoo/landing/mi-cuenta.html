@@ -21,11 +21,11 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500&display=swap">
-<link rel="stylesheet" href="estilos.css?v=20261201a">
-<link rel="stylesheet" href="tienda.css?v=20261125o">
+<link rel="stylesheet" href="estilos.css?v=20261202b">
+<link rel="stylesheet" href="tienda.css?v=20261202b">
 <link rel="stylesheet" href="cuenta.css?v=20261130b">
-<link rel="stylesheet" href="mi-cuenta.css?v=20261201j">
-<script src="idioma.js?v=20261201d"></script>
+<link rel="stylesheet" href="mi-cuenta.css?v=20261203d">
+<script src="idioma.js?v=20261203d"></script>
 </head>
 <body data-pagina="mi-cuenta">
 <a class="saltar" href="#contenido">Saltar al contenido</a>
@@ -323,7 +323,11 @@
                             <h1 class="vista-titulo">Estado de cuenta</h1>
                             <p class="vista-nota panel-conteo" role="status"></p>
                         </div>
-                        <button type="button" class="boton boton-claro imprimir-cuenta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 18H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg>Imprimir o guardar en PDF</button>
+                        <div class="vista-acciones">
+                            <button type="button" class="boton boton-claro imprimir-cuenta"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 9V3h10v6M7 18H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/></svg>Imprimir o guardar en PDF</button>
+                            <!-- Reportar un pago: el cliente avisa que pagó unas facturas, con el comprobante (app/api/tienda-web/clientes/pagos) -->
+                            <button type="button" class="boton boton-tinta reportar-pago"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h18v12H3zM3 11h18M7 15h3"/></svg>Reportar un pago</button>
+                        </div>
                     </header>
                     <div class="estado-cuenta"></div>
                     <div class="tabla-caja">
@@ -351,6 +355,14 @@
                             <div class="tabla-cuerpo facturas-lista" role="rowgroup"></div>
                         </div>
                         <div class="panel-paginas" data-paginas="facturas"></div>
+                    </div>
+                    <!-- Pagos que reportó la empresa y en qué van (solo aparece si tiene alguno) -->
+                    <div class="tabla-caja pagos-bloque" hidden>
+                        <div class="tabla-barra"><h2 class="tabla-titulo">Pagos reportados</h2></div>
+                        <div class="tabla tabla-reclamos tabla-pagos" role="table" aria-label="Pagos reportados">
+                            <div class="tabla-cabeza" role="row"><span role="columnheader">Pago</span><span role="columnheader">Facturas</span><span role="columnheader">Estado</span><span role="columnheader">En qué va</span></div>
+                            <div class="tabla-cuerpo pagos-lista" role="rowgroup"></div>
+                        </div>
                     </div>
                 </div>
                 <!-- Servicio técnico: sus casos y reportar una falla con los productos que compró -->
@@ -618,6 +630,6 @@
 </div>
 
 <script src="datos.js?v=20261125o"></script>
-<script src="vivo.js?v=20261125o" data-despues="app.js?v=20261201c,mi-cuenta.js?v=20261201i"></script>
+<script src="vivo.js?v=20261125o" data-despues="app.js?v=20261201c,mi-cuenta.js?v=20261203e"></script>
 </body>
 </html>

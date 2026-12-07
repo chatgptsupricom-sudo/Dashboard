@@ -384,6 +384,8 @@ export function Sidebar({
     { id: "cxc_sobregiro", label: "Sobregiro", icon: Gauge, slug: "/cuentas-por-cobrar/sobregiro", absoluteHref: true },
     // El "Facturación de Productos" de Odoo de cualquier mes (lib/cxc/facturadoDetallado.ts).
     { id: "cxc_facturado_detallado", label: "Facturado detallado", icon: FileText, slug: "/cuentas-por-cobrar/facturado-detallado", absoluteHref: true },
+    // Pagos que reportan los clientes desde Mi cuenta de la tienda web (lib/cxc/pagosReportados.ts).
+    { id: "cxc_pagos_reportados", label: "Pagos reportados", icon: Wallet, slug: "/cuentas-por-cobrar/pagos-reportados", absoluteHref: true },
     // Conciliación Binance de solo lectura para el rol CxC (la de Administración es admin_binance).
     { id: "cxc_binance", label: "Conciliación Binance", icon: Bitcoin, slug: "/cuentas-por-cobrar/binance", absoluteHref: true },
     // Comprobantes de la conciliacion bancaria: CxC los sube y ve en que quedaron (Administracion concilia).
@@ -406,6 +408,8 @@ export function Sidebar({
     { id: "cupo_credito", label: "Cupo de crédito", icon: CreditCard, slug: "/cupo-credito", absoluteHref: true },
     // Rotación de inventario: productos en verde/amarillo/rojo por días sin venta y apoyo de las marcas (lib/rotacion-inventario).
     { id: "rotacion_inventario", label: "Rotación de inventario", icon: Hourglass, slug: "/rotacion-inventario", absoluteHref: true },
+    // Precios faltantes de la tienda web: lo publicado sin precio en la lista de la sede (lib/tienda-web/preciosFaltantes.ts).
+    { id: "precios_tienda", label: "Precios faltantes de la tienda", icon: Tag, slug: "/precios-tienda", absoluteHref: true },
     { id: "metas_marca", label: t("metas_marca"), icon: Target, slug: "/metas-marca" },
     { id: "stock_marca", label: t("stock_marca"), icon: Boxes, slug: "/stock-marca" },
     { id: "sorteo_caracas", label: t("sorteo_caracas"), icon: Trophy, slug: "/sorteo" },
@@ -499,6 +503,8 @@ export function Sidebar({
     { id: "editor_ia_disenador", label: "Editor con IA", icon: Sparkles, slug: "/editor-ia" },
     // Cantidad de clientes por estado, en 3D; el país sale del cids (API).
     { id: "mapa_clientes_disenador", label: "Mapa de clientes", icon: MapPinned, slug: "/mapa-clientes" },
+    // El mismo mapa (solo cantidades) en la ruta común, para AdminLeads (lib/mapaClientes/acceso.ts).
+    { id: "mapa_clientes_adminleads", label: "Mapa de clientes", icon: MapPinned, slug: "/mapa-clientes", absoluteHref: true },
     // absoluteHref: estas dos apuntan siempre a /administracion, sin depender del
     // basePath del rol. Asi tambien funcionan para superadmin, cuyo basePath es
     // /superadmin y generaria enlaces rotos con slugs relativos.
@@ -610,7 +616,7 @@ export function Sidebar({
   const ventasDropdownIds = ["cuota", "MapaClientes", "seller_map", "spiff", "reporte_diario", "reporte_ventas", "metas_marca", "stock_marca"];
   const hasVentasPermission = ventasDropdownIds.some((id) => allowedSections.includes(id));
   const hasCxCPermission = allowedSections.includes("cuentas_por_cobrar");
-  const cxcDropdownIds = ["cuentas_por_cobrar", "cxc_alerts", "cxc_search", "cxc_top_clients", "referencia_comercial", "integraciondepago", "cxc_contado_credito", "cxc_pago_clientes", "cxc_clasificacion_clientes", "cxc_tiempo_cobro", "cxc_incobrables", "cxc_sobregiro", "cxc_facturado_detallado"];
+  const cxcDropdownIds = ["cuentas_por_cobrar", "cxc_alerts", "cxc_search", "cxc_top_clients", "referencia_comercial", "integraciondepago", "cxc_contado_credito", "cxc_pago_clientes", "cxc_clasificacion_clientes", "cxc_tiempo_cobro", "cxc_incobrables", "cxc_sobregiro", "cxc_facturado_detallado", "cxc_pagos_reportados"];
   const showVentasDropdown = isSuperAdminRole || isBIRole || (isGerenteOperaciones && hasVentasPermission);
   const isAdministracionRole = ["administración", "administracion"].includes(normalizedUserRole || "");
   // Administracion tambien: sus items de CxC tienen slugs relativos al basePath
@@ -642,7 +648,7 @@ export function Sidebar({
   // Sorteo de clientes y Opiniones (encuesta a clientes) van en Marketing, y
   // Reportes Comerciales en Ventas: sueltos alargaban la lista del superAdmin.
   const marketingSuperAdminIds = ["catalogo_disenos", "material_pop", "competencia_redes", "kpi_contenido", "clientes_marketing", "sorteo_caracas", "opiniones"];
-  const ventasSuperAdminIds = ["reportes_comerciales", "semaforo_clientes", "cupo_credito", "perfiles_clientes", "crear_cliente", "mercancia_valencia"];
+  const ventasSuperAdminIds = ["reportes_comerciales", "semaforo_clientes", "cupo_credito", "perfiles_clientes", "precios_tienda", "crear_cliente", "mercancia_valencia"];
 
   const isSellerPausado =
     (userRole?.toLowerCase().trim() === "seller" ||
@@ -1555,6 +1561,13 @@ export function Sidebar({
                               permission: "cupo_credito",
                             }]
                           : []),
+                        ...((isSuperAdminRole || isBIRole) && allowedSections.includes("precios_tienda")
+                          ? [{
+                              label: "Precios faltantes de la tienda",
+                              href: `/${locale}/precios-tienda`,
+                              permission: "precios_tienda",
+                            }]
+                          : []),
                         ...(isSuperAdminRole && allowedSections.includes("mercancia_valencia")
                           ? [{
                               label: "Mercancía comprada a Valencia",
@@ -1679,6 +1692,11 @@ export function Sidebar({
                           label: "Facturado detallado",
                           href: `/${locale}/cuentas-por-cobrar/facturado-detallado`,
                           permission: "cxc_facturado_detallado",
+                        },
+                        {
+                          label: "Pagos reportados",
+                          href: `/${locale}/cuentas-por-cobrar/pagos-reportados`,
+                          permission: "cxc_pagos_reportados",
                         },
                         {
                           label: "Stoplight Report",

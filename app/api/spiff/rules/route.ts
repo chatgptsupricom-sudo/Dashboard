@@ -1,5 +1,7 @@
 import { query } from "@/lib/db";
 import { veTodasLasSedes } from "@/lib/auth/inteligenciaNegocio";
+import { esRolAdministracion, sedeDelToken } from "@/lib/auth/sedeRol";
+import { editaReglas, eligeSedeSpiff } from "@/lib/spiff/acceso";
 import { callOdooRPC } from "@/lib/odoo";
 import { jwtVerify } from "jose";
 import { NextResponse } from "next/server";
@@ -48,7 +50,7 @@ async function errorReglaAjena(payload: Record<string, unknown>, id: unknown): P
   const { rows } = await query("SELECT company_id FROM spiff_rules WHERE id = ?", [id]);
   const regla = (rows as any[])[0];
   if (!regla) return NextResponse.json({ error: "Regla no encontrada" }, { status: 404 });
-  if (payload.role === "superAdmin") return null;
+  if (String(payload.role || "").toLowerCase().trim() === "superadmin") return null;
   const sede = await sedeDelUsuario(payload);
   if (!sede || Number(regla.company_id) !== sede)
     return NextResponse.json({ error: "Esa regla es de otra sede" }, { status: 403 });
@@ -66,8 +68,15 @@ export async function GET(request: Request) {
     const role = payload.role as string;
 
     let targetCompanyId: number | null = null;
-    if (veTodasLasSedes(role)) {
+    if (esRolAdministracion(role)) {
+      // Administración: solo las de su sede (sin sede, nada).
+      targetCompanyId = sedeDelToken(payload as { cids?: unknown });
+      if (!targetCompanyId) return NextResponse.json([]);
+    } else if (veTodasLasSedes(role)) {
       targetCompanyId = companyId ? parseInt(companyId) : null;
+    } else if (eligeSedeSpiff(payload) && companyId && Number.isFinite(parseInt(companyId))) {
+      // Quien elige sede en el Spiff (SuperAdmin, BI) lee las reglas de esa sede.
+      targetCompanyId = parseInt(companyId);
     } else {
       // Sin sede conocida no se listan todas: antes, un usuario sin cids veía
       // las reglas de las tres sedes.
@@ -94,8 +103,7 @@ export async function POST(request: Request) {
   if (!payload) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const role = payload.role as string;
-  const allowedRoles = ["superAdmin", "Gerencia De Ventas", "Gerente de Operaciones"];
-  if (!allowedRoles.includes(role)) {
+  if (!editaReglas(payload)) {
     return NextResponse.json({ error: "Acceso denegado" }, { status: 403 });
   }
 
@@ -109,8 +117,17 @@ export async function POST(request: Request) {
     if (!brand_name || !target_amount || !spiff_amount) {
       return NextResponse.json({ error: "Faltan campos obligatorios" }, { status: 400 });
     }
+    if (!(Number(target_amount) > 0) || !(Number(spiff_amount) > 0)) {
+      return NextResponse.json({ error: "La meta y el spiff tienen que ser mayores que cero" }, { status: 400 });
+    }
+    if (tipo === "producto" && !product_id) {
+      return NextResponse.json({ error: "Elige el producto de la regla" }, { status: 400 });
+    }
+    if (fecha_inicio && fecha_fin && String(fecha_fin) < String(fecha_inicio)) {
+      return NextResponse.json({ error: "La fecha de fin es anterior a la de inicio" }, { status: 400 });
+    }
 
-    let effectiveCompanyId = role === "superAdmin"
+    let effectiveCompanyId = role.toLowerCase().trim() === "superadmin"
       ? (company_id ? parseInt(company_id) : null)
       : Number(payload.cids);
 
@@ -135,7 +152,7 @@ export async function POST(request: Request) {
         product_id || null,
         target_amount,
         spiff_amount,
-        modo || "acumulado",
+        modo === "cantidad" ? "cantidad" : "monto",
         fecha_inicio || null,
         fecha_fin || null,
         userId,
@@ -154,8 +171,7 @@ export async function PATCH(request: Request) {
   if (!payload) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const role = payload.role as string;
-  const allowedRoles = ["superAdmin", "Gerencia De Ventas", "Gerente de Operaciones"];
-  if (!allowedRoles.includes(role)) {
+  if (!editaReglas(payload)) {
     return NextResponse.json({ error: "Acceso denegado" }, { status: 403 });
   }
 
@@ -198,8 +214,7 @@ export async function DELETE(request: Request) {
   if (!payload) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const role = payload.role as string;
-  const allowedRoles = ["superAdmin", "Gerencia De Ventas", "Gerente de Operaciones"];
-  if (!allowedRoles.includes(role)) {
+  if (!editaReglas(payload)) {
     return NextResponse.json({ error: "Acceso denegado" }, { status: 403 });
   }
 

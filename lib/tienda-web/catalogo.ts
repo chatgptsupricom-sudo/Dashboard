@@ -3,10 +3,14 @@
  * `/api/tienda-web/*`. Solo lectura y solo lo público: productos publicados en
  * la web, su categoría, marca y si hay existencia en el almacén principal de la
  * sede (sí/no). Nunca precios, costos ni cantidades.
+ *
+ * Lo publicado sin existencia y sin precio en la lista de la sede no se muestra (`visiblesEnTienda`, dic-2026):
+ * `publicadosTienda` es todo lo publicado (lo usa «Precios faltantes de la tienda») y `catalogoTienda`, lo que se ve.
  */
 import { callOdooRPCEstricto } from "@/lib/odoo";
 import { almacenSede, cachear, catalogo, disponible, leerTodo } from "@/lib/compras/datosOdoo";
-import { categoriaDe, limpiarDescripcion, marcaBonita, nombreBonito, type DescripcionTienda } from "./tipos";
+import { conPrecioEnSede } from "./clientes/precios";
+import { categoriaDe, limpiarDescripcion, marcaBonita, nombreBonito, visiblesEnTienda, type DescripcionTienda } from "./tipos";
 
 /** Un producto en la página. Claves cortas: son unos 3.000 por sede. */
 export interface ProductoTienda {
@@ -44,8 +48,24 @@ async function publicados(companyId: number): Promise<any[]> {
   }
 }
 
-/** El catálogo publicado de una sede, con «disponible» según su almacén principal. 10 min en memoria. */
+/**
+ * Lo que se ve en la tienda de la sede: lo publicado menos lo que no tiene existencia ni precio en la lista de la
+ * sede. Si la lista no se puede leer, se muestra todo lo publicado (como antes). 10 min en memoria.
+ */
 export function catalogoTienda(companyId: number): Promise<ProductoTienda[]> {
+  return cachear(`tienda-web|catalogo-visible|${companyId}`, async () => {
+    const todos = await publicadosTienda(companyId);
+    try {
+      return visiblesEnTienda(todos, await conPrecioEnSede(companyId));
+    } catch (e) {
+      console.warn("[tienda-web] sin la lista de precios, muestro todo lo publicado:", e instanceof Error ? e.message : e);
+      return todos;
+    }
+  });
+}
+
+/** Todo lo publicado de una sede, con «disponible» según su almacén principal. 10 min en memoria. */
+export function publicadosTienda(companyId: number): Promise<ProductoTienda[]> {
   return cachear(`tienda-web|catalogo|${companyId}`, async () => {
     const [plantillas, variantes, almacen] = await Promise.all([publicados(companyId), catalogo(), almacenSede(companyId)]);
     // Existencia y marca por plantilla (la existencia vive en la variante).

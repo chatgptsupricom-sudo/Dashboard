@@ -12,6 +12,22 @@ const m = { exports: {} };
 new Function("require", "module", "exports", js)(require, m, m.exports);
 const { leerFilasExcel, armarEstado, montoDeCelda, fechaDeCelda, mismaReferencia, cruzarBanco, codigoBanco, referenciaMercantil, esBolivares, celular58 } = m.exports;
 
+// Bancaribe 25/09: dos débitos de 973.000 con seriales distintos y el mismo texto bancario.
+const serialPendiente = "4281856463619";
+const serialConciliado = "4281846530818";
+const otrasRefs = new Set([serialConciliado]);
+const { esOtroSerialBancaribe, emparejarViejas: emparejarSeriales } = m.exports;
+assert(esOtroSerialBancaribe(serialPendiente, serialConciliado, otrasRefs));
+for (const ref of [serialPendiente, "", "sin referencia", "6530818", "4281999999999"]) {
+  assert(!esOtroSerialBancaribe(serialPendiente, ref, otrasRefs));
+}
+assert(!esOtroSerialBancaribe("", serialConciliado, otrasRefs));
+assert(!esOtroSerialBancaribe(serialPendiente, serialConciliado, new Set()));
+const debitoBancaribe = { fecha: "2026-09-25", monto: -973000 };
+const paresSerial = emparejarSeriales([{ ...debitoBancaribe, id: 43036, ref: serialConciliado }],
+  [serialPendiente, serialConciliado].map(referencia => ({ ...debitoBancaribe, referencia })));
+assert.strictEqual(paresSerial.get(43036).referencia, serialConciliado);
+
 // Cobro publicado en Bancaribe cuyo apunte se reclasificó a Recibos Pendientes de Banesco.
 const diariosPendientes = new Map([
   [497, [{ id: 230, moneda: "VEF" }]],
@@ -33,6 +49,21 @@ assert.strictEqual(destinoPorApunte(cobroReclasificado, [apunteReclasificado],
 assert.strictEqual(destinoPorApunte({ ...cobroReclasificado, is_internal_transfer: true }, [apunteReclasificado], diariosPendientes), undefined);
 assert.strictEqual(destinoPorApunte(cobroReclasificado, [{ ...apunteReclasificado, amount_currency: 37853 }], diariosPendientes), undefined);
 assert.strictEqual(destinoPorApunte(cobroReclasificado, [{ ...apunteReclasificado, currency_id: [1, "USD"] }], diariosPendientes), undefined);
+
+// El diario sin extractos identifica el origen. Solo un banco disponible y exclusivo puede recibir el cobro.
+const origenSinExtracto = { id: 229, moneda: "", disponibleEnPanel: false };
+const bancosConOrigen = new Map([...diariosPendientes, [518, [origenSinExtracto]]]);
+for (const amount of [800700, 500000]) {
+  const cobroUsdt = { ...cobroReclasificado, journal_id: [229, "USDT $"], outstanding_account_id: [518, "Recibos USDT"], amount };
+  const apunteBancaribe = { ...apunteReclasificado, account_id: [497, "Recibos Bancaribe"], amount_currency: amount };
+  assert.deepStrictEqual(destinoPorApunte(cobroUsdt, [apunteBancaribe], bancosConOrigen),
+    { diarioId: 230, cuentaId: 497, apunte: apunteBancaribe });
+  assert.strictEqual(destinoPorApunte(cobroUsdt, [apunteBancaribe, { ...apunteBancaribe, account_id: [518, "Recibos USDT"] }], bancosConOrigen), undefined);
+  assert.strictEqual(destinoPorApunte(cobroUsdt, [apunteBancaribe],
+    new Map([...bancosConOrigen, [497, [...diariosPendientes.get(497), { ...origenSinExtracto, id: 250 }]]])), undefined);
+}
+assert.strictEqual(destinoPorApunte(cobroReclasificado, [{ ...apunteReclasificado, account_id: [518, "Recibos USDT"] }],
+  new Map([...diariosPendientes, [518, [{ ...origenSinExtracto, moneda: "VEF" }]]])), undefined);
 
 // Montos y fechas
 assert.strictEqual(montoDeCelda("+1.394.295,35"), 1394295.35);
@@ -568,4 +599,44 @@ console.log("ajustePermitido ok");
   }
   assert.strictEqual(cruce([pago, { ...pago, id: 136 }]).pago, null);
   assert.strictEqual(cruce([pago], [banco, { ...banco, id: "otra" }]).pago, null);
+}
+
+// «No está en Odoo» con su motivo (Bancaribe nov-2026).
+{
+  const { cuentaSugerida, esComision, parejasDevueltas, posiblesDuplicados, aTasaUno } = m.exports;
+  assert.ok(esComision({ monto: -1370, descripcion: "EMISION DE ESTADO DE CUENTA" }));
+  assert.strictEqual(cuentaSugerida({ monto: 4950, descripcion: "REV COMISION TRANSFERENCIA INMEDIATA" }), "comision");
+  assert.strictEqual(cuentaSugerida({ monto: 526460.82, descripcion: "N/C INTERESES/RENDIMIENTOS CC" }), "intereses");
+  assert.strictEqual(cuentaSugerida({ monto: 3532.86, descripcion: "NC PAGO DE INTERESES" }), "intereses");
+  assert.strictEqual(cuentaSugerida({ monto: -500, descripcion: "PAGO DE INTERESES PRESTAMO" }), null);
+  assert.strictEqual(cuentaSugerida({ monto: 1000, descripcion: "PAGO MOVIL RECIBIDO" }), null);
+  console.log("motivos de sin Odoo ok");
+
+  const movs = [
+    { id: "s", fecha: "2026-11-25", monto: -1650000, descripcion: "TRANSFERENCIA INMEDIATA ENVIADA", referencia: "428135118327" },
+    { id: "e", fecha: "2026-11-25", monto: 1650000, descripcion: "NC OP CREDITO INMEDIATO ENV.DVLTA", referencia: "309135118327" },
+    { id: "x", fecha: "2026-11-25", monto: -1650000, descripcion: "TRANSFERENCIA INMEDIATA ENVIADA", referencia: "1" },
+    { id: "y", fecha: "2026-11-20", monto: 5000, descripcion: "PAGO MOVIL RECIBIDO", referencia: "2" },
+  ];
+  const par = parejasDevueltas(movs);
+  assert.strictEqual(par.get("e").id, "s");
+  assert.strictEqual(par.get("s").id, "e");
+  assert.ok(!par.has("x") && !par.has("y"), "una sola salida por devolucion");
+  assert.strictEqual(parejasDevueltas([movs[0], { ...movs[1], descripcion: "PAGO MOVIL RECIBIDO" }]).size, 0);
+  console.log("parejasDevueltas ok");
+
+  const pagos = [
+    { id: -1, nombre: "1812", fecha: "2026-11-12", monto: -5000000, cliente: "", ref: "1717743185" },
+    { id: -2, nombre: "1814", fecha: "2026-11-12", monto: -5000000, cliente: "", ref: "999" },
+  ];
+  const dup = posiblesDuplicados(pagos, [{ monto: -5000000, referencia: "4281717743185", con: "1824" }]);
+  assert.strictEqual(dup.get(-1), "1824");
+  assert.ok(!dup.has(-2));
+  assert.strictEqual(posiblesDuplicados([pagos[0]], [{ monto: -5000000, referencia: "4281717743185", con: "1812" }]).size, 0);
+  console.log("posiblesDuplicados ok");
+
+  assert.ok(aTasaUno({ monto: 195312314.02, usd: 195312314.02 }));
+  assert.ok(!aTasaUno({ monto: 195312314.02, usd: 197285.17 }));
+  assert.ok(!aTasaUno({ monto: 100 }));
+  console.log("aTasaUno ok");
 }

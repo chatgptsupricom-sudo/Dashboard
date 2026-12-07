@@ -1,6 +1,11 @@
 import { requireRoles } from "@/lib/auth/roles";
 import { NextRequest, NextResponse } from "next/server";
-import { leerAutorizacion, puedeVerAutorizacion } from "@/lib/ventas/autorizacionTransporte";
+import {
+  EXTENSION_AUTORIZACION,
+  leerAutorizacion,
+  puedeVerAutorizacion,
+  seVeEnNavegador,
+} from "@/lib/ventas/autorizacionTransporte";
 
 export const dynamic = "force-dynamic";
 
@@ -34,10 +39,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const foto = puede ? await leerAutorizacion(id) : null;
     if (!foto) return NextResponse.json({ error: "No encontrada" }, { status: 404 });
 
+    const ext = EXTENSION_AUTORIZACION[foto.mime];
+    const nombre = ext ? `autorizacion-${id}.${ext}` : `autorizacion-${id}`;
     return new NextResponse(new Uint8Array(foto.data), {
       headers: {
         "Content-Type": foto.mime,
-        "Content-Disposition": `inline; filename="autorizacion-${id}"`,
+        // Foto y PDF se abren en la pestaña; Word y Excel se descargan.
+        "Content-Disposition": `${seVeEnNavegador(foto.mime) ? "inline" : "attachment"}; filename="${nombre}"`,
         "Cache-Control": "private, max-age=3600",
         "X-Content-Type-Options": "nosniff",
       },

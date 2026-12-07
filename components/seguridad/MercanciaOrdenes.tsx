@@ -12,7 +12,6 @@ import {
   Clock,
   FileText,
   type LucideIcon,
-  Package,
   ReceiptText,
   RefreshCw,
   Search,
@@ -72,7 +71,6 @@ const GRILLA = "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2x
 const ICONO_METODO: Record<MetodoRetiro, LucideIcon> = {
   sucursal: Store,
   ruta: Truck,
-  encomienda: Package,
   transporte: CarFront,
 };
 

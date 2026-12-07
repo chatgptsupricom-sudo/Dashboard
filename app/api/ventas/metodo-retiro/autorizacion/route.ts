@@ -1,6 +1,6 @@
 import { requireRoles } from "@/lib/auth/roles";
 import { NextRequest, NextResponse } from "next/server";
-import { guardarAutorizacion, MAX_BYTES_AUTORIZACION, mimeDeImagen } from "@/lib/ventas/autorizacionTransporte";
+import { guardarAutorizacion, MAX_BYTES_AUTORIZACION, mimeDeAutorizacion } from "@/lib/ventas/autorizacionTransporte";
 
 export const dynamic = "force-dynamic";
 
@@ -24,15 +24,18 @@ export async function POST(request: NextRequest) {
     }
     const file = form.get("file");
     if (!(file instanceof File) || file.size === 0) {
-      return NextResponse.json({ error: "Falta la foto de la autorización" }, { status: 400 });
+      return NextResponse.json({ error: "Falta el archivo de la autorización" }, { status: 400 });
     }
     if (file.size > MAX_BYTES_AUTORIZACION) {
-      return NextResponse.json({ error: "La foto supera 15 MB" }, { status: 400 });
+      return NextResponse.json({ error: "El archivo supera 15 MB" }, { status: 400 });
     }
     const buf = Buffer.from(await file.arrayBuffer());
-    const mime = mimeDeImagen(buf);
+    const mime = mimeDeAutorizacion(buf, file.name || "");
     if (!mime) {
-      return NextResponse.json({ error: "Sube una foto en JPG, PNG o WEBP" }, { status: 400 });
+      return NextResponse.json(
+        { error: "Sube una foto (JPG, PNG o WEBP), un PDF, un Word o un Excel" },
+        { status: 400 },
+      );
     }
     const id = await guardarAutorizacion({
       buf,

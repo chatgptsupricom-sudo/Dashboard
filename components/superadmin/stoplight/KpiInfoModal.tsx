@@ -59,7 +59,7 @@ export function KpiInfoContenido({ kpiId }: { kpiId: string }) {
           <p><strong>{t("info_formula")}</strong> Se cobró ÷ Había que cobrar × 100</p>
           <p><strong>Había que cobrar:</strong> lo que ya venía vencido al empezar el mes (su saldo al día 1) + lo que se venció en el mes, se haya facturado antes o dentro del mes, menos las notas de crédito aplicadas. Una factura cuenta como vencida desde el día siguiente a su vencimiento: la que vence el último día del mes cuenta en el mes siguiente.</p>
           <p><strong>Se cobró:</strong> pagos (banco y caja) y retenciones de esas facturas dentro del mes. Un pago adelantado de una factura que todavía no vencía no cuenta.</p>
-          <p><strong>Solo crédito:</strong> facturas cuyo plazo de pago tiene días (7, 15, 30…). Sin incobrables (vencidas antes de 2025 o marcadas a mano), sin Supricom y sin la empresa relacionada SUPER TECHNO LLC (su saldo se muestra aparte).</p>          <p><strong>{t("info_semaforo")}</strong> Verde ≥85% | Amarillo 75%–84.99% | Rojo &lt;75%</p>
+          <p><strong>Crédito y contado:</strong> todas las facturas de cliente; el contado vence el día de la factura. Sin incobrables (vencidas antes de 2025 o marcadas a mano), sin Supricom y sin la empresa relacionada SUPER TECHNO LLC (su saldo se muestra aparte).</p>          <p><strong>{t("info_semaforo")}</strong> Verde ≥85% | Amarillo 75%–84.99% | Rojo &lt;75%</p>
         </>
       )}
       {kpiId === "cartera_vencida" && (

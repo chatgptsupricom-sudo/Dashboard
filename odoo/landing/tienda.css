@@ -162,7 +162,7 @@
 .chip-x { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 @keyframes entra-chip { from { opacity: 0; transform: scale(.9); } to { opacity: 1; transform: none; } }
 
-.tienda-grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 18px; perspective: 1600px; }
+.tienda-grilla { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 18px; perspective: 1600px; }
 .prod-tienda {
     flex: none; grid-template-rows: auto minmax(0, 1fr) auto;
     transform: perspective(1000px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));

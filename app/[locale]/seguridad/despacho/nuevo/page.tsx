@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { ArrowLeft, Loader2, Lock, MapPin, Package, Send, Store, Truck, XCircle } from "lucide-react";
+import { ArrowLeft, Loader2, MapPin, Package, Send, Store, Truck, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { GarantiaBadge } from "@/components/seguridad/GarantiaIngreso";
 import { SignaturePad } from "@/components/seguridad/SignaturePad";
@@ -353,10 +353,6 @@ export default function NuevoDespachoPage() {
             <section className="bg-white border border-slate-200 rounded-[10px] p-5 space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-slate-900">{tf("section_data")}</h2>
-                <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-                  <Lock className="w-3 h-3" />
-                  {tf("solo_lectura")}
-                </span>
               </div>
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
                 <Dato etiqueta={tfi("case_number")} valor={detalle.rma_case?.case_number || "—"} mono />
@@ -507,13 +503,20 @@ export default function NuevoDespachoPage() {
                   <div key={r.rol} className="space-y-3 rounded-[10px] border border-slate-200 p-4">
                     {r.rol === "cliente" ? (
                       <div>
-                        <p className="block text-xs font-semibold text-slate-600 mb-1.5">{tf("field_cliente_retira")}</p>
-                        <p className="h-11 px-3 flex items-center rounded-[10px] bg-slate-50 border border-slate-100 text-sm text-slate-800 truncate">
-                          {clienteRetira.trim() || <span className="text-slate-400">{tf("cliente_retira_arriba")}</span>}
-                          {clienteRetira.trim() && cedulaRetira.trim() && (
-                            <span className="ml-1 font-mono text-xs text-slate-500">· C.I. {cedulaRetira.trim()}</span>
-                          )}
-                        </p>
+                        {/* Mismo dato que "Datos del despacho": se puede escribir en cualquiera de los dos. */}
+                        <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                          {tf("field_cliente_retira")} <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={clienteRetira}
+                          onChange={(e) => setClienteRetira(e.target.value.slice(0, 175))}
+                          placeholder={tf("cliente_retira_placeholder")}
+                          className="w-full h-11 px-3 border border-violet-300 rounded-[10px] text-sm bg-white focus:outline-none focus:border-[color:var(--portal-primary,#741DFE)] focus:ring-2 focus:ring-violet-100"
+                        />
+                        {cedulaRetira.trim() && (
+                          <p className="mt-1 font-mono text-xs text-slate-500">C.I. {cedulaRetira.trim()}</p>
+                        )}
                       </div>
                     ) : (
                       <PersonaSelect

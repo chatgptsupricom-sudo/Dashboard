@@ -26,7 +26,7 @@ const plano = (t: string) => t.replace(/[<>]/g, "").trim();
 const redondear = (n: unknown) => Math.round((Number(n) || 0) * 100) / 100;
 
 let tablaAvisos: Promise<void> | null = null;
-function asegurarTablas(): Promise<void> {
+export function asegurarTablas(): Promise<void> {
   if (!tablaAvisos) {
     tablaAvisos = (async () => {
       await asegurarTabla();
@@ -48,15 +48,21 @@ function asegurarTablas(): Promise<void> {
           KEY idx_orden (sale_order_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
-      // Idioma del correo (el del cliente en Mi cuenta): columna agregada después.
-      const [cols]: any = await db.query("SHOW COLUMNS FROM tienda_pedido_avisos LIKE 'idioma'");
-      if (!cols?.length) await db.execute("ALTER TABLE tienda_pedido_avisos ADD COLUMN idioma VARCHAR(5) NULL");
+      // Columnas agregadas después: idioma del correo (el del cliente en Mi cuenta) y, para el aviso «salio» de
+      // avisoDespacho.ts, de qué despacho del panel es y cómo salió (sin chofer ni placa).
+      for (const [col, def] of [
+        ["idioma", "VARCHAR(5) NULL"], ["mercancia_id", "INT NULL"], ["metodo", "VARCHAR(20) NULL"], ["ruta", "VARCHAR(120) NULL"],
+        ["agencia", "VARCHAR(100) NULL"], ["productos", "INT NULL"], ["unidades", "DECIMAL(14,2) NULL"],
+      ] as const) {
+        const [cols]: any = await db.query(`SHOW COLUMNS FROM tienda_pedido_avisos LIKE '${col}'`);
+        if (!cols?.length) await db.execute(`ALTER TABLE tienda_pedido_avisos ADD COLUMN ${col} ${def}`);
+      }
     })().catch((e) => { tablaAvisos = null; throw e; });
   }
   return tablaAvisos;
 }
 
-function avisarN8n(id: number): void {
+export function avisarN8n(id: number): void {
   const url = process.env.N8N_TIENDA_PEDIDO_WEBHOOK_URL;
   if (!id) return;
   if (!url) { console.warn(`[tienda-web/seguimiento] aviso ${id} sin enviar: falta N8N_TIENDA_PEDIDO_WEBHOOK_URL`); return; }
@@ -70,7 +76,7 @@ function avisarN8n(id: number): void {
     .catch((e) => console.error(`[tienda-web/seguimiento] aviso ${id}:`, e?.message));
 }
 
-const enlaceMiCuenta = (sede: string) => {
+export const enlaceMiCuenta = (sede: string) => {
   const base = String(process.env.TIENDA_WEB_URL || "").trim().replace(/\/+$/, "");
   return /^https:\/\//.test(base) ? `${base}/mi-cuenta.html?sede=${sede}#pedidos` : "";
 };
@@ -85,6 +91,9 @@ async function registrarAviso(fila: { clave: string; correo: string; ultimo_avis
     [hito, fila.clave, fila.ultimo_aviso ?? null],
   );
   if (!up?.affectedRows) return false;
+  // «Despachada» (todo entregado en Odoo) no se manda si el pedido salió por el panel: ese despacho ya tuvo su
+  // aviso «salio», con cómo salió (avisoDespacho.ts).
+  if (hito === "despachada" && (await salioPorElPanel(orden.picking_ids))) return false;
   const cid = Number(orden.company_id?.[0]);
   const sede = SEDE_DE_COMPANIA[cid] || { id: "valencia", nombre: "" };
   const [ins]: any = await db.execute(
@@ -97,11 +106,24 @@ async function registrarAviso(fila: { clave: string; correo: string; ultimo_avis
   return true;
 }
 
+async function salioPorElPanel(pickingIds: unknown): Promise<boolean> {
+  const ids = (Array.isArray(pickingIds) ? pickingIds : []).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+  if (!ids.length) return false;
+  try {
+    const [filas]: any = await db.query(
+      `SELECT 1 FROM seguridad_mercancia WHERE tipo = 'egreso' AND odoo_picking_id IN (${ids.map(() => "?").join(",")}) LIMIT 1`, ids,
+    );
+    return Boolean(filas?.length);
+  } catch {
+    return false;
+  }
+}
+
 const CAMPOS = ["id", "name", "state", "invoice_status", "amount_total", "currency_id", "company_id", "user_id"];
 async function leerOrdenes(ids: number[], cid: number): Promise<any[]> {
   if (!ids.length) return [];
   try {
-    return (await callOdooRPCEstricto<any[]>("sale.order", "read", [ids, [...CAMPOS, "delivery_status"]], { context: ctx(cid) })) || [];
+    return (await callOdooRPCEstricto<any[]>("sale.order", "read", [ids, [...CAMPOS, "delivery_status", "picking_ids"]], { context: ctx(cid) })) || [];
   } catch {
     // Sin sale_stock no hay delivery_status: se sigue sin «despachada».
     return (await callOdooRPCEstricto<any[]>("sale.order", "read", [ids, CAMPOS], { context: ctx(cid) })) || [];

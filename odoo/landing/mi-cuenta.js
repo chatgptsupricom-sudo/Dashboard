@@ -1401,6 +1401,252 @@
     };
 
     /* ---- Diálogo: editar una razón social o una sucursal (con mapa), o confirmar */
+    /* ---- Reportar un pago: el cliente avisa que pagó unas facturas abiertas de una sede, con el comprobante; Cuentas por
+       Cobrar lo revisa en el panel y lo aplica o lo rechaza (app/api/tienda-web/clientes/pagos). El comprobante lo lee
+       la IA del panel para llenar el formulario; lo que se manda es lo que el cliente confirma. */
+    let pagosCache = null;
+    const misPagos = () => {
+        if (!pagosCache) {
+            pagosCache = llamar("pagos").then((r) => {
+                if (!r.ok) { pagosCache = null; return []; }
+                return r.datos.pagos || [];
+            });
+        }
+        return pagosCache;
+    };
+    const TONO_PAGO = { por_revisar: "proceso", aplicado: "listo", rechazado: "alerta" };
+    const notaPago = (x) => (x.estado === "rechazado" ? `No procede${x.motivo ? `: ${x.motivo}` : "."}`
+        : x.estado === "aplicado" ? `Aplicado a tu cuenta${x.revisado ? ` el ${fecha(x.revisado)}` : ""}.`
+        : "Cuentas por Cobrar lo está revisando con el banco.");
+    // Datos separados por « · », cada uno en su nodo: así idioma.js traduce cada pedazo («pagado el …»).
+    const trozos = (partes) => crear("small", {}, partes.filter(Boolean).flatMap((p, i) => (i ? [" · ", crear("span", { text: p })] : [crear("span", { text: p })])));
+    const pintarPagos = async () => {
+        const bloque = $(".pagos-bloque");
+        if (!bloque || !permisosCuenta.estadoCuenta) return;
+        const ps = await misPagos();
+        bloque.hidden = !ps.length;
+        $(".pagos-lista").replaceChildren(...ps.map((x) => crear("div", { class: "fila fila-reclamo fila-pago", role: "row" }, [
+            celda("c-numero", [crear("span", { class: "c-numero-texto" }, [
+                crear("strong", { text: `${dinero(x.monto, x.moneda)} · ${x.metodo}` }),
+                trozos([x.numero, `pagado el ${fecha(x.fecha)}`, x.referencia ? `Ref. ${x.referencia}` : ""]),
+            ])]),
+            celda("c-equipos", [crear("span", { class: "c-numero-texto" }, [
+                crear("strong", { text: x.facturas.length === 1 ? x.facturas[0] : `${x.facturas.length} facturas` }),
+                trozos([x.sede.nombre, x.facturas.length > 1 ? x.facturas.slice(0, 3).join(", ") + (x.facturas.length > 3 ? "…" : "") : ""]),
+            ])]),
+            celda("c-estado", [crear("span", { class: `insignia insignia-rma-${TONO_PAGO[x.estado] || "espera"}`, text: x.estadoNombre })]),
+            celda("c-nota", [notaPago(x)]),
+        ])));
+    };
+
+    // Una foto grande se achica en el teléfono antes de subirla (lado mayor 1800 px, JPEG): pesa menos y se lee igual.
+    const leerArchivo = (archivo) => new Promise((ok, mal) => {
+        const lector = new FileReader();
+        lector.onload = () => ok(String(lector.result).replace(/^data:[^,]*,/, ""));
+        lector.onerror = () => mal(new Error("No pudimos leer el archivo"));
+        lector.readAsDataURL(archivo);
+    });
+    const prepararComprobante = async (archivo) => {
+        if (archivo.type === "application/pdf") return { nombre: archivo.name, mime: archivo.type, datos: await leerArchivo(archivo), vista: "" };
+        if (!/^image\//.test(archivo.type)) throw new Error("El comprobante tiene que ser una foto (JPG, PNG) o un PDF.");
+        const url = URL.createObjectURL(archivo);
+        try {
+            const img = await new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => mal(new Error("No pudimos abrir la foto")); i.src = url; });
+            const escala = Math.min(1, 1800 / Math.max(img.naturalWidth, img.naturalHeight));
+            const lienzo = crear("canvas", { width: Math.round(img.naturalWidth * escala), height: Math.round(img.naturalHeight * escala) });
+            const ctx = lienzo.getContext("2d");
+            ctx.fillStyle = "#fff";
+            ctx.fillRect(0, 0, lienzo.width, lienzo.height);
+            ctx.drawImage(img, 0, 0, lienzo.width, lienzo.height);
+            const dataUrl = lienzo.toDataURL("image/jpeg", 0.86);
+            return { nombre: archivo.name.replace(/\.[^.]+$/, "") + ".jpg", mime: "image/jpeg", datos: dataUrl.replace(/^data:[^,]*,/, ""), vista: dataUrl };
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    };
+    const hoyLocal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+
+    async function abrirReportePago() {
+        abrirDialogo("Reportar un pago", crear("div", { class: "pd-cuerpo" }, [crear("p", { class: "campo-ayuda", role: "status", text: "Buscando tus facturas por pagar…" })]), { ancho: true });
+        const r = await llamar("pagos?abiertas=1");
+        if (r.status === 401) return;
+        if (!r.ok) {
+            abrirDialogo("Reportar un pago", crear("div", { class: "pd-cuerpo" }, [crear("p", { class: "cuenta-fallo", role: "alert", text: r.datos.error || "No pudimos leer tus facturas. Intenta de nuevo." })]));
+            return;
+        }
+        const abiertas = r.datos.abiertas || [];
+        if (!abiertas.length) {
+            abrirDialogo("Reportar un pago", crear("div", { class: "pd-cuerpo" }, [
+                crear("p", { text: "No tienes facturas por pagar. Si pagaste algo que no ves aquí, escríbele a tu vendedor." }),
+                crear("div", { class: "form-pie" }, [boton("boton boton-claro", ["Cerrar"], () => dialogo.close())]),
+            ]));
+            return;
+        }
+        const sedes = [...new Map(abiertas.map((f) => [f.sede.id, f.sede])).values()];
+        let sede = sedes[0].id;
+        let leido = null;
+        let comprobante = null;
+        let montoTocado = false;
+        const elegidas = new Set();
+
+        const error = crear("p", { class: "cuenta-fallo", role: "alert", hidden: true });
+        const zonaFacturas = crear("div", { class: "pago-facturas", role: "group", "aria-label": "Facturas que pagaste" });
+        const sumario = crear("p", { class: "pago-sumario", role: "status" });
+        const metodo = crear("select", { id: "pg-metodo", class: "selector" }, [crear("option", { value: "", text: "Elige cómo pagaste" }), ...(r.datos.metodos || []).map((m) => crear("option", { value: m.id, text: m.nombre }))]);
+        const monto = crear("input", { id: "pg-monto", type: "text", inputmode: "decimal", maxlength: 16, autocomplete: "off", placeholder: I18N.idioma === "en" ? "0.00" : "0,00" });
+        const moneda = crear("select", { id: "pg-moneda", class: "selector", "aria-label": "Moneda" }, ["USD", "VES", "USDT"].map((m) => crear("option", { value: m, text: m === "VES" ? "Bs" : m })));
+        const fechaPago = crear("input", { id: "pg-fecha", type: "date", max: hoyLocal(), value: hoyLocal() });
+        const referencia = crear("input", { id: "pg-referencia", maxlength: 60, autocomplete: "off", placeholder: "Número de referencia u operación" });
+        const banco = crear("input", { id: "pg-banco", maxlength: 80, autocomplete: "off", placeholder: "Banesco, Mercantil, Zelle…" });
+        const nota = crear("textarea", { id: "pg-nota", rows: 2, maxlength: 500, placeholder: "Opcional: algo que deba saber Cuentas por Cobrar." });
+        // El selector de archivo del navegador sale en el idioma del sistema: se esconde y va un botón propio.
+        const archivo = crear("input", { id: "pg-archivo", type: "file", accept: "image/*,application/pdf", class: "pago-archivo-input" });
+        const nombreArchivo = crear("span", { class: "pago-archivo-nombre", text: "Ningún archivo elegido" });
+        const elegirArchivo = crear("div", { class: "pago-elegir" }, [
+            archivo,
+            crear("label", { for: "pg-archivo", class: "pago-elegir-boton", text: "Elegir archivo" }),
+            nombreArchivo,
+        ]);
+        const estadoArchivo = crear("p", { class: "pago-leyendo", role: "status", hidden: true });
+        const vista = crear("img", { class: "pago-vista", alt: "Tu comprobante", hidden: true });
+        for (const x of [metodo, monto, moneda, fechaPago, referencia, archivo]) { x.addEventListener("input", () => { limpiarError(x); error.hidden = true; }); x.addEventListener("change", () => limpiarError(x)); }
+        monto.addEventListener("input", () => { montoTocado = true; });
+        const enviar = crear("button", { type: "submit", class: "boton boton-tinta cuenta-boton", text: "Enviar el pago" });
+
+        // El monto como lo escribe cada idioma: «1.234,56» en español, «1,234.56» en inglés.
+        const numero = (t) => {
+            const s = String(t).trim().replace(/\s/g, "");
+            return Number(I18N.idioma === "en" ? s.replace(/,/g, "") : s.replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."));
+        };
+        const deLaSede = () => abiertas.filter((f) => f.sede.id === sede);
+        const pintarSumario = () => {
+            const total = deLaSede().filter((f) => elegidas.has(f.id)).reduce((a, f) => a + f.saldo, 0);
+            sumario.textContent = elegidas.size ? `${elegidas.size} ${elegidas.size === 1 ? "factura" : "facturas"} · saldo ${dinero(total)}` : "Marca las facturas que pagaste.";
+            if (!montoTocado && !(leido && leido.monto) && elegidas.size) monto.value = (Math.round(total * 100) / 100).toFixed(2).replace(".", I18N.idioma === "en" ? "." : ",");
+        };
+        const pintarFacturas = () => {
+            elegidas.clear();
+            zonaFacturas.replaceChildren(...deLaSede().map((f, i) => {
+                const c = crear("input", { type: "checkbox", id: `pg-f-${i}` });
+                c.addEventListener("change", () => { if (c.checked) elegidas.add(f.id); else elegidas.delete(f.id); error.hidden = true; pintarSumario(); });
+                return crear("label", { class: "pago-factura", for: `pg-f-${i}` }, [
+                    c,
+                    crear("span", {}, [crear("strong", { text: f.numero }), crear("small", { text: f.estado === "vencida" ? `Vencida · ${f.atraso} ${f.atraso === 1 ? "día" : "días"}` : f.vence ? `Vence el ${fecha(f.vence)}` : "" })]),
+                    crear("strong", { class: "saldo", text: dinero(f.saldo) }),
+                ]);
+            }));
+            pintarSumario();
+        };
+        let cabezaSede;
+        if (sedes.length > 1) {
+            const s = crear("select", { id: "pg-sede", class: "selector" }, sedes.map((x) => crear("option", { value: x.id, text: x.nombre })));
+            s.addEventListener("change", () => { sede = s.value; pintarFacturas(); });
+            cabezaSede = campo("pg-sede", "Sede de las facturas", s);
+        } else {
+            cabezaSede = crear("p", { class: "pd-sobre", text: `Facturas de ${sedes[0].nombre}` });
+        }
+
+        // Al elegir el comprobante: se prepara y la IA lo lee para llenar lo que esté vacío.
+        archivo.addEventListener("change", async () => {
+            const a = archivo.files && archivo.files[0];
+            nombreArchivo.textContent = a ? a.name : "Ningún archivo elegido";
+            nombreArchivo.toggleAttribute("data-no-traducir", Boolean(a));
+            comprobante = null;
+            leido = null;
+            vista.hidden = true;
+            if (!a) { estadoArchivo.hidden = true; return; }
+            if (a.size > 15 * 1024 * 1024) { marcarError(archivo, "El archivo es muy pesado. Usa una captura o un PDF de menos de 6 MB."); return; }
+            estadoArchivo.hidden = false;
+            estadoArchivo.className = "pago-leyendo";
+            estadoArchivo.textContent = "Leyendo el comprobante…";
+            try {
+                comprobante = await prepararComprobante(a);
+            } catch (e) {
+                estadoArchivo.hidden = true;
+                marcarError(archivo, e.message || "No pudimos abrir el archivo.");
+                return;
+            }
+            if (comprobante.datos.length * 0.75 > 6 * 1024 * 1024) { comprobante = null; estadoArchivo.hidden = true; marcarError(archivo, "El comprobante pesa más de 6 MB."); return; }
+            if (comprobante.vista) { vista.src = comprobante.vista; vista.hidden = false; }
+            const l = await llamar("pagos/leer", { metodo: "POST", cuerpo: { mime: comprobante.mime, datos: comprobante.datos } });
+            if (l.status === 401) return;
+            leido = l.ok ? l.datos.leido : null;
+            if (!leido) { estadoArchivo.textContent = "Listo. Completa los datos del pago."; return; }
+            if (leido.esComprobante === false) {
+                estadoArchivo.className = "pago-leyendo aviso";
+                estadoArchivo.textContent = "Esto no parece un comprobante de pago. Revisa que sea el archivo correcto.";
+                return;
+            }
+            const llenar = (entrada, valor) => { if (valor && !entrada.value.trim()) entrada.value = valor; };
+            if (leido.monto) { monto.value = Number(leido.monto).toFixed(2).replace(".", I18N.idioma === "en" ? "." : ","); montoTocado = true; }
+            if (leido.moneda) moneda.value = leido.moneda;
+            if (leido.fecha && leido.fecha <= hoyLocal()) fechaPago.value = leido.fecha;
+            llenar(referencia, leido.referencia);
+            llenar(banco, leido.banco);
+            if (leido.metodo && !metodo.value) metodo.value = leido.metodo;
+            estadoArchivo.className = "pago-leyendo listo";
+            estadoArchivo.textContent = "Llenamos los datos con lo que leímos del comprobante. Revísalos antes de enviar.";
+        });
+
+        const form = crear("form", { class: "pd-cuerpo reclamo-form pago-form", novalidate: true }, [
+            crear("p", { class: "campo-ayuda", text: "Avísanos qué facturas pagaste y adjunta el comprobante. Cuentas por Cobrar lo revisa con el banco y te avisamos por correo cuando quede aplicado." }),
+            cabezaSede,
+            crear("h3", { class: "pd-sub", text: "¿Qué facturas pagaste?" }),
+            zonaFacturas,
+            sumario,
+            crear("h3", { class: "pd-sub", text: "Comprobante" }),
+            crear("div", { class: "pago-archivo" }, [campo("pg-archivo", "Foto o PDF del comprobante", elegirArchivo, "Una captura de la transferencia, el Pago Móvil, Zelle o Binance."), estadoArchivo, vista]),
+            crear("h3", { class: "pd-sub", text: "Datos del pago" }),
+            crear("div", { class: "pago-fila" }, [
+                campo("pg-metodo", "Cómo pagaste", metodo),
+                crear("div", { class: "campo" }, [
+                    crear("label", { for: "pg-monto", text: "Monto pagado" }),
+                    crear("div", { class: "pago-monto" }, [monto, moneda]),
+                    crear("p", { class: "campo-error", role: "alert", hidden: true }),
+                ]),
+            ]),
+            crear("div", { class: "pago-fila" }, [campo("pg-fecha", "Fecha del pago", fechaPago), campo("pg-referencia", "Referencia", referencia)]),
+            campo("pg-banco", "Banco o plataforma (opcional)", banco),
+            campo("pg-nota", "Nota (opcional)", nota),
+            error,
+            crear("div", { class: "form-pie" }, [boton("boton boton-claro", ["Cancelar"], () => dialogo.close()), enviar]),
+        ]);
+        form.addEventListener("submit", async (ev) => {
+            ev.preventDefault();
+            error.hidden = true;
+            const fallo = (texto) => { error.textContent = texto; error.hidden = false; };
+            if (!elegidas.size) return fallo("Marca al menos una factura.");
+            if (!metodo.value) { marcarError(metodo, "Elige cómo pagaste."); return metodo.focus(); }
+            const m = numero(monto.value);
+            if (!(m > 0)) { marcarError(monto, "Escribe el monto que pagaste."); return monto.focus(); }
+            if (!fechaPago.value) { marcarError(fechaPago, "Escribe la fecha del pago."); return fechaPago.focus(); }
+            if (metodo.value !== "efectivo" && referencia.value.replace(/[^a-z0-9]/gi, "").length < 3) { marcarError(referencia, "Escribe la referencia del pago."); return referencia.focus(); }
+            if (metodo.value !== "efectivo" && !comprobante) { marcarError(archivo, "Adjunta el comprobante del pago."); return archivo.focus(); }
+            enviar.disabled = true;
+            enviar.textContent = "Enviando…";
+            const res = await llamar("pagos", { metodo: "POST", cuerpo: {
+                sede, facturas: [...elegidas], monto: m, moneda: moneda.value, fecha: fechaPago.value, referencia: referencia.value.trim(),
+                metodo: metodo.value, banco: banco.value.trim(), nota: nota.value.trim(),
+                archivo: comprobante ? { nombre: comprobante.nombre, mime: comprobante.mime, datos: comprobante.datos } : null,
+            } });
+            if (res.status === 401) return;
+            if (!res.ok) {
+                enviar.disabled = false;
+                enviar.textContent = "Enviar el pago";
+                const porCampo = { metodo, monto, moneda, fecha: fechaPago, referencia, archivo };
+                const x = porCampo[res.datos.campo];
+                if (x) { marcarError(x, res.datos.error); x.focus(); return; }
+                return fallo(res.datos.error || "No pudimos enviar el pago. Intenta de nuevo.");
+            }
+            dialogo.close();
+            pagosCache = null;
+            pintarPagos();
+            avisoListo(`Pago ${res.datos.numero} enviado. ${res.datos.correo ? "Te avisamos por correo cuando lo revisemos." : "Síguelo en tu estado de cuenta."}`);
+        });
+        abrirDialogo("Reportar un pago", form, { ancho: true });
+        pintarFacturas();
+    }
+    $(".reportar-pago").addEventListener("click", () => abrirReportePago());
     const dialogo = $(".perfil-dialogo");
     document.body.append(dialogo); // fuera de la vista Perfil: también lo abre el reclamo desde el detalle de un pedido
     let alCerrarDialogo = null;
@@ -2075,6 +2321,7 @@
         if (nombre === "resumen" && !cargadas.has("resumen")) { cargadas.add("resumen"); cargarResumen(); }
         if (nombre === "pedidos" || nombre === "facturas") { cargadas.add(nombre); cargarLista(nombre); }
         if (nombre === "pedidos") pintarReclamos();
+        if (nombre === "facturas") pintarPagos();
         if (nombre === "rma" && !cargadas.has("rma")) { cargadas.add("rma"); cargarCasos(); if (!cargadas.has("perfil")) { cargadas.add("perfil"); cargarPerfil(); } }
         if (nombre === "perfil" && !cargadas.has("perfil")) { cargadas.add("perfil"); cargarPerfil(); }
         window.scrollTo({ top: 0, behavior: "auto" });
@@ -2161,7 +2408,7 @@
         const contacto = botonVendedor(p.sede.id, `Hola, te escribo por ${p.etapa === "cotizacion" ? "la cotización" : "el pedido"} ${p.numero}.`);
         const bloques = [pasos, ...cajaCotizacion(p), datos, ...(contacto ? [crear("div", { class: "detalle-contacto" }, [contacto])] : []), crear("h3", { class: "detalle-sub", text: `Productos (${p.lineas.length})` }), lineas, totales];
         if (p.despachos.length) {
-            // Con lo que anotan Almacén y Seguridad en el panel: pasos del despacho, cómo sale y quién lo lleva.
+            // Con lo que anotan Almacén y Seguridad en el panel: pasos del despacho, cómo sale y por cuál ruta o transporte.
             const hora = (t) => (t ? `${fecha(t.slice(0, 10))}${t.length > 10 ? `, ${t.slice(11, 16)}` : ""}` : "");
             const despacho = (d) => {
                 const s = d.seguimiento;

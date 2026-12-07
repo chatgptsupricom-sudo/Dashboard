@@ -10,6 +10,7 @@ import {
   esDeLaSede,
   esMetodoRetiro,
   evaluarRutaGratis,
+  metodoVigente,
   MAX_PEDIDOS_GRUPO,
   montoRutaGratis,
   nombreImpuesto,
@@ -31,9 +32,13 @@ export * from "@/lib/ventas/metodoRetiroTipos";
  *
  *  - sucursal:   el cliente retira en la sucursal (egreso "puerta").
  *  - ruta:       por una de las rutas de la empresa (rma_rutas_despacho).
- *  - encomienda: por agencia, para despachos pequeños.
- *  - transporte: transporte externo del cliente; la empresa va en `agencia`
- *    y la descripción (opcional) en `nota`. Para Almacén es "puerta".
+ *  - transporte: transporte externo del cliente (su flete, una empresa o una
+ *    agencia de encomiendas); la empresa va en `agencia` y la descripción
+ *    (opcional) en `nota`. Para Almacén es "puerta".
+ *
+ * La encomienda ya no se elige (dic-2026, es lo mismo que el transporte
+ * externo): las filas guardadas como `encomienda` se leen como transporte
+ * externo (`metodoVigente`).
  *
  * Es por pedido (sale.order): todas sus órdenes de despacho salen igual. Una
  * vez que Almacén registró el egreso de alguna, ya no se cambia.
@@ -125,6 +130,7 @@ export async function metodosDePedidos(saleIds: number[]): Promise<Map<number, F
   for (const f of r.rows as any[]) {
     porVenta.set(Number(f.odoo_sale_id), {
       ...f,
+      metodo: metodoVigente(f.metodo) ?? f.metodo,
       odoo_sale_id: Number(f.odoo_sale_id),
       autorizacion_id: f.autorizacion_id == null ? null : Number(f.autorizacion_id),
     });
@@ -539,7 +545,10 @@ export async function guardarMetodoRetiro(datos: {
   rol: string;
   porAlmacen?: boolean;
 }): Promise<{ metodo: FilaMetodo; metodos: FilaMetodo[]; egresos: EgresoCambiado[] }> {
-  if (!esMetodoRetiro(datos.metodo)) throw new ErrorMetodo("Elige retiro en sucursal, ruta, encomienda o transporte externo.");
+  if (datos.metodo === "encomienda") {
+    throw new ErrorMetodo("La encomienda ahora es transporte externo: elige «Transporte externo» y escribe la agencia.");
+  }
+  if (!esMetodoRetiro(datos.metodo)) throw new ErrorMetodo("Elige retiro en sucursal, ruta o transporte externo.");
   const metodo = datos.metodo;
   const ids = [...new Set(datos.saleIds.filter((x) => Number.isInteger(x) && x > 0))];
   if (!ids.length) throw new ErrorMetodo("Elige al menos un pedido.");
@@ -636,12 +645,8 @@ export async function guardarMetodoRetiro(datos: {
     if (!ruta) throw new ErrorMetodo("Elige la ruta.");
     rutaId = ruta.id;
     rutaNombre = ruta.nombre;
-  } else if (metodo === "encomienda") {
-    // De la lista de agencias o escrita ("otra"), como en el portal de RMA.
-    agencia = (datos.agencia || "").trim().slice(0, 100) || null;
-    if (!agencia) throw new ErrorMetodo("Elige la agencia de la encomienda.");
   } else if (metodo === "transporte") {
-    // La empresa de transporte, escrita por el vendedor (misma columna).
+    // La empresa de transporte o la agencia, escrita por el vendedor (misma columna).
     agencia = (datos.agencia || "").trim().slice(0, 100) || null;
     if (!agencia) throw new ErrorMetodo("Indica la compañía de transporte.");
   }
@@ -746,8 +751,10 @@ export async function guardarMetodoRetiro(datos: {
 
 /**
  * El egreso toma el tipo de entrega del nuevo método y la etapa se ajusta al
- * recorrido nuevo: solo la encomienda pasa por empaquetado. Queda anotado en
- * las observaciones, que es lo que ven Almacén y Seguridad.
+ * recorrido nuevo: ya ningún método pasa por empaquetado (era solo de la
+ * encomienda), así que un egreso que esperaba empaquetarse pasa a asignar el
+ * despacho. Queda anotado en las observaciones, que es lo que ven Almacén y
+ * Seguridad.
  */
 async function cambiarEgresos(
   egresos: { id: number; etapa: Etapa; empaquetado_at: string | null }[],
@@ -763,8 +770,7 @@ async function cambiarEgresos(
   const cambiados: EgresoCambiado[] = [];
   for (const e of egresos) {
     let etapa: Etapa = e.etapa;
-    if (tipo !== "encomienda" && etapa === "por_empaquetar") etapa = "por_asignar_despacho";
-    else if (tipo === "encomienda" && etapa === "por_asignar_despacho" && !e.empaquetado_at) etapa = "por_empaquetar";
+    if (etapa === "por_empaquetar") etapa = "por_asignar_despacho";
     // `etapa = ?` en el WHERE: si otro lo movió mientras tanto, no se pisa.
     const r = await query(
       `UPDATE seguridad_mercancia

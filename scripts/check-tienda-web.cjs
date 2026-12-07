@@ -167,16 +167,25 @@ const { tramoDeuda, avanceDespacho } = mk.exports;
 // Seguimiento del despacho: pasos según la etapa del egreso del panel
 {
   const { pasosDespacho } = mk.exports;
-  const base = { etapa: null, tipo_entrega: null, armado_inicio_at: null, despacho_asignado_at: null, despachado: null, verificado_at: null, decision_seguridad: null, chofer_nombre: null, placa_vehiculo: null, creado: "2026-11-28 09:00:00" };
+  const base = { etapa: null, tipo_entrega: null, armado_inicio_at: null, despacho_asignado_at: null, despachado: null, verificado_at: null, decision_seguridad: null, creado: "2026-11-28 09:00:00" };
   const estados = (d) => pasosDespacho({ ...base, ...d }).pasos.map((p) => p.estado);
   assert.deepStrictEqual(estados({ etapa: "por_armar" }), ["hecho", "pendiente", "pendiente", "pendiente"]);
   assert.deepStrictEqual(estados({ etapa: "armando", armado_inicio_at: "2026-11-28 10:00:00" }), ["hecho", "actual", "pendiente", "pendiente"]);
   assert.deepStrictEqual(estados({ etapa: "por_verificar", tipo_entrega: "ruta" }), ["hecho", "hecho", "actual", "pendiente"]);
-  const salio = pasosDespacho({ ...base, etapa: "por_calificar", tipo_entrega: "ruta", despachado: 1, verificado_at: "2026-11-29 08:15:00", chofer_nombre: "Pedro Demo", placa_vehiculo: "A12BC3" });
+  const salio = pasosDespacho({ ...base, etapa: "por_calificar", tipo_entrega: "ruta", despachado: 1, verificado_at: "2026-11-29 08:15:00", ruta: "Valencia", chofer_nombre: "Pedro Demo", placa_vehiculo: "A12BC3" });
   assert.deepStrictEqual(salio.pasos.map((p) => p.estado), ["hecho", "hecho", "hecho", "hecho"]);
   assert.strictEqual(salio.pasos[3].fecha, "2026-11-29 08:15");
-  assert.strictEqual(salio.transporte, "Chofer: Pedro Demo, placa A12BC3");
+  // Ni el chofer ni la placa, aunque vengan: solo la ruta.
+  assert.strictEqual(salio.transporte, "Ruta: Valencia");
+  assert.ok(!JSON.stringify(salio).includes("Pedro") && !JSON.stringify(salio).includes("A12BC3"));
   assert.strictEqual(pasosDespacho({ ...base, tipo_entrega: "puerta", despachado: 1 }).pasos[3].nombre, "Lo retiraste");
+  // Transporte externo (y la encomienda de antes): egreso «puerta», pero lo lleva el transporte del cliente.
+  const transp = pasosDespacho({ ...base, tipo_entrega: "puerta", metodo: "transporte", despachado: 1 });
+  assert.strictEqual(transp.modo, "Por tu transporte");
+  assert.strictEqual(transp.pasos[3].nombre, "Entregado a tu transporte");
+  assert.strictEqual(pasosDespacho({ ...base, tipo_entrega: "puerta", metodo: "transporte", agencia: "MRW" }).transporte, "Transporte: MRW");
+  assert.strictEqual(pasosDespacho({ ...base, tipo_entrega: "puerta", metodo: "sucursal", agencia: "X" }).transporte, "");
+  assert.strictEqual(pasosDespacho({ ...base, tipo_entrega: "encomienda" }).modo, "Por tu transporte");
   assert.deepStrictEqual(estados({ etapa: "por_calificar", despachado: 1, decision_seguridad: "cancelar" }), ["hecho", "hecho", "actual", "pendiente"]);
 }
 // Crédito: disponible nunca negativo, lo que se pasó aparte, un saldo a favor no suma cupo, sin cupo = contado
@@ -226,6 +235,7 @@ const { tramoDeuda, avanceDespacho } = mk.exports;
   const p = preciosDeLista([
     it({ product_tmpl_id: [10, "A"], fixed_price: 12.499 }),
     it({ product_tmpl_id: [11, "B"], fixed_price: 0 }),                                  // sin precio: se cotiza
+    it({ product_tmpl_id: [15, "G"], fixed_price: 0.01 }),                               // de relleno: tampoco
     it({ product_tmpl_id: [12, "C"], fixed_price: 9, min_quantity: 10 }),                // por volumen: no
     it({ product_tmpl_id: [13, "D"], fixed_price: 7, date_end: "2026-01-31" }),          // vencido
     it({ product_tmpl_id: [14, "E"], fixed_price: 8, date_start: "2027-01-01" }),        // todavía no
@@ -457,5 +467,87 @@ assert.deepStrictEqual(redesEnHtml(`
   assert.strictEqual(dic["Mi cuenta"], "My account");
   assert.strictEqual(dic["Despachado"], "Shipped");
   assert.strictEqual(dic["Hacer un reclamo"], "File a claim");
+}
+// Aviso de despacho: cómo salió (método del vendedor; si no, el tipo de entrega del egreso) y a quién le llega.
+{
+  const { salidaDespacho, destinatariosDespacho } = mk.exports;
+  assert.strictEqual(salidaDespacho("ruta", "ruta"), "ruta");
+  assert.strictEqual(salidaDespacho("transporte", "puerta"), "transporte");
+  assert.strictEqual(salidaDespacho("sucursal", "puerta"), "sucursal");
+  assert.strictEqual(salidaDespacho(null, "encomienda"), "transporte");
+  assert.strictEqual(salidaDespacho("encomienda", "encomienda"), "transporte");
+  assert.strictEqual(salidaDespacho(null, "puerta"), "sucursal");
+  assert.strictEqual(salidaDespacho("", null), "sucursal");
+  assert.deepStrictEqual(destinatariosDespacho([
+    { correo: "Compras@Cliente.com", activo: true },
+    { correo: "compras@cliente.com", activo: true }, // repetido
+    { correo: "nuevo@cliente.com", activo: false }, // no creó su acceso
+    { correo: "vendedor@supricom.com.ve", activo: true }, // interno
+    { correo: "jefe@cliente.com", activo: true },
+  ]), ["compras@cliente.com", "jefe@cliente.com"]);
+}
+// Pagos reportados: lo que valida el panel antes de guardar (validarPago).
+{
+  const { validarPago, referenciaNormal } = mk.exports;
+  const hoy = "2026-12-03";
+  const foto = { nombre: "pago.jpg", mime: "image/jpeg", datos: Buffer.from("hola").toString("base64") };
+  const base = { sede: "valencia", facturas: [801, "802", 801], monto: "1.200,50".replace(".", ""), moneda: "usd", fecha: "2026-12-02", referencia: " 00451234 ", metodo: "transferencia", archivo: foto };
+  const ok = validarPago(base, hoy);
+  assert.ok(ok.ok, JSON.stringify(ok));
+  assert.deepStrictEqual(ok.datos.facturas, [801, 802], "sin repetidas");
+  assert.strictEqual(ok.datos.monto, 1200.5);
+  assert.strictEqual(ok.datos.moneda, "USD");
+  assert.strictEqual(ok.datos.companyId, 9);
+  assert.strictEqual(ok.datos.referencia, "00451234");
+  const campo = (c) => { const r = validarPago({ ...base, ...c }, hoy); return r.ok ? "ok" : r.campo; };
+  assert.strictEqual(campo({ sede: "maracaibo" }), "sede");
+  assert.strictEqual(campo({ facturas: [] }), "facturas");
+  assert.strictEqual(campo({ facturas: Array.from({ length: 31 }, (_, i) => i + 1) }), "facturas");
+  assert.strictEqual(campo({ monto: "0" }), "monto");
+  assert.strictEqual(campo({ moneda: "EUR" }), "moneda");
+  assert.strictEqual(campo({ fecha: "2026-12-09" }), "fecha", "futura");
+  assert.strictEqual(campo({ fecha: "2026-01-01" }), "fecha", "más de 120 días");
+  assert.strictEqual(campo({ metodo: "cheque" }), "metodo");
+  assert.strictEqual(campo({ referencia: "-" }), "referencia");
+  assert.strictEqual(campo({ archivo: null }), "archivo", "sin comprobante");
+  assert.strictEqual(campo({ archivo: { ...foto, mime: "text/html" } }), "archivo", "solo fotos y PDF");
+  assert.strictEqual(campo({ metodo: "efectivo", referencia: "", archivo: null }), "ok", "efectivo sin referencia ni comprobante");
+  assert.strictEqual(referenciaNormal("00-45 1234"), "451234");
+}
+// Precios faltantes de la tienda (lib/tienda-web/preciosFaltantesTipos.ts)
+{
+  const fuenteP = fs.readFileSync(path.join(__dirname, "..", "lib/tienda-web/preciosFaltantesTipos.ts"), "utf8");
+  const jsP = ts.transpileModule(fuenteP, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+  const mp = { exports: {} };
+  const biFalso = { ROL_BI: "inteligencia de negocio", esRolBI: (r) => ["inteligencia de negocio", "marketing y electrodomesticos"].includes(String(r).toLowerCase()) };
+  new Function("require", "module", "exports", jsP)((r) => (r === "@/lib/auth/inteligenciaNegocio" ? biFalso : require(r)), mp, mp.exports);
+  const { motivoSinPrecio, resumirPrecios, ordenarSinPrecio, puedeVerPreciosFaltantes, eligeSedePrecios } = mp.exports;
+  const hoy = "2026-12-03";
+  const r = (x) => ({ applied_on: "1_product", compute_price: "fixed", product_tmpl_id: [1, "x"], product_id: false, fixed_price: 10, min_quantity: 0, date_start: false, date_end: false, ...x });
+  assert.strictEqual(motivoSinPrecio([], hoy), "sin_renglon");
+  assert.strictEqual(motivoSinPrecio([r({ fixed_price: 0 })], hoy), "en_cero");
+  assert.strictEqual(motivoSinPrecio([r({ compute_price: "percentage" })], hoy), "en_cero");
+  assert.strictEqual(motivoSinPrecio([r({ date_end: "2026-11-30" })], hoy), "vencido");
+  assert.strictEqual(motivoSinPrecio([r({ date_start: "2026-12-10" })], hoy), "vencido");
+  assert.strictEqual(motivoSinPrecio([r({ min_quantity: 5 })], hoy), "por_cantidad");
+  assert.strictEqual(motivoSinPrecio([r({ fixed_price: 0.01 })], hoy), "simbolico");
+  assert.strictEqual(motivoSinPrecio([r({ fixed_price: 0.02 })], hoy), null, "0,02 ya es precio");
+  assert.strictEqual(motivoSinPrecio([r({})], hoy), null, "con precio");
+  assert.strictEqual(motivoSinPrecio([r({ fixed_price: 0 }), r({ min_quantity: 1 })], hoy), null, "un renglón bueno basta");
+  assert.strictEqual(motivoSinPrecio([r({ date_end: "2026-12-03" })], hoy), null, "vence hoy: todavía vale");
+  const p = (x) => ({ id: 1, codigo: "A", nombre: "", marca: "", categoria: "", motivo: "en_cero", disponible: 0, vendidas90: 0, ultimaVenta: null, costo: null, precioFicha: 0, otrasSedes: {}, ...x });
+  const res = resumirPrecios(10, [p({ disponible: 3 }), p({ vendidas90: 2, motivo: "sin_renglon" }), p({})]);
+  assert.deepStrictEqual([res.conPrecio, res.sinPrecio, res.sinPrecioConExistencia, res.sinPrecioVendidos, res.porMotivo.en_cero, res.porMotivo.sin_renglon, res.porMotivo.simbolico], [7, 3, 1, 1, 2, 1, 0]);
+  const res2 = resumirPrecios(10, [p({ disponible: 3 }), p({ oculto: true }), p({ oculto: true })]);
+  assert.deepStrictEqual([res2.ocultos, res2.sinPrecioVisibles], [2, 1]);
+  // Lo que se ve en la tienda: con existencia o con precio; sin las dos, oculto.
+  const { visiblesEnTienda } = m.exports;
+  const vis = visiblesEnTienda([{ id: 1, d: 1 }, { id: 2, d: 0 }, { id: 3, d: 0 }, { id: 4, d: 1 }], new Set([3, 4])).map((x) => x.id);
+  assert.deepStrictEqual(vis, [1, 3, 4]);
+  const orden = [p({ codigo: "C", vendidas90: 9 }), p({ codigo: "B", disponible: 1 }), p({ codigo: "A", disponible: 1, vendidas90: 4 })].sort(ordenarSinPrecio).map((x) => x.codigo);
+  assert.deepStrictEqual(orden, ["A", "B", "C"], "con existencia primero, después lo que más se vende");
+  assert.ok(puedeVerPreciosFaltantes("superAdmin") && puedeVerPreciosFaltantes("Compras") && puedeVerPreciosFaltantes("gerencia de ventas") && puedeVerPreciosFaltantes("inteligencia de negocio"));
+  assert.ok(!puedeVerPreciosFaltantes("seller") && !puedeVerPreciosFaltantes("almacen"));
+  assert.ok(eligeSedePrecios("compras") && !eligeSedePrecios("gerencia de ventas"));
 }
 console.log("tienda-web: todo bien");

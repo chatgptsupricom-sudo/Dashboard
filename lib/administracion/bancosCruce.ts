@@ -331,6 +331,10 @@ export type PagoOdoo = {
   /** Solo los apuntes de asientos (id negativo): el asiento, para el enlace a Odoo. */
   asientoId?: number;
   admiteCruceExtendido?: boolean;
+  /** Residual en la moneda del banco con saldo en moneda de la empresa en cero. */
+  residualRedondeo?: number;
+  /** Importe en dolares (moneda de la empresa), con signo: para avisar los que quedaron a tasa 1. */
+  usd?: number;
 };
 
 type RelacionOdoo = false | [number, string];
@@ -353,7 +357,7 @@ export type ApunteDeCobro = {
   reconciled: boolean;
 };
 
-export type DiariosPorPendiente = ReadonlyMap<number, readonly { id: number; moneda: string }[]>;
+export type DiariosPorPendiente = ReadonlyMap<number, readonly { id: number; moneda: string; disponibleEnPanel?: boolean }[]>;
 
 /** Solo mueve un cobro de banco si su único apunte de pendientes identifica otro diario sin ambigüedad. */
 export function destinoPorApunte(
@@ -369,7 +373,7 @@ export function destinoPorApunte(
   const destinos = diarios.get(pendienteReal);
   if (destinos?.length !== 1) return;
   const [destino] = destinos;
-  if (destino.id === origen || destino.moneda !== pago.currency_id[1] || apunte.currency_id[0] !== pago.currency_id[0]) return;
+  if (destino.disponibleEnPanel === false || destino.id === origen || destino.moneda !== pago.currency_id[1] || apunte.currency_id[0] !== pago.currency_id[0]) return;
   if (!(pago.amount > 0) || Math.abs(pago.amount - apunte.amount_currency) >= 0.005) return;
   return { diarioId: destino.id, cuentaId: pendienteReal, apunte };
 }
@@ -432,13 +436,60 @@ export type Coincide = { referencia: boolean; monto: boolean; fecha: boolean };
 /** Comision del banco: se concilia contra la cuenta de gastos bancarios, sin pago de Odoo. */
 export const esComision = (m: { monto: number; descripcion: string; referencia?: string }) =>
   // Regions (en inglés): «Wire Transfer Incoming Fee», «Email Wire Fee», «International Service Assessment».
-  m.monto < 0 && /comisi|\bcomis\b|\bfees?\b|service (assessment|charge)/i.test(`${m.descripcion} ${m.referencia || ""}`);
+  // Bancaribe: «EMISION DE ESTADO DE CUENTA» (1.370 / 54 Bs) es un cargo del banco como cualquier comision.
+  m.monto < 0 && /comisi|\bcomis\b|\bfees?\b|service (assessment|charge)|emisi[oó]n de estado de cuenta/i.test(`${m.descripcion} ${m.referencia || ""}`);
+
+/** El banco devolvio una comision (entrada): va contra la misma cuenta de gastos bancarios. */
+const esReversoComision = (texto: string) => /\brev(\.|erso|ersi[oó]n)?\s+(de\s+)?comisi/i.test(texto);
 
 /** Cuenta que se propone para un movimiento sin cobro/pago (la elige o cambia quien aprueba). */
-export function cuentaSugerida(m: { monto: number; descripcion: string; referencia?: string }): "igtf" | "comision" | null {
-  if (m.monto < 0 && /igtf|grandes transacciones/i.test(`${m.descripcion} ${m.referencia || ""}`)) return "igtf";
+export function cuentaSugerida(m: { monto: number; descripcion: string; referencia?: string }): "igtf" | "comision" | "intereses" | null {
+  const texto = `${m.descripcion} ${m.referencia || ""}`;
+  if (m.monto < 0 && /igtf|grandes transacciones/i.test(texto)) return "igtf";
+  if (m.monto > 0 && esReversoComision(texto)) return "comision";
+  if (m.monto > 0 && /inter[eé]s|rendimiento/i.test(texto)) return "intereses";
   return esComision(m) ? "comision" : null;
 }
+
+const DEVOLUCION = /devol|\bdvlta\b|reverso|rechaz|returned|reversal/i;
+
+/**
+ * Salidas que el banco devolvio: salida y entrada del mismo monto a un dia o menos, sin cobro/pago en Odoo,
+ * y la entrada dice que es una devolucion (Bancaribe nov-2026: «NC OP CREDITO INMEDIATO ENV.DVLTA»
+ * +1.650.000 el mismo dia que la transferencia de -1.650.000). Las dos se anulan entre si.
+ * Devuelve cada id con el de su pareja.
+ */
+export function parejasDevueltas<M extends { id: string; fecha: string; monto: number; descripcion: string }>(movs: M[]): Map<string, M> {
+  const pareja = new Map<string, M>();
+  const entradas = movs.filter((m) => m.monto > 0 && DEVOLUCION.test(m.descripcion));
+  for (const e of entradas) {
+    const salida = movs
+      .filter((s) => s.monto < 0 && !pareja.has(s.id) && mismoMonto(-s.monto, e.monto) && dias(s.fecha, e.fecha) <= 1 && s.fecha <= e.fecha)
+      .sort((a, b) => dias(a.fecha, e.fecha) - dias(b.fecha, e.fecha))[0];
+    if (!salida || pareja.has(e.id)) continue;
+    pareja.set(e.id, salida);
+    pareja.set(salida.id, e);
+  }
+  return pareja;
+}
+
+/**
+ * Cobro/pago de Odoo que no tomo ningun movimiento pero tiene el monto y la referencia de uno que ya tomo otro
+ * registro: lo mas probable es que este repetido en Odoo (Bancaribe nov-2026: asientos 1812-1815 con la
+ * referencia sin el «428» de 1823-1826; jun-2026: el 1684). `tomados` = movimiento y con que quedo.
+ */
+export function posiblesDuplicados(pagos: PagoOdoo[], tomados: { monto: number; referencia: string; con: string }[]): Map<number, string> {
+  const salida = new Map<number, string>();
+  for (const p of pagos) {
+    const t = tomados.find((x) => x.con !== p.nombre && mismoMonto(x.monto, p.monto) && !!p.ref && mismaReferencia(p.ref, x.referencia));
+    if (t) salida.set(p.id, t.con);
+  }
+  return salida;
+}
+
+/** Registro en bolivares cargado como dolares: su importe en dolares es el mismo (tasa ~1). Caracas: 1861, 2117. */
+export const aTasaUno = (p: { monto: number; usd?: number }) =>
+  p.usd !== undefined && Math.abs(p.usd) > 0.005 && Math.abs(p.monto) / Math.abs(p.usd) < 10;
 
 /**
  * Si los cobros/pagos elegidos cubren el movimiento (lo que les falta conciliar,
@@ -909,6 +960,12 @@ export function celular58(texto: string): string | null {
 // ---------- Lineas viejas de Odoo contra el estado de cuenta del panel ----------
 
 export type MovPanel = { fecha: string; monto: number; referencia: string };
+// Una referencia distinta solo descarta el duplicado si identifica otra fila real del extracto.
+export function esOtroSerialBancaribe(actual: string, enOdoo: string, otrosSeriales: Set<string>) {
+  return /^\d{10,}$/.test(actual) && enOdoo.length === actual.length && /^\d+$/.test(enOdoo)
+    && enOdoo !== actual && otrosSeriales.has(enOdoo);
+}
+
 export type LineaOdooVieja = { id: number; fecha: string; monto: number; ref: string };
 
 const diasEntreFechas = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;

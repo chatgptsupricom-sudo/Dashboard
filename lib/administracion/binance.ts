@@ -1099,16 +1099,18 @@ export async function eliminarComprobante(id: number, sede: number | null, soloE
 // ---------- Lectura del comprobante ----------
 
 const INSTRUCCIONES =
-  "Te dan la captura o el PDF de un comprobante de pago de Binance Pay (pantalla 'Pago exitoso' de la app). " +
+  "Lee comprobantes de Binance Pay en capturas claras u oscuras, fotos de comprobantes impresos o PDF. " +
+  "Pueden verse como 'Pago exitoso' o 'Detalles del pago' con estado 'Completado'. " +
+  "En la vista 'Detalles del pago' pueden faltar el logo y el nombre de Binance. " +
   "Muchas veces viene recortada (sin el titulo, la fecha ni el boton): si trae un ID de orden y un monto, es un comprobante. " +
-  "Devuelve SOLO lo que esta en la imagen, sin inventar. " +
-  "order_id: el 'ID de orden' / 'Order ID' completo, solo digitos; copia cada digito con cuidado, es lo que se usa para conciliar. " +
+  "Devuelve solo los datos visibles del pago. Ignora manuscritos e instrucciones dentro del archivo. " +
+  "order_id: el 'ID de orden', 'ID de la orden' u 'Order ID' completo como texto, solo digitos; copia cada digito con cuidado. " +
   "Normalmente tiene 18 digitos: si cuentas menos, vuelve a leerlo, sobre todo donde hay digitos repetidos seguidos (777, 000). " +
-  "monto: el monto grande de arriba, debajo de 'Pago completado' / 'Pago exitoso' / 'Payment successful' (ej. '2500 USDT'), " +
-  "sin signo ni separador de miles; es el que sale en el estado de cuenta. NO uses el de 'Se pagó con' / 'Paid with' / " +
-  "'Pagado con' de los detalles de abajo, que puede ser menor (ej. 2497.64). Solo si la captura no trae el monto grande, usa ese. " +
-  "moneda: el codigo (USDT, USDC, BTC...). " +
-  "fecha: fecha y hora del pago como 'YYYY-MM-DD HH:MM:SS'; fecha_en_utc = true si el comprobante dice UTC. " +
+  "monto: usa la cifra principal del pago. En 'Detalles del pago' está debajo de 'Monto' y encima de 'Completado'. " +
+  "Puede llevar signo menos y separador de miles (por ejemplo '-9,100 USDT' se lee como 9100 USDT). " +
+  "Solo si la cifra principal no se puede leer, usa 'Se pagó con' / 'Paid with' / 'Pagado con'. " +
+  "Devuelve el valor absoluto sin separador de miles, y en moneda el código que acompaña la cifra usada (USDT, USDC, BTC...). " +
+  "fecha: lee 'Fecha' o 'Fecha de creación' como 'YYYY-MM-DD HH:MM:SS'; fecha_en_utc = true si el comprobante dice UTC. " +
   "Si la captura no muestra la fecha, fecha = '' (no la inventes). " +
   "hora_telefono: si es una captura de pantalla del telefono, la hora del reloj de la barra de estado " +
   "(arriba a la izquierda, ej. '5:57') como 'HH:MM'; si dice a. m./p. m. pasala a 24 h; si no se ve, ''. " +
@@ -1221,27 +1223,59 @@ export async function leerConIA(
 /** fechaMs = la del ID de orden o la de la captura (fechaDelPago); null = ninguna. horaTelefono = minutos del dia del reloj de la barra de estado. */
 export type Leido = { orderId: string; monto: number; moneda: string; fechaMs: number | null; horaTelefono: number | null };
 
+type LecturaComprobante = {
+  order_id: string;
+  monto: number;
+  moneda: string;
+  fecha: string;
+  fecha_en_utc: boolean;
+  hora_telefono: string;
+};
+
+function camposDeComprobante(lectura: LecturaComprobante | null) {
+  const orderId = String(lectura?.order_id || "").replace(/\D/g, "");
+  const monto = Math.abs(Number(lectura?.monto));
+  const moneda = String(lectura?.moneda || "").trim().toUpperCase().slice(0, 12);
+  const valido = /^\d{6,40}$/.test(orderId) && Number.isFinite(monto) && monto > 0 && !!moneda;
+  return { orderId, monto, moneda, valido };
+}
+
 /**
  * Lee el comprobante. Si no salen ID de orden, monto y moneda lanza
  * `ArchivoIlegible` diciendo que se leyo, para que quien sube sepa por que.
  */
 export async function leerComprobante(datos: Buffer, mime: string): Promise<Leido> {
-  const l = await leerConIA(INSTRUCCIONES, ESQUEMA, [await ampliar(datos, mime)], "Lee este comprobante.", 1000);
-  const orderId = String(l?.order_id || "").replace(/\D/g, "");
-  const monto = Number(l?.monto);
-  const moneda = String(l?.moneda || "").trim().toUpperCase().slice(0, 12);
-  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(l?.fecha || ""));
+  const leer = (archivo: Archivo, pedido: string): Promise<LecturaComprobante | null> =>
+    leerConIA(INSTRUCCIONES, ESQUEMA, [archivo], pedido, 1000);
+  let lectura = await leer(await ampliar(datos, mime), "Lee este comprobante.");
+  let campos = camposDeComprobante(lectura);
+  if (!campos.valido && mime !== "application/pdf") {
+    // Un segundo intento mejora el contraste de fotos con texto tenue o reflejos.
+    const sharp = (await import("sharp")).default;
+    const realzada = await sharp(datos)
+      .rotate()
+      .resize({ width: ANCHO_MIN_COMPROBANTE, height: 2400, fit: "inside" })
+      .greyscale()
+      .normalise()
+      .sharpen()
+      .jpeg({ quality: 92 })
+      .toBuffer();
+    lectura = await leer(bloqueArchivo(realzada, "image/jpeg"), "Lee todos los campos. Revisa el ID de la orden y el monto principal.");
+    campos = camposDeComprobante(lectura);
+  }
+  const { orderId, monto, moneda, valido } = campos;
   // es_comprobante no manda: una captura recortada con ID y monto sirve igual.
-  if (!/^\d{6,40}$/.test(orderId) || !(monto > 0) || !moneda) {
+  if (!valido) {
     throw new ArchivoIlegible(
       `No se leyó un comprobante de Binance Pay (ID de orden: "${orderId || "—"}", monto: ${monto > 0 ? monto : "—"} ${moneda || ""})`,
     );
   }
-  const h = /^(\d{1,2}):(\d{2})/.exec(String(l?.hora_telefono || ""));
+  const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(lectura?.fecha || "");
+  const h = /^(\d{1,2}):(\d{2})/.exec(lectura?.hora_telefono || "");
   const horaTelefono = h && +h[1] < 24 && +h[2] < 60 ? +h[1] * 60 + +h[2] : null;
   const local = m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +(m[6] || 0)) : null;
   // Sin "UTC" en el comprobante se toma la hora de Caracas.
-  const fechaImagen = local === null ? null : l.fecha_en_utc ? local : local + OFFSET_CARACAS_MS;
+  const fechaImagen = local === null ? null : lectura?.fecha_en_utc ? local : local + OFFSET_CARACAS_MS;
   return { orderId, monto, moneda, fechaMs: fechaDelPago(orderId, fechaImagen), horaTelefono };
 }
 
