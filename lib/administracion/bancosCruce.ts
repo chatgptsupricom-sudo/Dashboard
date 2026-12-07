@@ -966,6 +966,17 @@ export function esOtroSerialBancaribe(actual: string, enOdoo: string, otrosSeria
     && enOdoo !== actual && otrosSeriales.has(enOdoo);
 }
 
+/**
+ * El serial del banco de una linea del extracto de Odoo: su `ref` o, si esta vacia, el numero con que empieza su
+ * etiqueta. Las lineas que crea el panel dejan `ref` vacio y la etiqueta como «4281427146467 · ND TRANSFERENCIA…»
+ * (Bancaribe nov-2026: sin esto, dos salidas del mismo dia y monto se tomaban por la misma).
+ */
+export function serialDeLinea(ref: string | false | null | undefined, etiqueta: string | false | null | undefined) {
+  const propio = String(ref || "").trim();
+  if (propio) return propio;
+  return String(etiqueta || "").trim().match(/^(\d{6,})\s*·/)?.[1] ?? "";
+}
+
 export type LineaOdooVieja = { id: number; fecha: string; monto: number; ref: string };
 
 const diasEntreFechas = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;
