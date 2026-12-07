@@ -2676,7 +2676,7 @@ export async function mesesCerrados(journalId: number): Promise<string[]> {
 async function errorMesCerrado(journalId: number, dia: string): Promise<string | null> {
   const mes = dia.slice(0, 7);
   return (await mesesCerrados(journalId)).includes(mes)
-    ? `${nombreMes(mes)} ya está cerrado en esta cuenta: no se puede modificar (solo el SuperAdmin lo reabre)`
+    ? `${nombreMes(mes)} ya está cerrado en esta cuenta: para modificarlo, reabre el mes indicando el motivo`
     : null;
 }
 
@@ -3046,7 +3046,7 @@ export async function cerrarMes(
   return { ok: true };
 }
 
-/** Reabre un mes cerrado (solo el SuperAdmin, con motivo): la fila queda de historial. */
+/** Reabre un mes cerrado con motivo: la fila queda de historial. */
 export async function reabrirMes(cuenta: CuentaBanco, mes: string, motivo: string, email: string) {
   await ensureTablas();
   const [res]: any = await db.execute(

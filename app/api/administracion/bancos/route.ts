@@ -38,7 +38,6 @@ const MAX_BYTES = 8 * 1024 * 1024;
 const IMAGENES = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
 const HUELLA = /^[0-9a-f]{64}$/;
 const MES = /^\d{4}-(0[1-9]|1[0-2])$/;
-const esSuperAdmin = (payload: any) => String(payload?.role || "").toLowerCase().trim() === "superadmin";
 // Odoo (o el banco) no lo acepto. No 502: el proxy de EasyPanel cambia el cuerpo de un 502 por su propia pagina
 // y la pantalla se quedaba sin el motivo ("El servidor respondio 502").
 const ERROR_ODOO = 422;
@@ -212,7 +211,7 @@ export async function POST(request: NextRequest) {
 //   {cuenta, cerrar: "YYYY-MM"[, sin_movimientos: true][, saldo]} — cerrar el mes si cuadra con Odoo (saldo = el
 //        del banco escrito a mano, solo si el panel no lo sabe; dias_sin_movimientos: true = los dias sin estado de
 //        cuenta no tuvieron movimientos, quedan anotados en el cierre)
-//   {cuenta, reabrir: "YYYY-MM", motivo} — reabrir un mes cerrado (solo SuperAdmin)
+//   {cuenta, reabrir: "YYYY-MM", motivo} — reabrir un mes cerrado con justificación
 //   {cuenta, conciliar: huella, ...}      — aprobado: crea la linea de extracto en Odoo y la concilia contra
 //        pagos: [ids]           uno o varios cobros/pagos de Odoo (varios = suman justo el movimiento)
 //        cuenta_contable: id    una cuenta de la sede (comision, IGTF, intereses...)
@@ -256,8 +255,7 @@ export async function PATCH(request: NextRequest) {
     const email = String(auth.payload?.email || "");
     try {
       if (b?.reabrir !== undefined) {
-        if (!esSuperAdmin(auth.payload)) return NextResponse.json({ error: "Solo el SuperAdmin reabre un mes cerrado" }, { status: 403 });
-        const motivo = String(b?.motivo || "").trim();
+        const motivo = typeof b.motivo === "string" ? b.motivo.trim() : "";
         if (motivo.length < 5) return NextResponse.json({ error: "Escribe por qué se reabre el mes" }, { status: 400 });
         if (!(await reabrirMes(cuenta, mes, motivo, email))) return NextResponse.json({ error: "Ese mes no está cerrado" }, { status: 409 });
         return NextResponse.json({ success: true });
