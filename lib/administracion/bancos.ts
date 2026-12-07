@@ -1953,6 +1953,11 @@ export async function conciliarEnOdoo(
   if (destino.tipo === "pagos" && !contra.reconciled) {
     if (errorPendiente) return { error: errorPendiente };
     await conciliar([contra.id, ...lineasPago]);
+    const resto = (await leer("account.move.line", [["id", "=", contra.id]], ["amount_residual_currency", "reconciled"]))[0];
+    const centimos = Math.abs(Number(resto?.amount_residual_currency) || 0);
+    if (lineasPago.length > 1 && !resto?.reconciled && centimos >= 0.005) {
+      aviso = `Quedaron ${centimos.toFixed(2).replace(".", ",")} de redondeo sin conciliar en la cuenta de pendientes`;
+    }
   }
   if (destino.tipo === "transferencia" && !contra.reconciled) {
     // La otra pata: linea de extracto de otro diario en la misma cuenta, misma moneda, monto contrario.
