@@ -960,6 +960,12 @@ export function celular58(texto: string): string | null {
 // ---------- Lineas viejas de Odoo contra el estado de cuenta del panel ----------
 
 export type MovPanel = { fecha: string; monto: number; referencia: string };
+// Una referencia distinta solo descarta el duplicado si identifica otra fila real del extracto.
+export function esOtroSerialBancaribe(actual: string, enOdoo: string, otrosSeriales: Set<string>) {
+  return /^\d{10,}$/.test(actual) && enOdoo.length === actual.length && /^\d+$/.test(enOdoo)
+    && enOdoo !== actual && otrosSeriales.has(enOdoo);
+}
+
 export type LineaOdooVieja = { id: number; fecha: string; monto: number; ref: string };
 
 const diasEntreFechas = (a: string, b: string) => Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / 86_400_000;

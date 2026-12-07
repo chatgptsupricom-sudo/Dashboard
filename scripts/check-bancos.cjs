@@ -12,6 +12,22 @@ const m = { exports: {} };
 new Function("require", "module", "exports", js)(require, m, m.exports);
 const { leerFilasExcel, armarEstado, montoDeCelda, fechaDeCelda, mismaReferencia, cruzarBanco, codigoBanco, referenciaMercantil, esBolivares, celular58 } = m.exports;
 
+// Bancaribe 25/09: dos débitos de 973.000 con seriales distintos y el mismo texto bancario.
+const serialPendiente = "4281856463619";
+const serialConciliado = "4281846530818";
+const otrasRefs = new Set([serialConciliado]);
+const { esOtroSerialBancaribe, emparejarViejas: emparejarSeriales } = m.exports;
+assert(esOtroSerialBancaribe(serialPendiente, serialConciliado, otrasRefs));
+for (const ref of [serialPendiente, "", "sin referencia", "6530818", "4281999999999"]) {
+  assert(!esOtroSerialBancaribe(serialPendiente, ref, otrasRefs));
+}
+assert(!esOtroSerialBancaribe("", serialConciliado, otrasRefs));
+assert(!esOtroSerialBancaribe(serialPendiente, serialConciliado, new Set()));
+const debitoBancaribe = { fecha: "2026-09-25", monto: -973000 };
+const paresSerial = emparejarSeriales([{ ...debitoBancaribe, id: 43036, ref: serialConciliado }],
+  [serialPendiente, serialConciliado].map(referencia => ({ ...debitoBancaribe, referencia })));
+assert.strictEqual(paresSerial.get(43036).referencia, serialConciliado);
+
 // Cobro publicado en Bancaribe cuyo apunte se reclasificó a Recibos Pendientes de Banesco.
 const diariosPendientes = new Map([
   [497, [{ id: 230, moneda: "VEF" }]],
