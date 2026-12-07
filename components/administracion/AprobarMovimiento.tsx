@@ -207,7 +207,7 @@ export function AprobarMovimiento({
                 <p className={`text-xs ${elegidos.length > 1 && !dentroDeRedondeo(totalElegido, m.monto) ? "text-red-700" : "text-gray-500"}`}>
                   Elegido: {cifra(totalElegido)} de {cifra(m.monto)}. Uno solo puede ser mayor (se abonó en partes); varios tienen que sumar el movimiento.
                   {elegidos.length > 1 && Math.abs(Math.abs(totalElegido) - Math.abs(m.monto)) >= 0.005 && dentroDeRedondeo(totalElegido, m.monto)
-                    ? ` La diferencia de ${cifra(Math.abs(Math.abs(totalElegido) - Math.abs(m.monto)))} es redondeo: se concilia igual y queda abierta en la cuenta de pendientes.`
+                    ? ` La diferencia de ${cifra(Math.abs(Math.abs(totalElegido) - Math.abs(m.monto)))} es redondeo: se concilia igual y se asienta contra Retención IVA * Cobrar.`
                     : ""}
                 </p>
                 {ofrecerAjuste && unico && (
