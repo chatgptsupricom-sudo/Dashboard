@@ -101,6 +101,30 @@ assert.strictEqual(fechaDelPago("466010327628775424", Date.parse("2026-11-16T18:
 // ...salvo que se separen más de un día: la IA leyó mal un dígito alto del ID.
 assert.strictEqual(fechaDelPago("456010327628775424", imagen, AHORA), imagen);
 
+// Reporte horario y recuperación: el encabezado puede estar tras un preámbulo y el anexo es opcional.
+const XLSX = require("xlsx");
+const { leerEstadoExcel } = m.exports;
+const columnas = ["Fecha (Hora Caracas)", "De quién viene el pago", "Monto", "Moneda", "Fecha UTC (Binance)", "ID Único de Correo"];
+const recibido = ["2026-12-06 22:14:20", "Cliente", 123.45678901, "USDT", "2026-12-07 02:14:20 UTC", "aviso-1"];
+function reporte(filas, conAnexo = false) {
+  const libro = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(libro, XLSX.utils.aoa_to_sheet(filas), "Pagos Binance");
+  if (conAnexo) {
+    XLSX.utils.book_append_sheet(libro, XLSX.utils.aoa_to_sheet([columnas, recibido]), "Anexo opcional");
+  }
+  return XLSX.write(libro, { type: "buffer", bookType: "xlsx" });
+}
+const esperado = [{
+  fechaMs: Date.parse("2026-12-07T02:14:20Z"), contraparte: "Cliente", monto: 123.45678901,
+  moneda: "USDT", fechaUtcConfirmada: true, linea: null,
+}];
+assert.deepStrictEqual(leerEstadoExcel(reporte([columnas, recibido])), esperado);
+assert.deepStrictEqual(leerEstadoExcel(reporte([
+  ["Recuperación de pagos"], [], columnas, ["6 de dic de 2026 — 1 pago"], recibido, ["Subtotal", null, 123.45678901, "USDT"],
+], true)), esperado);
+assert.throws(() => leerEstadoExcel(reporte([columnas, [], [...recibido.slice(0, 4), "2026-02-30 02:14:20 UTC", "aviso-1"]])), /fila 3/);
+assert.throws(() => leerEstadoExcel(reporte([["Fecha", "Monto"], ["2026-12-07", 200]])), /No encontré pagos/);
+
 async function comprobarLectura() {
   process.env.OPENAI_API_KEY = "prueba-local";
   const { leerComprobante, ArchivoIlegible } = m.exports;

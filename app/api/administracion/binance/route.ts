@@ -22,6 +22,7 @@ import {
   huella,
   leerComprobante,
   leerEstadoDeCuenta,
+  leerEstadoExcel,
   movimientosBorrables,
   NOMBRE_SEDE,
   ordenesRegistradasEnOdoo,
@@ -119,7 +120,7 @@ function respuestaRepetido(
 
 // POST /api/administracion/binance (multipart: archivo [, tipo=estado] [, lado=salida]) — un
 // archivo por llamada: la pantalla manda varios a la vez y muestra el avance.
-// Con tipo=estado es una captura/PDF del estado de cuenta, no un comprobante.
+// Con tipo=estado se sube un estado de cuenta (captura, PDF o reporte Excel).
 // Un archivo que ya se subio (misma huella SHA-256) no se vuelve a leer con la
 // IA: al subir otra vez una carpeta entera solo se paga lo nuevo.
 export async function POST(request: NextRequest) {
@@ -127,9 +128,6 @@ export async function POST(request: NextRequest) {
   // el estado de cuenta, solo Administracion.
   const auth = await requireRoles(request, [...ROLES_ADMINISTRACION, ROL_CXC]);
   if (auth.error) return auth.error;
-  if (!hayIA()) {
-    return NextResponse.json({ error: "Falta configurar OPENAI_API_KEY en el servidor" }, { status: 503 });
-  }
   const sede = sedeBinance(auth.payload);
   if (sede === undefined) return respuestaSedeNoPermitida();
   const cidsToken = Number(auth.payload?.cids);
@@ -137,6 +135,10 @@ export async function POST(request: NextRequest) {
   const email = String(auth.payload?.email || "");
   try {
     const form = await request.formData();
+    const esEstado = form.get("tipo") === "estado";
+    if (esEstado && esRolCxC(auth.payload)) {
+      return NextResponse.json({ error: "El estado de cuenta lo sube Administración" }, { status: 403 });
+    }
     // drive_id: el archivo esta en la carpeta de Google Drive que se pego; se baja aca.
     const driveId = form.get("drive_id");
     let archivo: { name: string; type: string };
@@ -153,23 +155,29 @@ export async function POST(request: NextRequest) {
       if (subido.size > MAX_BYTES) {
         return NextResponse.json({ error: "El archivo pesa más de 8 MB" }, { status: 413 });
       }
-      if (!TIPOS.has(subido.type)) {
-        return NextResponse.json({ error: "Solo fotos (JPG, PNG, WEBP) o PDF" }, { status: 415 });
-      }
       archivo = subido;
       datos = Buffer.from(await subido.arrayBuffer());
     }
+    const esExcel = esEstado && /\.xlsx$/i.test(archivo.name);
+    if (!esExcel && !TIPOS.has(archivo.type)) {
+      const error = esEstado ? "Solo fotos (JPG, PNG, WEBP), PDF o Excel (.xlsx)" : "Solo fotos (JPG, PNG, WEBP) o PDF";
+      return NextResponse.json({ error }, { status: 415 });
+    }
+    if (!esExcel && !hayIA()) {
+      return NextResponse.json({ error: "Falta configurar OPENAI_API_KEY en el servidor" }, { status: 503 });
+    }
     const sha = huella(datos);
-    if (form.get("tipo") === "estado") {
-      if (esRolCxC(auth.payload)) {
-        return NextResponse.json({ error: "El estado de cuenta lo sube Administración" }, { status: 403 });
-      }
+    if (esEstado) {
       // Uno subido antes de guardar las salidas se vuelve a leer, para sacarle los pagos enviados.
       const previo = await capturaPorHuella(sha);
-      if (previo?.conSalidas) {
+      // El Excel se puede volver a aplicar para recuperar filas borradas de una semana o una carga parcial.
+      if (previo?.conSalidas && !esExcel) {
         return NextResponse.json({ success: true, estado: true, yaEstaba: true, recibidos: 0, enviados: 0, nuevos: 0, repetidos: 0 });
       }
-      const { movs, leidas, captura } = await leerEstadoDeCuenta(datos, archivo.type);
+      const lectura = esExcel ? leerEstadoExcel(datos) : null;
+      const { movs, leidas, captura } = lectura
+        ? { movs: lectura, leidas: lectura.length, captura: null }
+        : await leerEstadoDeCuenta(datos, archivo.type);
       if (!leidas) {
         return NextResponse.json({ error: "No parece un estado de cuenta de Binance Pay" }, { status: 422 });
       }
