@@ -107,7 +107,7 @@ export async function GET(request: NextRequest) {
       if (mini) ponerImagen(wb, ws, mini, 8, fila);
       else fila.getCell("imagen").value = "(PDF, ver en el panel)";
       if (recorte) ponerImagen(wb, ws, recorte, 9, fila);
-      else if (c.binance) fila.getCell("linea").value = "(sin recorte: estado de cuenta en PDF o anterior)";
+      else if (c.binance) fila.getCell("linea").value = "(sin recorte disponible)";
     }
     ws.getColumn("monto").numFmt = "#,##0.00######";
 
