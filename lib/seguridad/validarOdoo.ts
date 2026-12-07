@@ -1,5 +1,6 @@
 import { callOdooRPC, callOdooRPCEstricto } from "@/lib/odoo";
 import { normalizarCodigo } from "@/lib/escaneo/codigos";
+import { CentralCongelado, errorSiCongelaPicking } from "@/lib/inventario-fisico/congelamiento";
 
 /**
  * Valida en Odoo la orden de despacho (stock.picking → "Hecho"): ahí se
@@ -94,6 +95,10 @@ export async function validarPickingEnOdoo(
     return { estado: "ya_estaba", pendiente: null };
   }
   if (antes.state === "cancel") throw new Error(`La orden ${antes.name} está cancelada en Odoo`);
+  // Inventario físico en curso: con el Central congelado no se valida nada
+  // que salga de él (lib/inventario-fisico/congelamiento.ts).
+  const congelado = await errorSiCongelaPicking(pickingId);
+  if (congelado) throw new CentralCongelado(congelado);
 
   // Cantidades por línea según lo que salió.
   const cambios: Array<{ id: number; antes: number; despues: number }> = [];
