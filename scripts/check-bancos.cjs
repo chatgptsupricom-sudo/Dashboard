@@ -23,6 +23,14 @@ for (const ref of [serialPendiente, "", "sin referencia", "6530818", "4281999999
 }
 assert(!esOtroSerialBancaribe("", serialConciliado, otrasRefs));
 assert(!esOtroSerialBancaribe(serialPendiente, serialConciliado, new Set()));
+// Las lineas que crea el panel tienen `ref` vacio: el serial va al principio de la etiqueta.
+{
+  const { serialDeLinea } = m.exports;
+  assert.strictEqual(serialDeLinea(false, "4281427146467 · ND TRANSFERENCIA INMEDIATA ENVIADA CON SERIAL"), "4281427146467");
+  assert.strictEqual(serialDeLinea("1290909524", "4281290909524 · ND"), "1290909524");
+  assert.strictEqual(serialDeLinea(false, "Pago movil recibido"), "");
+  assert(esOtroSerialBancaribe("4281434855827", serialDeLinea(false, "4281427146467 · ND TRANSFERENCIA"), new Set(["4281427146467"])));
+}
 const debitoBancaribe = { fecha: "2026-09-25", monto: -973000 };
 const paresSerial = emparejarSeriales([{ ...debitoBancaribe, id: 43036, ref: serialConciliado }],
   [serialPendiente, serialConciliado].map(referencia => ({ ...debitoBancaribe, referencia })));

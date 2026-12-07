@@ -25,6 +25,7 @@ import {
   celular58,
   mismaReferencia,
   esOtroSerialBancaribe,
+  serialDeLinea,
   ajustePermitido,
   destinoPorApunte,
   saldosDelMes,
@@ -1885,6 +1886,7 @@ export async function conciliarEnOdoo(
         "move_id",
         "unique_import_id",
         "ref",
+        "payment_ref",
       ])
     ).filter((l) => !ligadas.has(l.id));
     const serialActual = String(mov.referencia || "").trim();
@@ -1896,7 +1898,7 @@ export async function conciliarEnOdoo(
       );
       for (const fila of otras.rows) otrosSeriales.add(String(fila.referencia || "").trim());
     }
-    const importada = candidatas.find((l) => !esOtroSerialBancaribe(serialActual, String(l.ref || "").trim(), otrosSeriales));
+    const importada = candidatas.find((l) => !esOtroSerialBancaribe(serialActual, serialDeLinea(l.ref, l.payment_ref), otrosSeriales));
     if (importada) {
       const delPanel = String(importada.unique_import_id || "").startsWith("panel-");
       return {
