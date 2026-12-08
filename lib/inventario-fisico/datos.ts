@@ -675,7 +675,10 @@ export async function editarJornada(
   avisar({ jornada_id: id, tipo: "jornada" });
 }
 
-/** Terminar el conteo, reabrirlo, cerrar una práctica o cancelar. */
+/**
+ * Terminar el conteo, reabrirlo, cerrar o cancelar. Cerrar no cambia nada en
+ * Odoo (decidido el 8-dic-2026): el resultado queda en el panel.
+ */
 export async function accionJornada(
   id: number,
   accion: Exclude<AccionJornada, "corte">,
@@ -720,13 +723,6 @@ export async function accionJornada(
       detalle.motivo = texto(motivo, 500);
     }
     if (accion === "cerrar") {
-      if (!j.es_prueba) {
-        throw new ErrorInventario(
-          "Una jornada real se cierra al aplicar el resultado en Odoo, que todavía no está en el panel. Si no va, cancélala con su motivo.",
-          409,
-          "cerrar_real",
-        );
-      }
       // Import dinámico: tareas.ts importa de este archivo.
       const { resultadosJornada } = await import("@/lib/inventario-fisico/tareas");
       const porDecidir = (await resultadosJornada(id, conn)).filter((p) => p.estado === "decidir").length;

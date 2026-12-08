@@ -256,8 +256,8 @@ const cacheMovs = new Map<number, { at: number; datos: MovimientoOdoo[] }>();
 
 /**
  * Lo que se movió en Odoo en el Central después de la foto. Con el Central
- * congelado no debería haber nada; si hay, el resultado tendrá que tomarlo
- * en cuenta (fase 2). Un minuto en memoria.
+ * congelado no debería haber nada; si hay, quien lea el resultado tiene que
+ * tomarlo en cuenta. Un minuto en memoria.
  */
 export async function movimientosTrasCorte(j: Jornada, refrescar = false): Promise<MovimientoOdoo[]> {
   if (!j.corte_at) return [];
