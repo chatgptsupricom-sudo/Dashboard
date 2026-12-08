@@ -46,7 +46,8 @@ export { asegurarColumnasOdoo };
  *  - `odoo_resultado.intento`: antes de validar un picking se anota cual es y
  *    que lleva. Si se corta despues de que Odoo valido (red, caida, error al
  *    guardar), el siguiente intento ve el picking Hecho y lo da por cargado en
- *    vez de volver a cargarlo.
+ *    vez de volver a cargarlo. Solo si sus lineas estan en ese picking: si lo
+ *    valido otro sin ellas, no es suyo y se vuelve a cargar.
  *  - Recepciones hechas a mano en Odoo: si la OC recibio algo que el panel no
  *    hizo desde que empezo esta recepcion (`odoo_recepciones_previas`), se
  *    frena: puede ser esta misma mercancia.
@@ -556,7 +557,17 @@ export type ResultadoOdoo = {
    * validar. Si quedo aca, el intento anterior se corto: se mira en Odoo si
    * llego a validarse.
    */
-  intento?: { tipo: "in" | "int"; picking_id: number; asignado: Record<string, { cantidad: number; seriales: string[] }> } | null;
+  intento?: {
+    tipo: "in" | "int";
+    picking_id: number;
+    asignado: Record<string, { cantidad: number; seriales: string[] }>;
+    /**
+     * Lineas (stock.move.line) que escribio este intento. Con ellas se sabe si
+     * el picking Hecho lo valido este intento o lo valido otro sin estas
+     * lineas (los intentos de antes no las tienen).
+     */
+    lineas?: number[];
+  } | null;
   /** Por que se freno la carga (para que el SuperAdmin decida). */
   bloqueo?: { tipo: "recibido_en_odoo" | "packing_list_repetido"; detalle: string[] } | null;
   /**
@@ -640,16 +651,37 @@ function confirmarIntento(resultado: ResultadoOdoo, picking: { id: number; nombr
   resultado.intento = null;
 }
 
+/** Cuantas de estas lineas quedaron Hechas en estos pickings. */
+async function lineasHechas(lineas: number[], pickingIds: number[]): Promise<number> {
+  if (lineas.length === 0 || pickingIds.length === 0) return 0;
+  return Number(
+    await odoo<number>("stock.move.line", "search_count", [
+      [["id", "in", lineas], ["picking_id", "in", pickingIds], ["state", "=", "done"]],
+    ]),
+  );
+}
+
 /**
  * Un intento anterior se corto con un picking anotado: si Odoo lo llego a
  * validar, cuenta como cargado; si no, se descarta (sus lineas se vuelven a
  * escribir).
+ *
+ * Que el picking este Hecho no basta: si Odoo rechazo la validacion y despues
+ * otro packing list valido ese mismo picking sin las lineas de este (P-00126,
+ * dic-2026: #15 y #19 quedaron en error, #16 valido CENT1/IN/00375 sin lo
+ * suyo), darlo por cargado dejaba esa mercancia fuera de Odoo. Por eso se mira
+ * que sus lineas esten en el picking Hecho.
  */
 async function resolverIntento(id: number, resultado: ResultadoOdoo): Promise<void> {
   const intento = resultado.intento;
   if (!intento) return;
   const [p] = await odoo<any[]>("stock.picking", "read", [[intento.picking_id], ["name", "state"]]);
-  if (p?.state === "done") {
+  // Las lineas del intento; en los de antes, las del acumulado si era su picking.
+  const lineas =
+    intento.lineas ??
+    (intento.tipo === "in" && resultado.acumulado?.picking_ids.includes(intento.picking_id) ? resultado.acumulado.lineas : null);
+  const suyo = p?.state === "done" && (!lineas?.length || (await lineasHechas(lineas, [intento.picking_id])) > 0);
+  if (suyo) {
     const [pend] = await odoo<any[]>("stock.picking", "search_read", [[["backorder_id", "=", intento.picking_id]]], {
       fields: ["name"],
       limit: 1,
@@ -944,7 +976,8 @@ async function cargarRecepciones(
       else lineas.push(linea({ quantity: nv.cantidad }));
       marcados.push(moveId);
     }
-    if (lineas.length) await odoo("stock.move.line", "create", [lineas]);
+    const creadas = lineas.length ? await odoo<number[] | number>("stock.move.line", "create", [lineas]) : [];
+    const idsLineas = (Array.isArray(creadas) ? creadas : [creadas]).map(Number).filter(Boolean);
     // Solo lo marcado se valida; lo demas queda en el pendiente.
     if (marcados.length) await odoo("stock.move", "write", [marcados, { picked: true }]);
     if (sinMarcar.length) await odoo("stock.move", "write", [sinMarcar, { picked: false }]);
@@ -962,7 +995,7 @@ async function cargarRecepciones(
       if (a) sumar(m2o(m.product_id), a.cantidad, a.seriales);
     }
     for (const nv of nuevosAca) sumar(nv.productId, nv.cantidad, nv.seriales);
-    resultado.intento = { tipo: "in", picking_id: p.id, asignado };
+    resultado.intento = { tipo: "in", picking_id: p.id, asignado, lineas: idsLineas };
     await guardarResultado(Number(rec.id), resultado);
 
     const v = await validar(p.id);
@@ -1099,12 +1132,13 @@ async function cargarTraslados(rec: any, resultado: ResultadoOdoo, quien: string
       asignados.add(pid);
     }
     if (lineas.length === 0) continue;
-    await odoo("stock.move.line", "create", [lineas]);
+    const creadas = await odoo<number[] | number>("stock.move.line", "create", [lineas]);
+    const idsLineas = (Array.isArray(creadas) ? creadas : [creadas]).map(Number).filter(Boolean);
     await odoo("stock.move", "write", [marcados, { picked: true }]);
     const otros = propios.filter((m) => !marcados.includes(m.id)).map((m) => m.id);
     if (otros.length) await odoo("stock.move", "write", [otros, { picked: false }]);
 
-    resultado.intento = { tipo: "int", picking_id: pickingId, asignado: {} };
+    resultado.intento = { tipo: "int", picking_id: pickingId, asignado: {}, lineas: idsLineas };
     await guardarResultado(Number(rec.id), resultado);
     const v = await validar(pickingId);
     confirmarIntento(resultado, { id: pickingId, nombre: v.nombre, pendiente: v.pendiente });
@@ -1162,15 +1196,22 @@ async function unaPorOc(rec: any, poId: number, resultado: ResultadoOdoo): Promi
   return (await recepcionesHechas(poId)).length === 0;
 }
 
-/** Las otras recepciones del panel con lineas escritas en la recepcion de esta OC. */
+/**
+ * Las otras recepciones del panel con lineas escritas en la recepcion de esta
+ * OC. Tambien las que quedaron en error con lineas escritas (por ejemplo,
+ * Odoo rechazo validar la OC desde ellas): si no, el siguiente packing list
+ * borraba sus lineas y validaba la OC sin esa mercancia (P-00126, dic-2026).
+ * Las frenadas (`bloqueo`) no: esas las decide el SuperAdmin.
+ */
 async function otrasAcumuladas(poId: number, recId: number): Promise<Array<{ id: number; resultado: ResultadoOdoo }>> {
   const r = await query(
-    "SELECT id, odoo_resultado FROM recepcion_packing WHERE odoo_purchase_order_id = ? AND id <> ? AND odoo_estado = 'acumulado'",
+    `SELECT id, odoo_resultado FROM recepcion_packing
+      WHERE odoo_purchase_order_id = ? AND id <> ? AND etapa = 'cerrado' AND odoo_estado IN ('acumulado', 'error')`,
     [poId, recId],
   );
   return (r.rows as any[])
     .map((o) => ({ id: Number(o.id), resultado: leerResultado(o.odoo_resultado) }))
-    .filter((o) => o.resultado.acumulado);
+    .filter((o) => o.resultado.acumulado && !o.resultado.bloqueo);
 }
 
 /**
@@ -1344,6 +1385,10 @@ async function acumularEnRecepcion(rec: any, poId: number, recibidos: Recibido[]
  * La recepcion de la OC donde se fue escribiendo ya esta hecha (la valido el
  * panel desde otro packing list, o alguien en Odoo): esta recepcion queda
  * cargada con lo suyo.
+ *
+ * Solo si sus lineas entraron. Si la validaron sin ellas (este packing list
+ * estaba en error y el que valido las borro), no esta cargada: se olvida el
+ * acumulado y se carga normal en la recepcion pendiente que dejo Odoo.
  */
 async function acumuladoHecho(resultado: ResultadoOdoo): Promise<boolean> {
   const ac = resultado.acumulado;
@@ -1351,6 +1396,20 @@ async function acumuladoHecho(resultado: ResultadoOdoo): Promise<boolean> {
   const pk = await odoo<any[]>("stock.picking", "read", [ac.picking_ids, ["name", "state"]]);
   const hechos = (pk || []).filter((p) => p.state === "done");
   if (hechos.length === 0) return false;
+  if (ac.lineas.length) {
+    const entraron = await lineasHechas(ac.lineas, hechos.map((p) => Number(p.id)));
+    if (entraron === 0) {
+      resultado.acumulado = null;
+      if (resultado.intento?.tipo === "in" && ac.picking_ids.includes(resultado.intento.picking_id)) resultado.intento = null;
+      return false;
+    }
+    if (hechos.length === ac.picking_ids.length && entraron < ac.lineas.length) {
+      throw new Error(
+        `En ${hechos.map((p) => p.name).join(", ")} entraron ${entraron} de las ${ac.lineas.length} lineas que escribio este packing list: ` +
+          "revisa en Odoo que llego y que falta antes de volver a cargarlo.",
+      );
+    }
+  }
   for (const p of hechos) {
     if (!resultado.recepciones.some((r) => r.id === Number(p.id))) {
       const [pend] = await odoo<any[]>("stock.picking", "search_read", [[["backorder_id", "=", p.id]]], { fields: ["name"], limit: 1 });
@@ -1386,12 +1445,44 @@ async function validarAcumulado(rec: any, poId: number, resultado: ResultadoOdoo
   if (conPanel.length) await odoo("stock.move", "write", [conPanel, { picked: true }]);
   if (sinPanel.length) await odoo("stock.move", "write", [sinPanel, { picked: false }]);
 
+  // Antes de pedirle a Odoo que valide: lineas de productos con serial que
+  // quedaron sin el (Odoo las cambio despues de que las escribio otro packing
+  // list). Odoo solo diria "Debe proporcionar un numero de lote/de serie";
+  // aca se dice de que packing list son, para reintentar ese y que las
+  // reescriba.
+  const sinSerial = delPanel.size
+    ? await odoo<any[]>(
+        "stock.move.line",
+        "search_read",
+        [[
+          ["id", "in", [...delPanel]],
+          ["picking_id", "in", ac.picking_ids],
+          ["lot_id", "=", false],
+          "|", ["lot_name", "=", false], ["lot_name", "=", ""],
+          ["product_id.tracking", "!=", "none"],
+        ]],
+        { fields: ["product_id"], limit: 20000 },
+      )
+    : [];
+  if (sinSerial.length) {
+    const deQuien = (linea: number) =>
+      ac.lineas.map(Number).includes(linea)
+        ? `#${rec.id}`
+        : `#${otras.find((o) => o.resultado.acumulado!.lineas.map(Number).includes(linea))?.id ?? "?"}`;
+    const quienes = [...new Set(sinSerial.map((l) => deQuien(Number(l.id))))];
+    const productos = [...new Set(sinSerial.map((l) => (Array.isArray(l.product_id) ? sinCodigo(l.product_id[1]) : String(l.product_id))))];
+    throw new Error(
+      `En Odoo quedaron sin serial ${sinSerial.length} lineas de ${productos.join(", ")}, escritas por la recepcion ${quienes.join(", ")}. ` +
+        `Reintenta la carga de ${quienes.join(", ")} para que las vuelva a escribir con sus seriales y despues valida la OC.`,
+    );
+  }
+
   for (const pickingId of ac.picking_ids) {
     const [p] = await odoo<any[]>("stock.picking", "read", [[pickingId], ["state", "move_ids"]]);
     if (!p || ["done", "cancel"].includes(p.state)) continue;
     const conAlgo = await odoo<number>("stock.move.line", "search_count", [[["picking_id", "=", pickingId]]]);
     if (!conAlgo) continue;
-    resultado.intento = { tipo: "in", picking_id: pickingId, asignado: ac.asignado };
+    resultado.intento = { tipo: "in", picking_id: pickingId, asignado: ac.asignado, lineas: ac.lineas };
     await guardarResultado(Number(rec.id), resultado);
     const v = await validar(pickingId);
     confirmarIntento(resultado, { id: pickingId, nombre: v.nombre, pendiente: v.pendiente });
@@ -1400,13 +1491,18 @@ async function validarAcumulado(rec: any, poId: number, resultado: ResultadoOdoo
   }
   resultado.acumulado = null;
   // Las otras recepciones del panel de esta OC quedan cargadas con lo suyo.
+  // La validacion ya se hizo: un problema con una de ellas no la deshace.
   for (const o of otras) {
-    if (await acumuladoHecho(o.resultado)) {
-      await query(
-        `UPDATE recepcion_packing SET odoo_estado = 'cargado', odoo_cargado_at = NOW(), odoo_error = NULL, odoo_resultado = ?
-          WHERE id = ? AND odoo_estado = 'acumulado'`,
-        [JSON.stringify(o.resultado), o.id],
-      );
+    try {
+      if (await acumuladoHecho(o.resultado)) {
+        await query(
+          `UPDATE recepcion_packing SET odoo_estado = 'cargado', odoo_cargado_at = NOW(), odoo_error = NULL, odoo_resultado = ?
+            WHERE id = ? AND odoo_estado IN ('acumulado', 'error')`,
+          [JSON.stringify(o.resultado), o.id],
+        );
+      }
+    } catch (e: any) {
+      console.error(`[recepcion/odoo] recepcion ${o.id}: no se pudo dar por cargada tras validar la OC:`, e?.message);
     }
   }
 }
