@@ -1211,3 +1211,75 @@ export function pasaFiltroResultado(f: FilaParaResumen, filtro: FiltroResultado)
       return f.estado !== "sin_codigo" && dif === null;
   }
 }
+
+// ─── Movidos en Odoo durante el conteo ───────────────────────────────────
+//
+// Solo se LEE Odoo (decidido el 8-dic-2026: el inventario no escribe nada
+// allá). Si un producto se movió en Odoo entre el corte y el fin del conteo,
+// la foto ya no es lo que había en el galpón cuando se contó: su diferencia
+// puede venir de eso. Con el Central congelado no debería haber ninguno.
+
+export type MovimientoParaEfecto = {
+  product_id: number | null;
+  cantidad: number;
+  /** Ubicación de origen y de destino (ids de stock.location). */
+  desde_id: number | null;
+  hacia_id: number | null;
+  referencia: string;
+};
+
+export type MovidoEnOdoo = {
+  /** Lo que entró al Central menos lo que salió (puede dar 0 con movimientos). */
+  neto: number;
+  entradas: number;
+  salidas: number;
+  movimientos: number;
+  /** Referencias de Odoo, sin repetir (máx. 6). */
+  referencias: string[];
+};
+
+/**
+ * Lo que cambió en Odoo cada producto del Central. Un movimiento entre dos
+ * ubicaciones del Central (Entrada → Existencia) no cambia lo que hay: no cuenta.
+ */
+export function efectoMovimientos(movs: MovimientoParaEfecto[], ubicaciones: readonly number[]): Record<number, MovidoEnOdoo> {
+  const dentro = new Set(ubicaciones);
+  const r: Record<number, MovidoEnOdoo> = {};
+  for (const m of movs) {
+    if (m.product_id === null || !Number.isFinite(m.cantidad) || m.cantidad === 0) continue;
+    const entra = m.hacia_id !== null && dentro.has(m.hacia_id);
+    const sale = m.desde_id !== null && dentro.has(m.desde_id);
+    if (entra === sale) continue;
+    const p = (r[m.product_id] ??= { neto: 0, entradas: 0, salidas: 0, movimientos: 0, referencias: [] });
+    if (entra) p.entradas = redondear(p.entradas + m.cantidad);
+    else p.salidas = redondear(p.salidas + m.cantidad);
+    p.neto = redondear(p.entradas - p.salidas);
+    p.movimientos++;
+    const ref = m.referencia.trim();
+    if (ref && !p.referencias.includes(ref) && p.referencias.length < 6) p.referencias.push(ref);
+  }
+  return r;
+}
+
+/**
+ * Desde cuándo y hasta cuándo se miran los movimientos de Odoo: del corte al
+ * fin del conteo. Mientras se cuenta, hasta ahora (hasta = null). Sin corte, nada.
+ */
+export function ventanaMovidos(j: {
+  estado: EstadoJornada;
+  corte_at: string | null;
+  terminado_at: string | null;
+  cancelada_at: string | null;
+}): { desde: string; hasta: string | null } | null {
+  if (!j.corte_at) return null;
+  if (j.estado === "conteo" || j.estado === "corte") return { desde: j.corte_at, hasta: null };
+  if (j.estado === "cancelada") return { desde: j.corte_at, hasta: j.terminado_at ?? j.cancelada_at };
+  return { desde: j.corte_at, hasta: j.terminado_at };
+}
+
+/** Texto corto de lo que se movió: «+5», «−3», «entró 2 y salió 2». */
+export function textoMovido(m: MovidoEnOdoo): string {
+  const n = (x: number) => x.toLocaleString("es-VE", { maximumFractionDigits: 4 });
+  if (igual(m.neto, 0)) return `entró ${n(m.entradas)} y salió ${n(m.salidas)}`;
+  return `${m.neto > 0 ? "+" : "−"}${n(Math.abs(m.neto))}`;
+}
