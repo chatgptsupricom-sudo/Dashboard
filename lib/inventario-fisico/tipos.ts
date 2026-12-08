@@ -9,7 +9,7 @@
  *
  * Cómo va una jornada:
  *   preparacion ─► corte (se lee la foto de Odoo) ─► conteo ─► revision
- *        │                                              │          └─► cerrada (solo práctica en la fase 1)
+ *        │                                              │          └─► cerrada
  *        └──────────────────────────────────────────────┴── cancelada (con motivo)
  * En la preparación la gente escanea el QR de la jornada con su teléfono y
  * pone su nombre; quien dirige marca a los almacenistas y el panel arma los
@@ -17,7 +17,8 @@
  * existencia por marca entre los grupos. En `conteo` cada contador toma un
  * producto de la lista de su grupo, lo cuenta a ciegas y dice «Listo»; si no
  * cuadra con la foto de Odoo, otro grupo lo recuenta (una sola vez). El
- * ajuste en Odoo es de la fase 2.
+ * resultado no se pasa a Odoo (decidido el 8-dic-2026): al cerrar, el resumen
+ * y el inventario final quedan en el panel (pestaña «Resultado»).
  */
 
 /** Valencia. El alcance es solo esta sede. */
@@ -118,8 +119,7 @@ const TRANSICIONES: Record<AccionJornada, { desde: readonly EstadoJornada[]; hac
   corte: { desde: ["preparacion"], hacia: "corte" },
   terminar_conteo: { desde: ["conteo"], hacia: "revision" },
   reabrir_conteo: { desde: ["revision"], hacia: "conteo" },
-  // Una jornada real se cierra al aplicar el resultado (fase 2); en la fase 1
-  // solo se cierra una de práctica (la API lo revisa).
+  // Real o práctica, se cierra sin productos por decidir (la API lo revisa).
   cerrar: { desde: ["revision"], hacia: "cerrada" },
   cancelar: { desde: ["preparacion", "conteo", "revision"], hacia: "cancelada" },
 };
@@ -1046,4 +1046,168 @@ export const lectorTelefono = (personaId: number) => `p${personaId}`;
 export function nombreResponsable(por: string | null | undefined): string {
   const s = String(por ?? "").replace(/\s*\([^)]*@[^)]*\)\s*$/, "").trim();
   return s || "Responsable del inventario";
+}
+
+// ─── Resultado final ─────────────────────────────────────────────────────
+//
+// Decidido el 8-dic-2026: el resultado no se pasa a Odoo. Al terminar, el
+// resumen y el inventario final se ven en el panel (pestaña «Resultado») y se
+// bajan en Excel. Todo se compara contra la foto de Odoo del corte.
+
+/** Ya tiene cantidad final (contra Odoo). Los «sin código» se cuentan aparte. */
+export const ESTADOS_RESUELTOS: readonly EstadoProducto[] = ["cuadra", "confirmado", "corregido", "decidido"];
+
+export type FilaParaResumen = {
+  estado: EstadoProducto;
+  /** Foto de Odoo del corte (null mientras no se ve o si no está en Odoo). */
+  odoo: number | null;
+  resultado: number | null;
+  /** Costo de Odoo al corte (null = sin costo o quien mira no ve costos). */
+  costo: number | null;
+  danadas: number;
+  encontrada: boolean;
+};
+
+export type LadoDiferencia = { productos: number; unidades: number; valor: number };
+
+export type ResumenResultado = {
+  productos: number;
+  resueltos: number;
+  /** Sin contar, contando o en reconteo. */
+  pendientes: number;
+  por_decidir: number;
+  sin_codigo: number;
+  unidades_sin_codigo: number;
+  /** Resueltos cuya cantidad final es la de Odoo. */
+  cuadran: number;
+  con_diferencia: number;
+  /** % de los resueltos que cuadran (null si no hay ninguno resuelto). */
+  exactitud: number | null;
+  sobrantes: LadoDiferencia;
+  /** Unidades y valor en positivo. */
+  faltantes: LadoDiferencia;
+  unidades_odoo: number;
+  unidades_final: number;
+  valor_odoo: number;
+  valor_final: number;
+  /** Resueltos sin costo: no suman en los valores. */
+  sin_costo: number;
+  danadas: number;
+  encontrados: number;
+};
+
+const redondear = (n: number) => Math.round(n * 10_000) / 10_000;
+const dinero = (n: number) => Math.round(n * 100) / 100;
+
+/** Diferencia final contra Odoo de un producto resuelto (null si no lo está). */
+export function diferenciaFinal(f: Pick<FilaParaResumen, "estado" | "odoo" | "resultado">): number | null {
+  if (!ESTADOS_RESUELTOS.includes(f.estado) || f.odoo === null || f.resultado === null) return null;
+  return redondear(f.resultado - f.odoo);
+}
+
+export function resumenResultado(filas: FilaParaResumen[]): ResumenResultado {
+  const r: ResumenResultado = {
+    productos: filas.length,
+    resueltos: 0,
+    pendientes: 0,
+    por_decidir: 0,
+    sin_codigo: 0,
+    unidades_sin_codigo: 0,
+    cuadran: 0,
+    con_diferencia: 0,
+    exactitud: null,
+    sobrantes: { productos: 0, unidades: 0, valor: 0 },
+    faltantes: { productos: 0, unidades: 0, valor: 0 },
+    unidades_odoo: 0,
+    unidades_final: 0,
+    valor_odoo: 0,
+    valor_final: 0,
+    sin_costo: 0,
+    danadas: 0,
+    encontrados: 0,
+  };
+  for (const f of filas) {
+    r.danadas += f.danadas;
+    if (f.encontrada) r.encontrados++;
+    if (f.estado === "sin_codigo") {
+      r.sin_codigo++;
+      r.unidades_sin_codigo += f.resultado ?? 0;
+      continue;
+    }
+    if (f.estado === "decidir") {
+      r.por_decidir++;
+      continue;
+    }
+    const dif = diferenciaFinal(f);
+    if (dif === null) {
+      r.pendientes++;
+      continue;
+    }
+    r.resueltos++;
+    r.unidades_odoo += f.odoo!;
+    r.unidades_final += f.resultado!;
+    const costo = f.costo;
+    if (costo === null) r.sin_costo++;
+    else {
+      r.valor_odoo += f.odoo! * costo;
+      r.valor_final += f.resultado! * costo;
+    }
+    if (igual(dif, 0)) {
+      r.cuadran++;
+      continue;
+    }
+    r.con_diferencia++;
+    const lado = dif > 0 ? r.sobrantes : r.faltantes;
+    lado.productos++;
+    lado.unidades += Math.abs(dif);
+    if (costo !== null) lado.valor += Math.abs(dif) * costo;
+  }
+  r.exactitud = r.resueltos ? Math.round((r.cuadran / r.resueltos) * 1000) / 10 : null;
+  r.unidades_odoo = redondear(r.unidades_odoo);
+  r.unidades_final = redondear(r.unidades_final);
+  r.unidades_sin_codigo = redondear(r.unidades_sin_codigo);
+  r.valor_odoo = dinero(r.valor_odoo);
+  r.valor_final = dinero(r.valor_final);
+  for (const l of [r.sobrantes, r.faltantes]) {
+    l.unidades = redondear(l.unidades);
+    l.valor = dinero(l.valor);
+  }
+  return r;
+}
+
+/** Filtros de la tabla del inventario final. */
+export const FILTROS_RESULTADO = ["todos", "diferencias", "sobrantes", "faltantes", "danadas", "encontrados", "sin_codigo", "sin_terminar"] as const;
+export type FiltroResultado = (typeof FILTROS_RESULTADO)[number];
+
+export const ETIQUETA_FILTRO_RESULTADO: Record<FiltroResultado, string> = {
+  todos: "Todos",
+  diferencias: "Con diferencia",
+  sobrantes: "Sobran",
+  faltantes: "Faltan",
+  danadas: "Con dañados",
+  encontrados: "Encontrados fuera de lista",
+  sin_codigo: "Sin código",
+  sin_terminar: "Sin terminar",
+};
+
+export function pasaFiltroResultado(f: FilaParaResumen, filtro: FiltroResultado): boolean {
+  const dif = diferenciaFinal(f);
+  switch (filtro) {
+    case "todos":
+      return true;
+    case "diferencias":
+      return dif !== null && !igual(dif, 0);
+    case "sobrantes":
+      return dif !== null && dif > 0 && !igual(dif, 0);
+    case "faltantes":
+      return dif !== null && dif < 0 && !igual(dif, 0);
+    case "danadas":
+      return f.danadas > 0;
+    case "encontrados":
+      return f.encontrada;
+    case "sin_codigo":
+      return f.estado === "sin_codigo";
+    case "sin_terminar":
+      return f.estado !== "sin_codigo" && dif === null;
+  }
 }

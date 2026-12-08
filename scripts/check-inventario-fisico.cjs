@@ -547,4 +547,59 @@ t.CORREOS_EN_DESARROLLO.push(...enDesarrollo);
   assert.ok(leer("app/api/inventario-fisico/chat/route.ts").includes("requireSupervisor"));
 }
 
+// ─── Resultado final (no se pasa a Odoo, se ve en el panel) ──────────────
+{
+  const f = (estado, odoo, resultado, extra = {}) => ({ estado, odoo, resultado, costo: 10, danadas: 0, encontrada: false, ...extra });
+  const filas = [
+    f("cuadra", 5, 5),
+    f("corregido", 8, 8),
+    f("confirmado", 10, 12), // sobran 2
+    f("decidido", 4, 1, { costo: null }), // faltan 3, sin costo
+    f("confirmado", 3, 0, { danadas: 1 }), // faltan 3
+    f("decidir", 6, null),
+    f("en_reconteo", 2, null),
+    f("pendiente", null, null),
+    f("sin_codigo", null, 7, { costo: null, encontrada: true }),
+  ];
+  const r = t.resumenResultado(filas);
+  assert.strictEqual(r.productos, 9);
+  assert.strictEqual(r.resueltos, 5, "cuadra, corregido, confirmado y decidido");
+  assert.strictEqual(r.cuadran, 2, "corregido cuenta como igual a Odoo");
+  assert.strictEqual(r.con_diferencia, 3);
+  assert.strictEqual(r.exactitud, 40);
+  assert.strictEqual(r.por_decidir, 1);
+  assert.strictEqual(r.pendientes, 2, "en reconteo y sin contar");
+  assert.strictEqual(r.sin_codigo, 1);
+  assert.strictEqual(r.unidades_sin_codigo, 7);
+  assert.deepStrictEqual(r.sobrantes, { productos: 1, unidades: 2, valor: 20 });
+  assert.deepStrictEqual(r.faltantes, { productos: 2, unidades: 6, valor: 30 }, "el sin costo suma unidades, no valor");
+  assert.strictEqual(r.unidades_odoo, 30);
+  assert.strictEqual(r.unidades_final, 26);
+  assert.strictEqual(r.sin_costo, 1);
+  assert.strictEqual(r.valor_odoo, 260);
+  assert.strictEqual(r.valor_final, 250);
+  assert.strictEqual(r.danadas, 1);
+  assert.strictEqual(r.encontrados, 1);
+  assert.strictEqual(t.resumenResultado([]).exactitud, null, "sin resueltos no hay exactitud");
+  assert.strictEqual(t.diferenciaFinal(f("confirmado", 0.1, 0.3)), 0.2, "redondea los decimales");
+  assert.strictEqual(t.diferenciaFinal(f("decidir", 6, null)), null);
+
+  const cuantos = (filtro) => filas.filter((x) => t.pasaFiltroResultado(x, filtro)).length;
+  assert.strictEqual(cuantos("todos"), 9);
+  assert.strictEqual(cuantos("diferencias"), 3);
+  assert.strictEqual(cuantos("sobrantes"), 1);
+  assert.strictEqual(cuantos("faltantes"), 2);
+  assert.strictEqual(cuantos("danadas"), 1);
+  assert.strictEqual(cuantos("encontrados"), 1);
+  assert.strictEqual(cuantos("sin_codigo"), 1);
+  assert.strictEqual(cuantos("sin_terminar"), 3, "por decidir, en reconteo y sin contar");
+  for (const x of t.FILTROS_RESULTADO) assert.ok(t.ETIQUETA_FILTRO_RESULTADO[x], `etiqueta del filtro ${x}`);
+
+  const leer = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+  assert.ok(!leer("lib/inventario-fisico/datos.ts").includes("cerrar_real"), "un inventario real se cierra sin pasar por Odoo");
+  const ruta = leer("app/api/inventario-fisico/resultado/route.ts");
+  assert.ok(ruta.includes("requireSupervisor"), "el resultado lo ve quien dirige");
+  assert.ok(ruta.includes('sesion!.rol === "superadmin"'), "el costo, solo el SuperAdmin");
+}
+
 console.log("check-inventario-fisico: todo bien");
