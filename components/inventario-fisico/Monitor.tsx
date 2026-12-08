@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowRightLeft, Info, Loader2, PackageSearch, RefreshCw, Search } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, ChevronRight, Info, Loader2, PackageSearch, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Pestanas } from "@/components/administracion/comunes";
+import { DetalleGrupo } from "@/components/inventario-fisico/DetalleGrupo";
 import type { Monitor as DatosMonitor, GrupoMonitor } from "@/lib/inventario-fisico/monitor";
 import type { EntradaVista } from "@/lib/inventario-fisico/tareas";
 import type { EventoInventario } from "@/lib/inventario-fisico/datos";
@@ -37,8 +38,9 @@ import {
 /**
  * Monitor en vivo del conteo para quien dirige: cómo va cada grupo, quién
  * tiene qué en mano, los reconteos, lo que hay que decidir y lo anotado.
- * Lo que dice Odoo de un producto solo se ve cuando ya está resuelto (mientras
- * tanto otro grupo lo puede estar recontando al lado).
+ * Lo que dice Odoo de un producto se ve desde que su grupo lo terminó de
+ * contar (mientras se cuenta no, para no influir). Cada grupo se abre para ver
+ * sus productos y comparar lo contado con Odoo (`DetalleGrupo`).
  */
 
 type Fila = DatosMonitor["productos"][number];
@@ -65,6 +67,7 @@ export function Monitor({ jornadaId, soloLectura = false }: { jornadaId: number;
   const [pedido, setPedido] = useState<Pedido | null>(null);
   const [version, setVersion] = useState(0);
   const [filtro, setFiltro] = useState<EstadoProducto | "todos">("todos");
+  const [grupoAbierto, setGrupoAbierto] = useState<number | null>(null);
 
   const leer = useCallback(async () => {
     try {
@@ -190,7 +193,22 @@ export function Monitor({ jornadaId, soloLectura = false }: { jornadaId: number;
         onChange={setVista}
       />
 
-      {vista === "grupos" && <VistaGrupos m={m} enConteo={enConteo} onPedir={setPedido} />}
+      {vista === "grupos" &&
+        (() => {
+          const g = grupoAbierto !== null ? m.grupos.find((x) => x.id === grupoAbierto) : undefined;
+          return g ? (
+            <DetalleGrupo
+              m={m}
+              g={g}
+              activo={activo}
+              onVolver={() => setGrupoAbierto(null)}
+              onAbrir={setAbierto}
+              onDecidir={(fila) => setPedido({ tipo: "decidir", fila })}
+            />
+          ) : (
+            <VistaGrupos m={m} enConteo={enConteo} onPedir={setPedido} onVer={setGrupoAbierto} />
+          );
+        })()}
       {vista === "productos" && (
         <VistaProductos m={m} activo={activo} estado={filtro} setEstado={setFiltro} onAbrir={setAbierto} onPedir={setPedido} />
       )}
@@ -216,7 +234,17 @@ export function Monitor({ jornadaId, soloLectura = false }: { jornadaId: number;
 
 // ─── Grupos ──────────────────────────────────────────────────────────────
 
-function VistaGrupos({ m, enConteo, onPedir }: { m: DatosMonitor; enConteo: boolean; onPedir: (p: Pedido) => void }) {
+function VistaGrupos({
+  m,
+  enConteo,
+  onPedir,
+  onVer,
+}: {
+  m: DatosMonitor;
+  enConteo: boolean;
+  onPedir: (p: Pedido) => void;
+  onVer: (grupoId: number) => void;
+}) {
   if (!m.grupos.length) return <p className="text-sm text-gray-500 py-6 text-center">No hay grupos armados.</p>;
   return (
     <div className="space-y-3">
@@ -241,7 +269,7 @@ function VistaGrupos({ m, enConteo, onPedir }: { m: DatosMonitor; enConteo: bool
       )}
       <div className="grid gap-3 lg:grid-cols-2">
         {m.grupos.map((g) => (
-          <TarjetaGrupo key={g.id} g={g} enConteo={enConteo} onPedir={onPedir} />
+          <TarjetaGrupo key={g.id} g={g} enConteo={enConteo} onPedir={onPedir} onVer={() => onVer(g.id)} />
         ))}
       </div>
     </div>
@@ -257,16 +285,26 @@ function Senal({ sinSenal, visto }: { sinSenal: boolean; visto?: string | null }
   );
 }
 
-function TarjetaGrupo({ g, enConteo, onPedir }: { g: GrupoMonitor; enConteo: boolean; onPedir: (p: Pedido) => void }) {
+function TarjetaGrupo({
+  g,
+  enConteo,
+  onPedir,
+  onVer,
+}: {
+  g: GrupoMonitor;
+  enConteo: boolean;
+  onPedir: (p: Pedido) => void;
+  onVer: () => void;
+}) {
   const hecho = g.peso_total ? Math.round(((g.peso_total - g.peso_pendiente) / g.peso_total) * 100) : 0;
   const terminado = g.conteo.total > 0 && g.conteo.listas === g.conteo.total && g.reconteo.listas === g.reconteo.total;
   return (
     <Card className={terminado ? "border-emerald-300" : ""}>
       <CardContent className="p-4 space-y-3">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <p className="text-lg font-bold">
+          <button onClick={onVer} className="text-lg font-bold hover:underline text-left">
             Grupo {g.numero} {terminado && <span className="text-sm font-medium text-emerald-700">· terminó</span>}
-          </p>
+          </button>
           <p className="text-xs text-gray-600 flex items-center gap-1.5">
             Almacenista:{" "}
             {g.almacenista ? (
@@ -340,6 +378,10 @@ function TarjetaGrupo({ g, enConteo, onPedir }: { g: GrupoMonitor; enConteo: boo
           ))}
           {!g.contadores.length && <p className="text-sm text-red-700">Sin contadores.</p>}
         </div>
+
+        <Button variant="outline" size="sm" className="w-full" onClick={onVer}>
+          Ver sus productos y comparar con Odoo <ChevronRight className="h-4 w-4 ml-1" />
+        </Button>
 
         {g.bloques.length > 0 && (
           <details>
@@ -541,7 +583,7 @@ function VistaProductos({
           </div>
         )}
         <p className="border-t px-4 py-2 text-xs text-gray-500">
-          «Odoo» sale cuando el producto ya está resuelto: mientras se cuenta o se recuenta no se muestra, para no influir. «Queda» es la
+          «Odoo» sale cuando el grupo terminó de contar el producto: mientras se cuenta no se muestra, para no influir. «Queda» es la
           cantidad que vale para el inventario.
         </p>
       </CardContent>
@@ -644,7 +686,9 @@ function DetalleProducto({
           ))}
         </div>
         {fila.odoo === null && (
-          <p className="text-xs text-gray-500">Lo de Odoo se ve cuando el producto esté resuelto.</p>
+          <p className="text-xs text-gray-500">
+            {fila.product_id === null ? "No está en Odoo (sin código)." : "Lo de Odoo se ve cuando el grupo termine de contarlo."}
+          </p>
         )}
         {fila.decision && (
           <p className="text-sm rounded-md border border-violet-200 bg-violet-50 px-3 py-2">

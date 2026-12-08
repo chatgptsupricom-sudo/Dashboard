@@ -961,6 +961,9 @@ export type ResultadoProducto = {
   odoo_real: number;
   conteo: number | null;
   reconteo: number | null;
+  /** Lo anotado hasta ahora, aunque todavía no dijeron «Listo» (lo que llevan). */
+  conteo_anotado: number;
+  reconteo_anotado: number;
   danadas: number;
   decision: { cantidad: number; motivo: string; por: string | null; at: string | null } | null;
   estado: EstadoProducto;
@@ -1036,6 +1039,8 @@ export async function resultadosJornada(jornadaId: number, ej: Conn = db): Promi
       odoo_real: odoo,
       conteo,
       reconteo,
+      conteo_anotado: Number(t.total || 0),
+      reconteo_anotado: Number(rec?.total || 0),
       danadas: Number(t.danadas || 0) + Number(rec?.danadas || 0),
       decision: dec ? { cantidad: Number(dec.cantidad), motivo: String(dec.motivo), por: dec.por ?? null, at: utcAIso(dec.at) } : null,
       estado: r.estado,

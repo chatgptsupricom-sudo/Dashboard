@@ -29,7 +29,6 @@ import {
   errorPersona,
   indexarCatalogo,
   pideConfirmar,
-  totalCajas,
   type ProductoCatalogo,
   type ProductoIndexado,
 } from "@/lib/inventario-fisico/tipos";
@@ -1136,7 +1135,7 @@ function PantallaTarea({
               Listo: ya conté todo
             </Button>
             <p className="text-xs text-gray-500 text-center">
-              Puedes anotar varias veces (por estante, por caja): se suma. Di «Listo» cuando hayas contado todas las unidades de este producto.
+              Puedes anotar varias veces (por estante o por pasillo): se suma. Di «Listo» cuando hayas contado todas las unidades de este producto.
             </p>
             {vivas === 0 && (
               <Button variant="ghost" className="w-full text-gray-600" onClick={() => accion("soltar", "Lo soltaste: vuelve a la lista")} disabled={ocupado !== null}>
@@ -1162,7 +1161,6 @@ function PantallaTarea({
                 <div className="min-w-0 flex-1">
                   <p className={`text-lg font-semibold tabular-nums ${f.anulada ? "line-through" : ""}`}>{numero(f.cantidad)}</p>
                   <p className="text-xs text-gray-500">
-                    {f.cajas !== null && f.por_caja !== null ? `${f.cajas} cajas × ${f.por_caja}${f.sueltas ? ` + ${f.sueltas}` : ""} · ` : ""}
                     {fechaHora(f.at, false)}
                     {f.danado && <span className="text-red-700"> · dañado</span>}
                     {f.sinEnviar && <span className="text-amber-700"> · sin enviar</span>}
@@ -1292,11 +1290,7 @@ function DialogoEntrada({
   onCerrar: () => void;
   onGuardar: (d: DatosEntrada) => Promise<void>;
 }) {
-  const [modo, setModo] = useState<"unidades" | "cajas">("unidades");
   const [cantidad, setCantidad] = useState("");
-  const [cajas, setCajas] = useState("");
-  const [porCaja, setPorCaja] = useState("");
-  const [sueltas, setSueltas] = useState("");
   const [danado, setDanado] = useState(false);
   const [nota, setNota] = useState("");
   const [foto, setFoto] = useState<File | null>(null);
@@ -1307,11 +1301,7 @@ function DialogoEntrada({
 
   useEffect(() => {
     if (!abierto) return;
-    setModo("unidades");
     setCantidad("");
-    setCajas("");
-    setPorCaja("");
-    setSueltas("");
     setDanado(false);
     setNota("");
     setFoto(null);
@@ -1329,11 +1319,11 @@ function DialogoEntrada({
     return () => URL.revokeObjectURL(url);
   }, [foto]);
 
+  // Solo se cuenta por unidades (dic-2026): nada de cajas × unidades por caja.
   const total = useMemo((): { total: number } | { error: string } => {
-    if (modo === "cajas") return totalCajas(cajas, porCaja, sueltas);
     const e = errorCantidad(cantidad);
     return e ? { error: e } : { total: aCantidad(cantidad)! };
-  }, [modo, cantidad, cajas, porCaja, sueltas]);
+  }, [cantidad]);
 
   const guardar = async () => {
     setError(null);
@@ -1348,9 +1338,9 @@ function DialogoEntrada({
         cantidad: total.total,
         danado,
         nota: nota.trim() || null,
-        cajas: modo === "cajas" ? (cajas === "" ? 0 : Number(cajas)) : null,
-        por_caja: modo === "cajas" ? (porCaja === "" ? null : Number(porCaja)) : null,
-        sueltas: modo === "cajas" ? (sueltas === "" ? 0 : Number(sueltas)) : null,
+        cajas: null,
+        por_caja: null,
+        sueltas: null,
         foto: danado ? foto : null,
       });
     } catch (e: any) {
@@ -1401,20 +1391,8 @@ function DialogoEntrada({
               </p>
             )}
 
-            <div className="grid grid-cols-2 rounded-lg border p-1 text-sm">
-              {(["unidades", "cajas"] as const).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setModo(m)}
-                  className={`rounded-md py-2 font-medium ${modo === m ? "bg-blue-600 text-white" : "text-gray-600"}`}
-                >
-                  {m === "unidades" ? "Unidades" : "Por cajas"}
-                </button>
-              ))}
-            </div>
-
-            {modo === "unidades" ? (
+            <div className="space-y-1">
+              <p className="text-xs text-gray-600 text-center">Unidades</p>
               <Input
                 value={cantidad}
                 onChange={(e) => setCantidad(e.target.value.replace(/[^\d]/g, ""))}
@@ -1425,19 +1403,7 @@ function DialogoEntrada({
                 autoFocus
                 onKeyDown={(e) => e.key === "Enter" && guardar()}
               />
-            ) : (
-              <div className="space-y-2">
-                <div className="grid grid-cols-3 gap-2">
-                  <CampoNumero etiqueta="Cajas" valor={cajas} onCambio={setCajas} autoFocus />
-                  <CampoNumero etiqueta="Unid. por caja" valor={porCaja} onCambio={setPorCaja} />
-                  <CampoNumero etiqueta="Sueltas" valor={sueltas} onCambio={setSueltas} />
-                </div>
-                <p className="text-center text-lg">
-                  Total: <b className="tabular-nums">{"total" in total ? numero(total.total) : "—"}</b>
-                </p>
-                <p className="text-xs text-gray-500">Solo cajas cerradas que sepas cuánto traen. Las abiertas, cuéntalas como sueltas.</p>
-              </div>
-            )}
+            </div>
 
             <label className="flex items-center gap-3 rounded-lg border px-3 py-3">
               <input type="checkbox" checked={danado} onChange={(e) => setDanado(e.target.checked)} className="h-5 w-5" />
@@ -1471,21 +1437,5 @@ function DialogoEntrada({
         )}
       </DialogContent>
     </Dialog>
-  );
-}
-
-function CampoNumero({ etiqueta, valor, onCambio, autoFocus }: { etiqueta: string; valor: string; onCambio: (v: string) => void; autoFocus?: boolean }) {
-  return (
-    <label className="space-y-1 block">
-      <span className="text-xs text-gray-600">{etiqueta}</span>
-      <Input
-        value={valor}
-        onChange={(e) => onCambio(e.target.value.replace(/[^\d]/g, ""))}
-        inputMode="numeric"
-        pattern="[0-9]*"
-        className="h-12 text-xl text-center tabular-nums"
-        autoFocus={autoFocus}
-      />
-    </label>
   );
 }
