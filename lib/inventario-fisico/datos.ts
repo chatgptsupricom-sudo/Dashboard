@@ -266,6 +266,26 @@ const TABLAS = [
     at DATETIME NOT NULL,
     PRIMARY KEY (jornada_id, product_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS inv_mensajes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    jornada_id INT NOT NULL,
+    sala INT NOT NULL,
+    persona_id INT NULL,
+    texto VARCHAR(1000) NOT NULL,
+    uuid CHAR(36) NOT NULL,
+    por VARCHAR(200) NULL,
+    at DATETIME NOT NULL,
+    UNIQUE KEY uq_inv_mensaje_uuid (uuid),
+    KEY idx_inv_mensaje_sala (jornada_id, sala, id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS inv_chat_leido (
+    jornada_id INT NOT NULL,
+    lector VARCHAR(20) NOT NULL,
+    sala INT NOT NULL,
+    hasta_id INT NOT NULL,
+    at DATETIME NOT NULL,
+    PRIMARY KEY (jornada_id, lector, sala)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS inv_eventos (
     id INT AUTO_INCREMENT PRIMARY KEY,
     jornada_id INT NOT NULL,
@@ -325,7 +345,7 @@ export const EVENTO_INVENTARIO = "inventario_actualizado";
 
 export type AvisoInventario = {
   jornada_id: number;
-  tipo: "jornada" | "registro" | "personas" | "grupos" | "tareas" | "entradas" | "corte" | "unidades" | "decisiones";
+  tipo: "jornada" | "registro" | "personas" | "grupos" | "tareas" | "entradas" | "corte" | "unidades" | "decisiones" | "chat";
   tarea_id?: number;
 };
 

@@ -85,7 +85,8 @@ export function Monitor({ jornadaId, soloLectura = false }: { jornadaId: number;
     return () => clearInterval(t);
   }, [leer]);
   useInventarioEnVivo((_a, todos) => {
-    if (todos.some((a) => a?.jornada_id === jornadaId)) void leer();
+    // Los mensajes del chat no cambian el conteo.
+    if (todos.some((a) => a?.jornada_id === jornadaId && a.tipo !== "chat")) void leer();
   }, 1500);
 
   if (!m) return error ? <p className="text-sm text-red-600">{error}</p> : <Cargando />;
@@ -1104,7 +1105,9 @@ export function Historial({ jornadaId }: { jornadaId: number }) {
   useEffect(() => {
     void leer();
   }, [leer]);
-  useInventarioEnVivo((a) => a?.jornada_id === jornadaId && void leer(), 3000);
+  useInventarioEnVivo((_a, todos) => {
+    if (todos.some((a) => a?.jornada_id === jornadaId && a.tipo !== "chat")) void leer();
+  }, 3000);
 
   const nombres = useMemo(() => {
     const tarea = new Map<number, string>();

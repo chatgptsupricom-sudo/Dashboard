@@ -1,3 +1,4 @@
+import { resumenChatTelefono } from "@/lib/inventario-fisico/chat";
 import crypto from "crypto";
 import { db } from "@/lib/db";
 import {
@@ -261,6 +262,8 @@ export type EstadoTelefono = {
   tareas: TareaTelefono[];
   progreso: ProgresoTareas | null;
   max_tomadas: number;
+  /** Su chat (el de su grupo) y cuántos mensajes nuevos tiene. */
+  chat: { sala: number; titulo: string; sin_leer: number };
 };
 
 export async function estadoTelefono(ctx: ContextoTelefono): Promise<EstadoTelefono> {
@@ -332,6 +335,7 @@ export async function estadoTelefono(ctx: ContextoTelefono): Promise<EstadoTelef
     tareas,
     progreso: grupo && tareas.length ? progresoTareas(tareas) : null,
     max_tomadas: MAX_TOMADAS_POR_PERSONA,
+    chat: await resumenChatTelefono(ctx),
   };
 }
 
