@@ -17,8 +17,8 @@ import { movimientosDesde, type MovimientoOdoo } from "@/lib/inventario-fisico/o
 /**
  * Monitor en vivo de la jornada para quien dirige: cómo va cada grupo, quién
  * tiene qué tomado, reconteos, lo que hay que decidir y la actividad. La
- * cantidad de Odoo de un producto solo sale cuando ya está resuelto
- * (`ESTADOS_SIN_ODOO`): mientras tanto se puede estar recontando al lado.
+ * cantidad de Odoo de un producto sale desde que su grupo lo terminó de contar
+ * (`ESTADOS_SIN_ODOO`): mientras se cuenta no, para no influir.
  */
 
 export type TomadaMonitor = { tarea_id: number; tipo: "conteo" | "reconteo"; producto: string; desde: string | null };
