@@ -305,7 +305,8 @@ export function Pestanas<T extends string>({
   valor,
   onChange,
 }: {
-  opciones: { value: T; label: string; contador?: number }[];
+  /** `aviso` = algo nuevo que mirar (ej. mensajes sin leer): sale en rojo. */
+  opciones: { value: T; label: string; contador?: number; aviso?: number }[];
   valor: T;
   onChange: (v: T) => void;
 }) {
@@ -325,6 +326,11 @@ export function Pestanas<T extends string>({
           {o.contador !== undefined && (
             <span className="ml-1.5 text-xs rounded-full bg-slate-100 px-1.5 py-0.5 text-slate-600">
               {o.contador}
+            </span>
+          )}
+          {!!o.aviso && (
+            <span className="ml-1.5 inline-flex min-w-[1.25rem] justify-center rounded-full bg-red-600 px-1.5 py-0.5 text-xs font-semibold text-white animate-pulse">
+              {o.aviso > 99 ? "99+" : o.aviso}
             </span>
           )}
         </button>
