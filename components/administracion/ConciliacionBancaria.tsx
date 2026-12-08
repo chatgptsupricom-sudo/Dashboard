@@ -1224,6 +1224,10 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
                                     {m.otrosPagos.length > 0 && (
                                       <span className={`block text-xs ${m.coincide?.monto ? "text-emerald-700" : "text-red-700"}`}>
                                         Cobro dividido: suman {cifra([m.pago, ...m.otrosPagos].reduce((s, p) => s + p.monto, 0))}
+                                        {(() => {
+                                          const dif = Math.abs(m.monto) - Math.abs([m.pago, ...m.otrosPagos].reduce((s, p) => s + p.monto, 0));
+                                          return Math.abs(dif) >= 0.005 ? ` (${dif > 0 ? "faltan" : "sobran"} ${cifra(Math.abs(dif))})` : "";
+                                        })()}
                                       </span>
                                     )}
                                     {!m.pago.conciliado && m.estado === "parcial" && m.coincide && (
