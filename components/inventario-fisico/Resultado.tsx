@@ -1,30 +1,35 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, Search } from "lucide-react";
+import { Download, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Aviso } from "@/components/administracion/comunes";
 import { descargarExcel } from "@/lib/excel";
 import type { Jornada } from "@/lib/inventario-fisico/datos";
-import type { FilaResultado, ResultadoFinal } from "@/lib/inventario-fisico/resultado";
+import type { FilaResultado, MovidosDurante, ResultadoFinal } from "@/lib/inventario-fisico/resultado";
 import {
   ETIQUETA_FILTRO_RESULTADO,
   ETIQUETA_PRODUCTO,
   FILTROS_RESULTADO,
   diferenciaFinal,
   pasaFiltroResultado,
+  textoMovido,
   type FiltroResultado,
+  type MovidoEnOdoo,
   type ResumenResultado,
 } from "@/lib/inventario-fisico/tipos";
 import { Cargando, EstadoProductoBadge, fechaHora, numero, pedir, useInventarioEnVivo } from "@/components/inventario-fisico/comunes";
+import { BotonActa, type EstadoMovidos } from "@/components/inventario-fisico/ActaInventario";
 
 /**
  * Pestaña «Resultado»: el resumen y el inventario final de la jornada contra
  * la foto de Odoo del corte. No se pasa nada a Odoo (decidido el 8-dic-2026):
- * esto es lo que queda del inventario, y se baja en Excel. Los valores al
- * costo solo los ve el SuperAdmin (la API no los manda a los demás).
+ * esto es lo que queda del inventario, se baja en Excel y sale en el acta
+ * para firmar (ActaInventario.tsx). Los valores al costo solo los ve el
+ * SuperAdmin (la API no los manda a los demás). Además marca los productos que
+ * se movieron en Odoo durante el conteo (solo se lee Odoo, `?movidos=1`).
  */
 
 const POR_PAGINA = 150;
@@ -34,6 +39,12 @@ const conSigno = (n: number) => `${n > 0 ? "+" : ""}${numero(n)}`;
 const usdConSigno = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${usd(Math.abs(n))}`;
 
 const etiquetaProducto = (f: FilaResultado) => f.nombre ?? f.descripcion ?? "Producto sin código";
+
+type Movidos = Record<number, MovidoEnOdoo>;
+const movidoDe = (movidos: Movidos | null, f: FilaResultado) => (movidos && f.product_id !== null ? movidos[f.product_id] ?? null : null);
+
+/** Filtros de la tabla: los de tipos.ts más «movidos en Odoo», que sale de otra lectura. */
+type Filtro = FiltroResultado | "movidos";
 
 export function TabResultado({ jornada, onIrMonitor }: { jornada: Jornada; onIrMonitor?: () => void }) {
   const [datos, setDatos] = useState<ResultadoFinal | null>(null);
@@ -55,17 +66,112 @@ export function TabResultado({ jornada, onIrMonitor }: { jornada: Jornada; onIrM
     if (todos.some((a) => a?.jornada_id === jornada.id && a.tipo !== "chat")) void leer();
   }, 1500);
 
+  // Lo movido en Odoo durante el conteo: otra lectura (es de Odoo y tarda), al abrir y con «Revisar de nuevo».
+  const [movidos, setMovidos] = useState<MovidosDurante | null>(null);
+  const [estadoMovidos, setEstadoMovidos] = useState<EstadoMovidos>("cargando");
+  const [errorMovidos, setErrorMovidos] = useState<string | null>(null);
+  const leerMovidos = useCallback(
+    async (refrescar: boolean) => {
+      setEstadoMovidos("cargando");
+      try {
+        const r = await pedir<{ movidos: MovidosDurante | null }>(
+          `/api/inventario-fisico/resultado?jornada=${jornada.id}&movidos=1${refrescar ? "&refrescar=1" : ""}`,
+        );
+        setMovidos(r.movidos);
+        setEstadoMovidos("listo");
+        setErrorMovidos(null);
+      } catch (e: any) {
+        setErrorMovidos(e?.message || "No se pudo leer Odoo");
+        setEstadoMovidos("error");
+      }
+    },
+    [jornada.id],
+  );
+  useEffect(() => {
+    void leerMovidos(false);
+  }, [leerMovidos, jornada.estado]);
+
+  const [filtro, setFiltro] = useState<Filtro>("todos");
+
   if (!datos) return error ? <p className="text-sm text-red-600">{error}</p> : <Cargando texto="Armando el resultado..." />;
   const r = datos.resumen;
   const j = datos.jornada;
+  const porProducto = estadoMovidos === "listo" ? movidos?.productos ?? {} : null;
 
   return (
     <div className="space-y-4">
       {error && <p className="text-sm text-red-600">{error} (se muestra lo último)</p>}
-      <Avisos jornada={j} r={r} onIrMonitor={onIrMonitor} />
+      <div className="flex flex-wrap items-start gap-3">
+        <div className="flex-1 min-w-[260px]">
+          <Avisos jornada={j} r={r} onIrMonitor={onIrMonitor} />
+        </div>
+        <BotonActa datos={datos} movidos={porProducto} estadoMovidos={estadoMovidos} />
+      </div>
+      <AvisoMovidos
+        estado={estadoMovidos}
+        movidos={movidos}
+        error={errorMovidos}
+        congelado={j.congelar && !j.es_prueba}
+        onRevisar={() => void leerMovidos(true)}
+        onVer={() => setFiltro("movidos")}
+      />
       <Tarjetas r={r} conCosto={datos.con_costo} />
-      <TablaFinal datos={datos} />
+      <TablaFinal datos={datos} movidos={porProducto} filtro={filtro} setFiltro={setFiltro} />
     </div>
+  );
+}
+
+function AvisoMovidos({
+  estado,
+  movidos,
+  error,
+  congelado,
+  onRevisar,
+  onVer,
+}: {
+  estado: EstadoMovidos;
+  movidos: MovidosDurante | null;
+  error: string | null;
+  congelado: boolean;
+  onRevisar: () => void;
+  onVer: () => void;
+}) {
+  const boton = (
+    <Button size="sm" variant="ghost" className="ml-1 h-7 px-2" onClick={onRevisar} disabled={estado === "cargando"}>
+      <RefreshCw className={`h-3.5 w-3.5 ${estado === "cargando" ? "animate-spin" : ""}`} />
+      <span className="ml-1">Revisar de nuevo</span>
+    </Button>
+  );
+  if (estado === "cargando" && !movidos) return <p className="text-xs text-gray-500">Revisando en Odoo qué se movió durante el conteo...</p>;
+  if (estado === "error") {
+    return (
+      <p className="text-xs text-red-700">
+        No se pudo revisar en Odoo qué se movió durante el conteo: {error}
+        {boton}
+      </p>
+    );
+  }
+  if (!movidos) return null;
+  const n = Object.keys(movidos.productos).length;
+  const ventana = `del ${fechaHora(movidos.desde)} ${movidos.hasta ? `al ${fechaHora(movidos.hasta)}` : "a ahora"}`;
+  if (!n) {
+    return (
+      <p className="text-xs text-gray-500">
+        En Odoo no se movió nada del Central durante el conteo ({ventana}).
+        {boton}
+      </p>
+    );
+  }
+  return (
+    <Aviso tono="ambar">
+      {numero(n)} producto{n === 1 ? "" : "s"} se movi{n === 1 ? "ó" : "eron"} en Odoo durante el conteo ({ventana})
+      {congelado ? ", aunque el Central estaba congelado (se hizo directo en Odoo)" : ""}. Para ellos Odoo ya no decía lo mismo que la
+      foto cuando se contaron: su diferencia puede venir de eso. Esto solo lee Odoo, no cambia nada allá.
+      <Button size="sm" variant="outline" className="ml-2 h-7" onClick={onVer}>
+        Ver cuáles
+      </Button>
+      {boton}
+    </Aviso>
   );
 }
 
@@ -183,25 +289,40 @@ function Tarjetas({ r, conCosto }: { r: ResumenResultado; conCosto: boolean }) {
 
 // ─── Inventario final ────────────────────────────────────────────────────
 
-function TablaFinal({ datos }: { datos: ResultadoFinal }) {
-  const [filtro, setFiltro] = useState<FiltroResultado>("todos");
+function TablaFinal({
+  datos,
+  movidos,
+  filtro,
+  setFiltro,
+}: {
+  datos: ResultadoFinal;
+  movidos: Movidos | null;
+  filtro: Filtro;
+  setFiltro: (f: Filtro) => void;
+}) {
   const [q, setQ] = useState("");
   const [cuantas, setCuantas] = useState(POR_PAGINA);
   const conCosto = datos.con_costo;
 
   useEffect(() => setCuantas(POR_PAGINA), [filtro, q]);
 
+  const pasa = useCallback(
+    (p: FilaResultado, f: Filtro) => (f === "movidos" ? movidoDe(movidos, p) !== null : pasaFiltroResultado(p, f)),
+    [movidos],
+  );
+  const filtros: Filtro[] = useMemo(() => [...FILTROS_RESULTADO, "movidos"], []);
+
   const cuenta = useMemo(() => {
-    const c = {} as Record<FiltroResultado, number>;
-    for (const f of FILTROS_RESULTADO) c[f] = datos.filas.filter((x) => pasaFiltroResultado(x, f)).length;
+    const c = {} as Record<Filtro, number>;
+    for (const f of filtros) c[f] = datos.filas.filter((x) => pasa(x, f)).length;
     return c;
-  }, [datos.filas]);
+  }, [datos.filas, filtros, pasa]);
 
   const filas = useMemo(() => {
     const t = q.trim().toLowerCase();
     const l = datos.filas.filter(
       (p) =>
-        pasaFiltroResultado(p, filtro) &&
+        pasa(p, filtro) &&
         (!t || `${p.codigo ?? ""} ${p.nombre ?? ""} ${p.descripcion ?? ""} ${p.marca ?? ""} ${p.categoria ?? ""}`.toLowerCase().includes(t)),
     );
     // Las diferencias, de la más grande a la más chica (en plata si se ve el costo).
@@ -213,7 +334,7 @@ function TablaFinal({ datos }: { datos: ResultadoFinal }) {
       l.sort((a, b) => peso(b) - peso(a));
     }
     return l;
-  }, [datos.filas, filtro, q, conCosto]);
+  }, [datos.filas, filtro, q, conCosto, pasa]);
 
   const bajarExcel = () => {
     const fila = (p: FilaResultado) => {
@@ -243,6 +364,15 @@ function TablaFinal({ datos }: { datos: ResultadoFinal }) {
         Contó: p.conteo_persona ?? "",
         "Grupo reconteo": p.reconteo_grupo ?? "",
         Recontó: p.reconteo_persona ?? "",
+        ...(movidos
+          ? (() => {
+              const m = movidoDe(movidos, p);
+              return {
+                "Movido en Odoo durante el conteo": m ? m.neto : "",
+                "Movimientos de Odoo": m ? m.referencias.join(", ") : "",
+              };
+            })()
+          : {}),
       };
     };
     const r = datos.resumen;
@@ -274,6 +404,7 @@ function TablaFinal({ datos }: { datos: ResultadoFinal }) {
       { Concepto: "Encontrados fuera de lista", Cantidad: r.encontrados },
       { Concepto: "Sin código", Cantidad: r.sin_codigo },
       { Concepto: "Sin terminar", Cantidad: r.pendientes + r.por_decidir },
+      ...(movidos ? [{ Concepto: "Movidos en Odoo durante el conteo", Cantidad: Object.keys(movidos).length }] : []),
     ];
     const fecha = (datos.jornada.corte_at ?? new Date().toISOString()).slice(0, 10);
     descargarExcel(`inventario-fisico-${fecha}`, [
@@ -298,13 +429,13 @@ function TablaFinal({ datos }: { datos: ResultadoFinal }) {
             </Button>
           </div>
           <div className="flex flex-wrap gap-1.5">
-            {FILTROS_RESULTADO.filter((f) => f === "todos" || cuenta[f] || f === filtro).map((f) => (
+            {filtros.filter((f) => f === "todos" || cuenta[f] || f === filtro).map((f) => (
               <button
                 key={f}
                 onClick={() => setFiltro(f)}
                 className={`rounded-full border px-2.5 py-0.5 text-xs ${filtro === f ? "bg-slate-900 text-white border-slate-900" : "bg-white"}`}
               >
-                {ETIQUETA_FILTRO_RESULTADO[f]} ({numero(cuenta[f])})
+                {f === "movidos" ? "Movidos en Odoo durante el conteo" : ETIQUETA_FILTRO_RESULTADO[f]} ({numero(cuenta[f])})
               </button>
             ))}
           </div>
@@ -326,6 +457,7 @@ function TablaFinal({ datos }: { datos: ResultadoFinal }) {
               {filas.slice(0, cuantas).map((p) => {
                 const dif = diferenciaFinal(p);
                 const valor = dif !== null && p.costo !== null ? Math.round(dif * p.costo * 100) / 100 : null;
+                const m = movidoDe(movidos, p);
                 return (
                   <tr key={p.clave} className="hover:bg-slate-50">
                     <td className="px-3 py-2 max-w-[420px]">
@@ -340,6 +472,12 @@ function TablaFinal({ datos }: { datos: ResultadoFinal }) {
                         {p.encontrada && " · encontrado fuera de lista"}
                         {p.danadas > 0 && <span className="text-red-700"> · {numero(p.danadas)} dañadas</span>}
                       </p>
+                      {m && (
+                        <p className="text-xs text-amber-700 truncate" title={m.referencias.join(", ")}>
+                          Se movió en Odoo durante el conteo: {textoMovido(m)}
+                          {m.referencias.length > 0 && ` (${m.referencias.join(", ")})`}
+                        </p>
+                      )}
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums text-gray-600">{p.odoo !== null ? numero(p.odoo) : "·"}</td>
                     <td className="px-3 py-2 text-right tabular-nums">
