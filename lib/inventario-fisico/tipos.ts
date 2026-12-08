@@ -498,10 +498,13 @@ export const ETIQUETA_PRODUCTO: Record<EstadoProducto, string> = {
 };
 
 /**
- * Mientras un producto no está resuelto, quien dirige no ve la cantidad de
- * Odoo (puede estar en el galpón al lado de quien recuenta).
+ * Mientras un producto no se terminó de contar, quien dirige no ve la cantidad
+ * de Odoo (puede estar en el galpón al lado de quien cuenta). Desde que el
+ * grupo dice «Listo» sí la ve, también si se está recontando: dic-2026, quien
+ * dirige pidió comparar en cada grupo lo contado con Odoo. El reconteo sigue a
+ * ciegas en los teléfonos.
  */
-export const ESTADOS_SIN_ODOO: readonly EstadoProducto[] = ["pendiente", "contando", "en_reconteo"];
+export const ESTADOS_SIN_ODOO: readonly EstadoProducto[] = ["pendiente", "contando"];
 
 const igual = (a: number, b: number) => Math.abs(a - b) < 1e-6;
 
@@ -526,6 +529,63 @@ export function resolverProducto(d: {
   if (igual(d.reconteo, d.odoo)) return { estado: "corregido", resultado: d.odoo, diferencia: 0 };
   if (d.decision !== null) return { estado: "decidido", resultado: d.decision, diferencia: d.decision - d.odoo };
   return { estado: "decidir", resultado: null, diferencia: null };
+}
+
+/**
+ * Detalle de un grupo para quien dirige: lo que contó (o recontó) el grupo
+ * contra Odoo, producto por producto. Solo compara lo que el grupo ya dio por
+ * «Listo»; mientras cuenta se ve lo que lleva, sin Odoo.
+ */
+export type Comparacion = "sin_contar" | "contando" | "coincide" | "no_coincide" | "sin_odoo";
+
+export const ETIQUETA_COMPARACION: Record<Comparacion, string> = {
+  sin_contar: "Sin contar",
+  contando: "Contando",
+  coincide: "Coincide con Odoo",
+  no_coincide: "No coincide",
+  sin_odoo: "No está en Odoo",
+};
+
+export function comparacion(d: {
+  product_id: number | null;
+  contado: number | null;
+  estado: EstadoTarea | null;
+  odoo: number | null;
+}): Comparacion {
+  if (d.contado === null) return d.estado === "tomada" ? "contando" : "sin_contar";
+  if (d.product_id === null || d.odoo === null) return "sin_odoo";
+  return igual(d.contado, d.odoo) ? "coincide" : "no_coincide";
+}
+
+export type ResumenComparacion = Record<Comparacion, number> & {
+  total: number;
+  /** Unidades de lo ya contado que se puede comparar, y lo que dice Odoo de eso mismo. */
+  unidades_contadas: number;
+  unidades_odoo: number;
+};
+
+export function resumenComparacion(
+  filas: Array<{ product_id: number | null; contado: number | null; estado: EstadoTarea | null; odoo: number | null }>,
+): ResumenComparacion {
+  const r: ResumenComparacion = {
+    total: filas.length,
+    sin_contar: 0,
+    contando: 0,
+    coincide: 0,
+    no_coincide: 0,
+    sin_odoo: 0,
+    unidades_contadas: 0,
+    unidades_odoo: 0,
+  };
+  for (const f of filas) {
+    const c = comparacion(f);
+    r[c]++;
+    if (c === "coincide" || c === "no_coincide") {
+      r.unidades_contadas += f.contado ?? 0;
+      r.unidades_odoo += f.odoo ?? 0;
+    }
+  }
+  return r;
 }
 
 /** Lo que decide quien dirige: un entero ≥ 0 (puede ser 0: no hay). */

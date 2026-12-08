@@ -213,6 +213,36 @@ assert.deepStrictEqual(res(0, 3, 3), { estado: "confirmado", resultado: 3, difer
 assert.strictEqual(res(5, 0).estado, "en_reconteo", "no encontrado también se recuenta");
 for (const e of t.ESTADOS_SIN_ODOO) assert.ok(t.ESTADOS_PRODUCTO.includes(e));
 assert.ok(!t.ESTADOS_SIN_ODOO.includes("decidir"), "para decidir hay que ver Odoo");
+assert.ok(t.ESTADOS_SIN_ODOO.includes("pendiente") && t.ESTADOS_SIN_ODOO.includes("contando"), "mientras se cuenta, Odoo no se ve");
+assert.ok(!t.ESTADOS_SIN_ODOO.includes("en_reconteo"), "quien dirige compara lo contado con Odoo aunque se esté recontando");
+
+// Detalle de un grupo: lo contado contra Odoo.
+const cmp = (contado, odoo, estado = "lista", product_id = 1) => t.comparacion({ product_id, contado, estado, odoo });
+assert.strictEqual(cmp(null, null, "pendiente"), "sin_contar");
+assert.strictEqual(cmp(null, null, "tomada"), "contando", "lo que lleva no se compara todavía");
+assert.strictEqual(cmp(5, 5), "coincide");
+assert.strictEqual(cmp(0, 0), "coincide", "cero contra cero coincide");
+assert.strictEqual(cmp(4, 5), "no_coincide");
+assert.strictEqual(cmp(3, null, "lista", null), "sin_odoo", "sin código no se compara");
+const rc = t.resumenComparacion([
+  { product_id: 1, contado: 5, estado: "lista", odoo: 5 },
+  { product_id: 2, contado: 4, estado: "lista", odoo: 6 },
+  { product_id: 3, contado: null, estado: "tomada", odoo: null },
+  { product_id: 4, contado: null, estado: "pendiente", odoo: null },
+  { product_id: null, contado: 2, estado: "lista", odoo: null },
+]);
+assert.deepStrictEqual(
+  { ...rc },
+  { total: 5, sin_contar: 1, contando: 1, coincide: 1, no_coincide: 1, sin_odoo: 1, unidades_contadas: 9, unidades_odoo: 11 },
+  "las unidades solo suman lo que se puede comparar",
+);
+for (const c of ["sin_contar", "contando", "coincide", "no_coincide", "sin_odoo"]) assert.ok(t.ETIQUETA_COMPARACION[c]);
+
+// Teléfono: solo se cuenta por unidades (dic-2026).
+{
+  const tel = fs.readFileSync(path.join(__dirname, "..", "components/inventario-fisico/PantallaTelefono.tsx"), "utf8");
+  assert.ok(!/Por cajas|Unid\. por caja|totalCajas/.test(tel), "el teléfono no ofrece contar por cajas");
+}
 for (const e of t.ESTADOS_PRODUCTO) assert.ok(t.ETIQUETA_PRODUCTO[e], `${e} sin etiqueta`);
 
 assert.strictEqual(t.errorDecision(""), "Escribe la cantidad que queda");
@@ -429,6 +459,62 @@ t.CORREOS_EN_DESARROLLO.push(...enDesarrollo);
   assert.ok(!/finally\s*{\s*enCurso = null/.test(envio[0]), "enviarCola no puede soltar el candado en un finally dentro del async");
   assert.ok(/enCurso = envio;[\s\S]*envio\.then\(soltar, soltar\)/.test(envio[0]), "enviarCola guarda la promesa y la suelta al terminar");
   assert.ok(cola.includes("c.corte_at !== corteAt"), "el catálogo guardado solo sirve para su corte");
+}
+
+// ─── Sala del registro (quién se sienta en qué silla) ─────────────────────
+{
+  const fuenteSala = fs.readFileSync(path.join(__dirname, "..", "lib/inventario-fisico/sala.ts"), "utf8");
+  const jsSala = ts.transpileModule(fuenteSala, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+  const ms = { exports: {} };
+  new Function("require", "module", "exports", jsSala)(require, ms, ms.exports);
+  const s = ms.exports;
+  const per = (id, extra = {}) => ({ id, nombre: `P${id}`, activa: true, grupo_numero: null, nombre_at: `2026-12-08T10:00:0${id}Z`, ...extra });
+
+  assert.deepStrictEqual(s.sillasPorGrupo(8, 4), [2, 2, 2, 2]);
+  assert.deepStrictEqual(s.sillasPorGrupo(7, 3), [3, 2, 2]);
+  assert.deepStrictEqual(s.sillasPorGrupo(5, 0), []);
+
+  // Sin grupos todavía: una silla por persona esperada, en orden de llegada.
+  let sala = s.armarSala({ personas: [per(2), per(1)], grupos: [], armados: false, esperadas: 4, numGrupos: null });
+  assert.strictEqual(sala.sillas.length, 4);
+  assert.ok(sala.sillas.every((x) => x.grupo === null));
+  assert.deepStrictEqual(sala.asiento, { 1: 0, 2: 1 }, "se sientan en el orden en que pusieron el nombre");
+
+  // Sin nombre o sacada: no se sienta. Más personas que las esperadas: más sillas.
+  sala = s.armarSala({
+    personas: [per(1), per(2, { nombre: null }), per(3, { activa: false }), per(4), per(5)],
+    grupos: [],
+    armados: false,
+    esperadas: 2,
+    numGrupos: null,
+  });
+  assert.strictEqual(sala.sillas.length, 3);
+  assert.deepStrictEqual(Object.keys(sala.asiento).map(Number).sort(), [1, 4, 5]);
+
+  // 4 grupos de 2: las sillas salen de 4 colores, 2 de cada uno, y los que llegan van en ronda.
+  sala = s.armarSala({ personas: [1, 2, 3, 4, 5].map((i) => per(i)), grupos: [], armados: false, esperadas: 8, numGrupos: 4 });
+  assert.ok(sala.previsto);
+  assert.deepStrictEqual(sala.sillas.map((x) => x.grupo), [1, 1, 2, 2, 3, 3, 4, 4]);
+  assert.deepStrictEqual(sala.asiento, { 1: 0, 2: 2, 3: 4, 4: 6, 5: 1 });
+  assert.deepStrictEqual(sala.grupos, [1, 2, 3, 4].map((numero) => ({ numero, sillas: 2 })));
+
+  // Grupos armados: cada uno en las sillas de su grupo, el almacenista primero;
+  // el que llegó después sin color y las sillas de sobra al final.
+  sala = s.armarSala({
+    personas: [1, 2, 3, 4, 5].map((i) => per(i)),
+    grupos: [
+      { numero: 2, almacenista: { id: 4 }, contadores: [{ id: 1 }] },
+      { numero: 1, almacenista: { id: 2 }, contadores: [{ id: 3 }, { id: 9 }] },
+    ],
+    armados: true,
+    esperadas: 7,
+    numGrupos: 2,
+  });
+  assert.ok(!sala.previsto);
+  assert.deepStrictEqual(sala.sillas.map((x) => x.grupo), [1, 1, 2, 2, null, null, null]);
+  assert.deepStrictEqual(sala.asiento, { 2: 0, 3: 1, 4: 2, 1: 3, 5: 4 }, "el 9 no está presente: no ocupa silla");
+  const ocupadas = Object.values(sala.asiento);
+  assert.strictEqual(new Set(ocupadas).size, ocupadas.length, "nadie comparte silla");
 }
 
 console.log("check-inventario-fisico: todo bien");
