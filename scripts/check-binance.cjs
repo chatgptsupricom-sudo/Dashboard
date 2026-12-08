@@ -25,7 +25,16 @@ const stubs = {
 };
 const m = { exports: {} };
 new Function("require", "module", "exports", js)((id) => stubs[id] ?? require(id), m, m.exports);
-const { cruzar } = m.exports;
+const { cruzar, mismoPagador } = m.exports;
+
+// Mismo pago leido en dos archivos (pares reales de dic-2026) y pagadores distintos.
+for (const [a, b] of [["Jose_G_Linarex", "Jose_G_Linarez"], ["Darttecnopunda", "Dartttecnopunda"], ["espeenza0512", "espeeanza0512"],
+  ["User-dfee4061", "User=dfee4061"], ["Abbassahli", "Abbassahili"], ["Oriontech_vzla", "Oriontech_vzla"]]) {
+  assert.ok(mismoPagador(a, b), `${a} / ${b}`);
+}
+for (const [a, b] of [["Oriontech_vzla", "Jose_G_Linarez"], ["Ana", "Ena"], ["", "Ana"], ["User-dfee4061", "User-abcd4061"]]) {
+  assert.ok(!mismoPagador(a, b), `${a} / ${b}`);
+}
 
 const base = (id, fecha, monto, extra = {}) => ({
   id, orderId: String(id), monto, moneda: "USDT", fecha, fechaEstimada: false, soloDia: false, horaTelefono: false,
