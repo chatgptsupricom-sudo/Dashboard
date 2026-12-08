@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { EstadoRegistro } from "@/lib/inventario-fisico/registro";
-import { armarSala, type Silla } from "@/lib/inventario-fisico/sala";
+import { armarSala, colorGrupo, type Silla } from "@/lib/inventario-fisico/sala";
 
 /**
  * La sala del registro, estilo cómic: a la izquierda la puerta y a la
@@ -31,8 +31,6 @@ const ALTO_FILA = 140;
 const TRAZO = "#111827";
 const FUENTE = "'Comic Neue','Comic Sans MS','Chalkboard SE','Marker Felt',cursive";
 
-const COLORES = ["#f87171", "#60a5fa", "#4ade80", "#facc15", "#c084fc", "#f472b6", "#22d3ee", "#fb923c", "#a3e635", "#2dd4bf", "#818cf8", "#fda4af"];
-export const colorGrupo = (n: number) => (n >= 1 && n <= COLORES.length ? COLORES[n - 1] : `hsl(${(n * 47) % 360} 80% 66%)`);
 
 type Lugar = { x: number; piso: number; k: number; grupo: number | null; fila: number; etiqueta: boolean };
 type Pose = "parado" | "camina" | "sentado";

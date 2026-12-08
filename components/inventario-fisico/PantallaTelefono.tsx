@@ -35,6 +35,7 @@ import {
 import * as cola from "@/lib/inventario-fisico/cola";
 import type { EntradaVista, EstadoTelefono, TareaTelefono } from "@/lib/inventario-fisico/tareas";
 import { ErrorApi, fechaHora, numero, pedir } from "@/components/inventario-fisico/comunes";
+import { BurbujaChat } from "@/components/inventario-fisico/ChatTelefono";
 
 /**
  * El teléfono de quien cuenta. No tiene usuario del panel: entra con el QR
@@ -46,7 +47,9 @@ import { ErrorApi, fechaHora, numero, pedir } from "@/components/inventario-fisi
  *   en el teléfono (lib/inventario-fisico/cola.ts) y se manda cuando hay señal.
  * - Almacenista: ve la lista y el avance; guía al grupo, no anota.
  *
- * Nunca muestra lo que dice Odoo ni lo que contó otra persona.
+ * Nunca muestra lo que dice Odoo ni lo que contó otra persona. Desde que pone
+ * su nombre tiene la burbuja del chat de su grupo con quien dirige
+ * (ChatTelefono.tsx).
  */
 
 const SONDEO_MS = 5000;
@@ -281,6 +284,8 @@ export default function PantallaTelefono() {
     );
   }
 
+  const chat = <BurbujaChat sesion={sesion} resumen={estado.chat} onCambio={() => void refrescar()} />;
+
   if (!estado.grupo) {
     return (
       <Marco>
@@ -292,6 +297,7 @@ export default function PantallaTelefono() {
             : "Todavía no tienes grupo: avísale a quien dirige el inventario para que te ponga en uno."}{" "}
           Deja esta página abierta; se actualiza sola.
         </Mensaje>
+        {chat}
       </Marco>
     );
   }
@@ -306,6 +312,7 @@ export default function PantallaTelefono() {
             : "Espera a que empiece el conteo. Deja esta página abierta; se actualiza sola."}
         </Mensaje>
         <TarjetaGrupo estado={estado} />
+        {chat}
       </Marco>
     );
   }
@@ -325,6 +332,7 @@ export default function PantallaTelefono() {
           onCambio={refrescar}
           onEnviar={enviar}
         />
+        {chat}
       </Marco>
     );
   }
@@ -341,6 +349,7 @@ export default function PantallaTelefono() {
         onAbrir={setAbierta}
         onCambio={refrescar}
       />
+      {chat}
     </Marco>
   );
 }

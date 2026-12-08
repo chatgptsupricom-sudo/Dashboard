@@ -517,4 +517,34 @@ t.CORREOS_EN_DESARROLLO.push(...enDesarrollo);
   assert.strictEqual(new Set(ocupadas).size, ocupadas.length, "nadie comparte silla");
 }
 
+// ─── Chat de cada grupo con quien dirige ─────────────────────────────────
+{
+  assert.strictEqual(t.limpiarTextoChat("  hola   mundo  "), "hola mundo");
+  assert.strictEqual(t.limpiarTextoChat("a\r\n\r\n\r\n\r\nb"), "a\n\nb", "como mucho una línea en blanco");
+  assert.strictEqual(t.limpiarTextoChat("uno\n dos "), "uno\ndos", "respeta los saltos de línea");
+  assert.strictEqual(t.limpiarTextoChat(null), "");
+  assert.strictEqual(t.errorTextoChat("   \n  "), "Escribe el mensaje");
+  assert.strictEqual(t.errorTextoChat("Necesito ayuda"), null);
+  assert.strictEqual(t.errorTextoChat("x".repeat(t.MAX_TEXTO_CHAT)), null);
+  assert.ok(t.errorTextoChat("x".repeat(t.MAX_TEXTO_CHAT + 1)));
+  for (const f of t.FRASES_CHAT) assert.strictEqual(t.errorTextoChat(f), null, `la frase «${f}» se puede mandar`);
+  assert.strictEqual(t.nombreResponsable("Dev SA (lino@supricom.com.ve)"), "Dev SA", "el teléfono no ve el correo");
+  assert.strictEqual(t.nombreResponsable("María (Almacén)"), "María (Almacén)", "un paréntesis sin correo se queda");
+  assert.strictEqual(t.nombreResponsable(null), "Responsable del inventario");
+  assert.strictEqual(t.tituloSala(3), "Grupo 3");
+  assert.strictEqual(t.tituloSala(0), "Sin grupo");
+  assert.notStrictEqual(t.lectorPanel, t.lectorTelefono(1));
+
+  const leer = (f) => fs.readFileSync(path.join(__dirname, "..", f), "utf8");
+  const chat = leer("lib/inventario-fisico/chat.ts");
+  assert.ok(/avisar\(\{ jornada_id: jornadaId, tipo: "chat" \}\)/.test(chat), "cada mensaje avisa en vivo");
+  assert.ok(chat.includes("uuidValido(uuid)"), "un reenvío no duplica el mensaje");
+  // El monitor y el historial no se recargan por un mensaje del chat.
+  const monitor = leer("components/inventario-fisico/Monitor.tsx");
+  assert.strictEqual((monitor.match(/a\.tipo !== "chat"/g) || []).length, 2, "el monitor y el historial ignoran el chat");
+  // El teléfono manda a su ruta con la llave; la del panel pide quien dirige.
+  assert.ok(leer("app/api/inventario-fisico/telefono/chat/route.ts").includes("requireTelefono"));
+  assert.ok(leer("app/api/inventario-fisico/chat/route.ts").includes("requireSupervisor"));
+}
+
 console.log("check-inventario-fisico: todo bien");

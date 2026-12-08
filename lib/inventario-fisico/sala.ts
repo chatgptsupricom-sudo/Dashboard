@@ -121,3 +121,7 @@ export function armarSala(d: {
   });
   return { sillas, asiento, grupos: tamanos.map((t, i) => ({ numero: i + 1, sillas: t })), previsto: true };
 }
+
+/** Color de cada grupo (la sala del registro y el chat): el 1 rojo, el 2 azul, el 3 verde… */
+const COLORES = ["#f87171", "#60a5fa", "#4ade80", "#facc15", "#c084fc", "#f472b6", "#22d3ee", "#fb923c", "#a3e635", "#2dd4bf", "#818cf8", "#fda4af"];
+export const colorGrupo = (n: number) => (n >= 1 && n <= COLORES.length ? COLORES[n - 1] : `hsl(${(n * 47) % 360} 80% 66%)`);

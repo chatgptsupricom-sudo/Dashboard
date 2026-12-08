@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Check, ClipboardList, Loader2, Lock, LockOpen, Pencil, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
+import { ToastAction } from "@/components/ui/toast";
 import { Aviso, Pestanas } from "@/components/administracion/comunes";
 import type { Jornada, NotaUnidad } from "@/lib/inventario-fisico/datos";
 import { ESTADOS_CONGELAN, NOMBRE_SEDE_INVENTARIO, NOMBRE_UBICACION_INVENTARIO } from "@/lib/inventario-fisico/tipos";
@@ -24,6 +25,7 @@ import { TabGrupos, TabRegistro, type DatosRegistro } from "@/components/inventa
 import { TabUnidades } from "@/components/inventario-fisico/Unidades";
 import { EstadoCorte, TabChequeo, type JornadaUI } from "@/components/inventario-fisico/Chequeo";
 import { Historial, Monitor } from "@/components/inventario-fisico/Monitor";
+import { TabChat, type ResumenChat } from "@/components/inventario-fisico/Chat";
 
 /**
  * Inventario físico del almacén Central de Valencia (quien dirige). Una
@@ -31,11 +33,12 @@ import { Historial, Monitor } from "@/components/inventario-fisico/Monitor";
  * preparación (registro por QR, almacenistas, grupos, cómo se cuenta) →
  * chequeo y corte (foto de Odoo y reparto de los productos por marca) →
  * conteo en los teléfonos con monitor en vivo, reconteos y decisiones →
- * revisión. El ajuste en Odoo es la fase 2.
+ * revisión. El ajuste en Odoo es la fase 2. En todas las etapas, un chat por
+ * grupo con los teléfonos (pestaña «Chat»).
  */
 
 type Datos = { jornada: JornadaUI | null; historial: Jornada[]; yo: string };
-type Tab = "registro" | "grupos" | "unidades" | "chequeo" | "corte" | "monitor" | "historial";
+type Tab = "registro" | "grupos" | "unidades" | "chequeo" | "corte" | "monitor" | "chat" | "historial";
 
 const ETIQUETA_TAB: Record<Tab, string> = {
   registro: "Registro (QR)",
@@ -44,13 +47,14 @@ const ETIQUETA_TAB: Record<Tab, string> = {
   chequeo: "Chequeo y corte",
   corte: "Corte",
   monitor: "Monitor",
+  chat: "Chat",
   historial: "Historial",
 };
 
 function tabsDe(estado: Jornada["estado"]): Tab[] {
-  if (estado === "preparacion") return ["registro", "grupos", "unidades", "chequeo", "historial"];
-  if (estado === "corte") return ["corte", "registro", "grupos", "unidades", "historial"];
-  return ["monitor", "registro", "grupos", "unidades", "historial"];
+  if (estado === "preparacion") return ["registro", "grupos", "unidades", "chequeo", "chat", "historial"];
+  if (estado === "corte") return ["corte", "registro", "grupos", "unidades", "chat", "historial"];
+  return ["monitor", "registro", "grupos", "unidades", "chat", "historial"];
 }
 
 /** Lo que cambia solo la lista de personas y grupos (no hace falta releer la jornada). */
@@ -63,6 +67,7 @@ export default function PantallaInventario() {
   const [error, setError] = useState<string | null>(null);
   const [registro, setRegistro] = useState<DatosRegistro | null>(null);
   const [unidades, setUnidades] = useState<NotaUnidad[]>([]);
+  const [chat, setChat] = useState<ResumenChat | null>(null);
   const [tab, setTab] = useState<Tab | null>(null);
   const [verPasada, setVerPasada] = useState<Jornada | null>(null);
 
@@ -72,22 +77,26 @@ export default function PantallaInventario() {
   const cargarUnidades = useCallback(async (id: number) => {
     setUnidades((await pedir<{ unidades: NotaUnidad[] }>(`/api/inventario-fisico/unidades?jornada=${id}`)).unidades);
   }, []);
+  const cargarChat = useCallback(async (id: number) => {
+    setChat(await pedir<ResumenChat>(`/api/inventario-fisico/chat?jornada=${id}`));
+  }, []);
 
   const cargar = useCallback(async () => {
     try {
       const d = await pedir<Datos>("/api/inventario-fisico");
       if (d.jornada) {
-        await Promise.all([cargarRegistro(d.jornada.id), cargarUnidades(d.jornada.id)]);
+        await Promise.all([cargarRegistro(d.jornada.id), cargarUnidades(d.jornada.id), cargarChat(d.jornada.id).catch(() => undefined)]);
       } else {
         setRegistro(null);
         setUnidades([]);
+        setChat(null);
       }
       setDatos(d);
       setError(null);
     } catch (e: any) {
       setError(e?.message || "No se pudo cargar el inventario");
     }
-  }, [cargarRegistro, cargarUnidades]);
+  }, [cargarRegistro, cargarUnidades, cargarChat]);
 
   useEffect(() => {
     void cargar();
@@ -100,13 +109,38 @@ export default function PantallaInventario() {
     const deEsta = j ? todos.filter((a) => a?.jornada_id === j.id) : todos;
     if (!deEsta.length) return;
     const tipos = new Set(deEsta.map((a) => a.tipo));
-    if (j && [...tipos].every((t) => AVISOS_REGISTRO.has(t) || AVISOS_MONITOR.has(t) || t === "unidades")) {
-      if ([...tipos].some((t) => AVISOS_REGISTRO.has(t))) void cargarRegistro(j.id).catch(() => undefined);
+    if (j && [...tipos].every((t) => AVISOS_REGISTRO.has(t) || AVISOS_MONITOR.has(t) || t === "unidades" || t === "chat")) {
+      if ([...tipos].some((t) => AVISOS_REGISTRO.has(t))) {
+        void cargarRegistro(j.id).catch(() => undefined);
+        void cargarChat(j.id).catch(() => undefined); // cambian los miembros de cada chat
+      }
       if (tipos.has("unidades")) void cargarUnidades(j.id).catch(() => undefined);
+      if (tipos.has("chat")) void cargarChat(j.id).catch(() => undefined);
       return;
     }
     void cargar();
   }, 1000);
+
+  // Mensaje nuevo de un grupo: aviso, salvo que ya se esté mirando el chat.
+  const { toast } = useToast();
+  const antes = useRef<number | null>(null);
+  const tabAbierta = useRef<Tab | null>(null);
+  useEffect(() => {
+    const n = chat?.sin_leer ?? null;
+    if (n !== null && antes.current !== null && n > antes.current && tabAbierta.current !== "chat") {
+      const s = chat!.salas.filter((x) => x.sin_leer && x.ultimo).sort((a, b) => String(b.ultimo!.at).localeCompare(String(a.ultimo!.at)))[0];
+      toast({
+        title: s ? `Mensaje nuevo · ${s.titulo}` : "Mensaje nuevo en el chat",
+        description: s?.ultimo ? `${s.ultimo.nombre}: ${s.ultimo.texto.slice(0, 140)}` : undefined,
+        action: (
+          <ToastAction altText="Ver el chat" onClick={() => setTab("chat")}>
+            Ver
+          </ToastAction>
+        ),
+      });
+    }
+    antes.current = n;
+  }, [chat, toast]);
 
   // Mientras se toma la foto de Odoo.
   const estado = datos?.jornada?.estado;
@@ -143,6 +177,7 @@ export default function PantallaInventario() {
 
   const tabs = tabsDe(j.estado);
   const actual: Tab = tab && tabs.includes(tab) ? tab : tabs[0];
+  tabAbierta.current = actual;
   const reg = registro?.registro;
 
   return (
@@ -165,6 +200,7 @@ export default function PantallaInventario() {
                 : t === "unidades"
                   ? unidades.length || undefined
                   : undefined,
+          aviso: t === "chat" ? chat?.sin_leer : undefined,
         }))}
         valor={actual}
         onChange={setTab}
@@ -176,6 +212,7 @@ export default function PantallaInventario() {
       {actual === "chequeo" && <TabChequeo jornada={j} onCambio={cargar} />}
       {actual === "corte" && <EstadoCorte jornada={j} onCambio={cargar} />}
       {actual === "monitor" && <Monitor jornadaId={j.id} />}
+      {actual === "chat" && <TabChat jornada={j} resumen={chat} recargar={() => cargarChat(j.id)} />}
       {actual === "historial" && <Historial jornadaId={j.id} />}
     </div>
   );
@@ -596,13 +633,23 @@ function ListaHistorial({ historial, onVer }: { historial: Jornada[]; onVer: (j:
 }
 
 function VistaPasada({ jornada, onVolver }: { jornada: Jornada; onVolver: () => void }) {
-  const [tab, setTab] = useState<"monitor" | "historial">(jornada.corte_at ? "monitor" : "historial");
+  const [tab, setTab] = useState<"monitor" | "chat" | "historial">(jornada.corte_at ? "monitor" : "historial");
+  // El chat queda de registro: la pestaña sale solo si alguien escribió.
+  const [chat, setChat] = useState<ResumenChat | null>(null);
+  const cargarChat = useCallback(async () => {
+    setChat(await pedir<ResumenChat>(`/api/inventario-fisico/chat?jornada=${jornada.id}`));
+  }, [jornada.id]);
+  useEffect(() => {
+    void cargarChat().catch(() => undefined);
+  }, [cargarChat]);
+  const mensajes = chat?.salas.reduce((n, s) => n + s.total, 0) ?? 0;
   const opciones = useMemo(
     () => [
       ...(jornada.corte_at ? [{ value: "monitor" as const, label: "Lo contado" }] : []),
+      ...(mensajes ? [{ value: "chat" as const, label: "Chat", contador: mensajes }] : []),
       { value: "historial" as const, label: "Historial" },
     ],
-    [jornada.corte_at],
+    [jornada.corte_at, mensajes],
   );
   return (
     <div className="space-y-4">
@@ -615,7 +662,9 @@ function VistaPasada({ jornada, onVolver }: { jornada: Jornada; onVolver: () => 
         {jornada.es_prueba && <span className="text-xs text-amber-700">práctica</span>}
       </div>
       <Pestanas opciones={opciones} valor={tab} onChange={setTab} />
-      {tab === "monitor" ? <Monitor jornadaId={jornada.id} soloLectura /> : <Historial jornadaId={jornada.id} />}
+      {tab === "monitor" && <Monitor jornadaId={jornada.id} soloLectura />}
+      {tab === "chat" && <TabChat jornada={jornada} resumen={chat} recargar={cargarChat} />}
+      {tab === "historial" && <Historial jornadaId={jornada.id} />}
     </div>
   );
 }
