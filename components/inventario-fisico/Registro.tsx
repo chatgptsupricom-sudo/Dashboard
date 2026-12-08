@@ -25,8 +25,8 @@ import { Aviso } from "@/components/administracion/comunes";
 import type { Jornada } from "@/lib/inventario-fisico/datos";
 import type { EstadoRegistro, PersonaVista } from "@/lib/inventario-fisico/registro";
 import { ETIQUETA_ROL, MAX_GRUPOS, MAX_PERSONAS, type RolPersona } from "@/lib/inventario-fisico/tipos";
+import { SalaRegistro } from "@/components/inventario-fisico/SalaRegistro";
 import {
-  Barra,
   DialogoMotivo,
   ErrorApi,
   cuantos,
@@ -267,13 +267,10 @@ export function TabRegistro({ jornada, datos, recargar }: Props) {
                   " personas registradas"
                 )}
               </p>
-              {registro.esperadas ? (
-                <Barra valor={r.registradas} total={registro.esperadas} color={r.registradas >= registro.esperadas ? "bg-emerald-600" : "bg-blue-600"} />
-              ) : (
-                <p className="text-xs text-gray-500">Escribe cuántas vienen para ver cuántas faltan.</p>
-              )}
+              {!registro.esperadas && <p className="text-xs text-gray-500">Escribe cuántas vienen para ver cuántas faltan.</p>}
             </div>
           </div>
+          <SalaRegistro registro={registro} registradas={r.registradas} sinNombre={r.sinNombre} />
           <div className="flex flex-wrap gap-2 text-sm">
             <span className={`rounded-full border px-2.5 py-0.5 ${COLOR_ROL.almacenista}`}>{cuantos(r.almacenistas, "almacenista", "almacenistas")}</span>
             <span className={`rounded-full border px-2.5 py-0.5 ${COLOR_ROL.contador}`}>{cuantos(r.contadores, "contador", "contadores")}</span>
