@@ -26,6 +26,7 @@ import { TabUnidades } from "@/components/inventario-fisico/Unidades";
 import { EstadoCorte, TabChequeo, type JornadaUI } from "@/components/inventario-fisico/Chequeo";
 import { Historial, Monitor } from "@/components/inventario-fisico/Monitor";
 import { TabChat, type ResumenChat } from "@/components/inventario-fisico/Chat";
+import { TabResultado } from "@/components/inventario-fisico/Resultado";
 
 /**
  * Inventario físico del almacén Central de Valencia (quien dirige). Una
@@ -33,12 +34,13 @@ import { TabChat, type ResumenChat } from "@/components/inventario-fisico/Chat";
  * preparación (registro por QR, almacenistas, grupos, cómo se cuenta) →
  * chequeo y corte (foto de Odoo y reparto de los productos por marca) →
  * conteo en los teléfonos con monitor en vivo, reconteos y decisiones →
- * revisión. El ajuste en Odoo es la fase 2. En todas las etapas, un chat por
+ * revisión → cerrada, con el resumen y el inventario final en la pestaña
+ * «Resultado» (no se pasa nada a Odoo). En todas las etapas, un chat por
  * grupo con los teléfonos (pestaña «Chat»).
  */
 
 type Datos = { jornada: JornadaUI | null; historial: Jornada[]; yo: string };
-type Tab = "registro" | "grupos" | "unidades" | "chequeo" | "corte" | "monitor" | "chat" | "historial";
+type Tab = "resultado" | "registro" | "grupos" | "unidades" | "chequeo" | "corte" | "monitor" | "chat" | "historial";
 
 const ETIQUETA_TAB: Record<Tab, string> = {
   registro: "Registro (QR)",
@@ -48,12 +50,14 @@ const ETIQUETA_TAB: Record<Tab, string> = {
   corte: "Corte",
   monitor: "Monitor",
   chat: "Chat",
+  resultado: "Resultado",
   historial: "Historial",
 };
 
 function tabsDe(estado: Jornada["estado"]): Tab[] {
   if (estado === "preparacion") return ["registro", "grupos", "unidades", "chequeo", "chat", "historial"];
   if (estado === "corte") return ["corte", "registro", "grupos", "unidades", "chat", "historial"];
+  if (estado === "revision") return ["resultado", "monitor", "registro", "grupos", "unidades", "chat", "historial"];
   return ["monitor", "registro", "grupos", "unidades", "chat", "historial"];
 }
 
@@ -211,6 +215,7 @@ export default function PantallaInventario() {
       {actual === "unidades" && <TabUnidades jornada={j} unidades={unidades} recargar={() => cargarUnidades(j.id)} />}
       {actual === "chequeo" && <TabChequeo jornada={j} onCambio={cargar} />}
       {actual === "corte" && <EstadoCorte jornada={j} onCambio={cargar} />}
+      {actual === "resultado" && <TabResultado jornada={j} onIrMonitor={() => setTab("monitor")} />}
       {actual === "monitor" && <Monitor jornadaId={j.id} />}
       {actual === "chat" && <TabChat jornada={j} resumen={chat} recargar={() => cargarChat(j.id)} />}
       {actual === "historial" && <Historial jornadaId={j.id} />}
@@ -338,9 +343,9 @@ function CabeceraJornada({ jornada: j, onCambio }: { jornada: JornadaUI; onCambi
                 Reabrir el conteo
               </Button>
             )}
-            {j.estado === "revision" && j.es_prueba && (
+            {j.estado === "revision" && (
               <Button size="sm" onClick={() => setDialogo("cerrar")}>
-                Cerrar la práctica
+                {j.es_prueba ? "Cerrar la práctica" : "Cerrar el inventario"}
               </Button>
             )}
             {congelable && j.congelar && (
@@ -370,8 +375,8 @@ function CabeceraJornada({ jornada: j, onCambio }: { jornada: JornadaUI; onCambi
         )}
         {j.estado === "revision" && (
           <Aviso tono="ambar">
-            Todos los productos están terminados. Lo que quede «por decidir» se decide en el monitor.
-            {!j.es_prueba && " El ajuste en Odoo es la fase 2 y todavía no está en el panel: no canceles la jornada, lo contado queda guardado."}
+            Todos los productos están terminados. Lo que quede «por decidir» se decide en el monitor; después se cierra. El resumen
+            y el inventario final están en «Resultado» (no se pasa nada a Odoo).
           </Aviso>
         )}
         {j.corte_avisos.length > 0 && j.estado !== "preparacion" && (
@@ -397,7 +402,7 @@ function CabeceraJornada({ jornada: j, onCambio }: { jornada: JornadaUI; onCambi
         descripcion={
           j.estado === "preparacion"
             ? "Se descarta lo preparado y los teléfonos dejan de servir. Queda en el historial."
-            : "Lo contado queda guardado en el historial pero la jornada no sigue (no se aplica nada en Odoo), los teléfonos dejan de servir y el Central se descongela."
+            : "Lo contado queda guardado en el historial pero la jornada no sigue: los teléfonos dejan de servir y el Central se descongela."
         }
         accion="Cancelar la jornada"
         peligro
@@ -430,12 +435,16 @@ function CabeceraJornada({ jornada: j, onCambio }: { jornada: JornadaUI; onCambi
       />
       <DialogoMotivo
         abierto={dialogo === "cerrar"}
-        titulo="¿Cerrar la práctica?"
-        descripcion="Termina la práctica (no cambia nada en Odoo). Después se puede abrir otra jornada, copiando las notas de cómo se cuenta."
-        accion="Cerrar la práctica"
+        titulo={j.es_prueba ? "¿Cerrar la práctica?" : "¿Cerrar el inventario?"}
+        descripcion={
+          j.es_prueba
+            ? "Termina la práctica (no cambia nada en Odoo). Después se puede abrir otra jornada, copiando las notas de cómo se cuenta."
+            : "Termina el inventario: no cambia nada en Odoo y el Central se descongela. El resumen y el inventario final quedan en «Jornadas anteriores» y se pueden bajar en Excel."
+        }
+        accion={j.es_prueba ? "Cerrar la práctica" : "Cerrar el inventario"}
         sinMotivo
         onCerrar={() => setDialogo(null)}
-        onConfirmar={() => accion({ accion: "cerrar" }, "Práctica cerrada")}
+        onConfirmar={() => accion({ accion: "cerrar" }, j.es_prueba ? "Práctica cerrada" : "Inventario cerrado")}
       />
       <DialogoMotivo
         abierto={dialogo === "descongelar"}
@@ -633,7 +642,7 @@ function ListaHistorial({ historial, onVer }: { historial: Jornada[]; onVer: (j:
 }
 
 function VistaPasada({ jornada, onVolver }: { jornada: Jornada; onVolver: () => void }) {
-  const [tab, setTab] = useState<"monitor" | "chat" | "historial">(jornada.corte_at ? "monitor" : "historial");
+  const [tab, setTab] = useState<"resultado" | "monitor" | "chat" | "historial">(jornada.corte_at ? "resultado" : "historial");
   // El chat queda de registro: la pestaña sale solo si alguien escribió.
   const [chat, setChat] = useState<ResumenChat | null>(null);
   const cargarChat = useCallback(async () => {
@@ -645,7 +654,12 @@ function VistaPasada({ jornada, onVolver }: { jornada: Jornada; onVolver: () => 
   const mensajes = chat?.salas.reduce((n, s) => n + s.total, 0) ?? 0;
   const opciones = useMemo(
     () => [
-      ...(jornada.corte_at ? [{ value: "monitor" as const, label: "Lo contado" }] : []),
+      ...(jornada.corte_at
+        ? [
+            { value: "resultado" as const, label: "Resultado" },
+            { value: "monitor" as const, label: "Lo contado" },
+          ]
+        : []),
       ...(mensajes ? [{ value: "chat" as const, label: "Chat", contador: mensajes }] : []),
       { value: "historial" as const, label: "Historial" },
     ],
@@ -662,6 +676,7 @@ function VistaPasada({ jornada, onVolver }: { jornada: Jornada; onVolver: () => 
         {jornada.es_prueba && <span className="text-xs text-amber-700">práctica</span>}
       </div>
       <Pestanas opciones={opciones} valor={tab} onChange={setTab} />
+      {tab === "resultado" && <TabResultado jornada={jornada} />}
       {tab === "monitor" && <Monitor jornadaId={jornada.id} soloLectura />}
       {tab === "chat" && <TabChat jornada={jornada} resumen={chat} recargar={cargarChat} />}
       {tab === "historial" && <Historial jornadaId={jornada.id} />}
