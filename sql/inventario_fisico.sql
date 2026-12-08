@@ -18,10 +18,12 @@
 --   inv_catalogo       lo que puede elegir el telefono: todo lo almacenable de Valencia + archivados con existencia
 --   inv_unidades       como se cuenta un producto ("1 = un bulto de 10 resmas")
 --   inv_decisiones     lo que decide quien dirige cuando los tres numeros difieren
+--   inv_mensajes       chat de cada grupo con quien dirige (sala = numero del grupo, 0 = sin grupo; persona_id NULL = lo escribio quien dirige)
+--   inv_chat_leido     hasta que mensaje leyo cada uno (lector 'panel' o 'p<persona>')
 --   inv_eventos        historial: quien hizo que y cuando
 --
 -- Se puede correr varias veces (CREATE TABLE IF NOT EXISTS). Al final:
---   SHOW TABLES FROM supricom_panel LIKE 'inv\_%';  -> tienen que salir 11
+--   SHOW TABLES FROM supricom_panel LIKE 'inv\_%';  -> tienen que salir 13
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS supricom_panel.inv_jornadas (
@@ -217,6 +219,28 @@ CREATE TABLE IF NOT EXISTS supricom_panel.inv_decisiones (
   por VARCHAR(200) NULL,
   at DATETIME NOT NULL,
   PRIMARY KEY (jornada_id, product_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS supricom_panel.inv_mensajes (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  jornada_id INT NOT NULL,
+  sala INT NOT NULL,
+  persona_id INT NULL,
+  texto VARCHAR(1000) NOT NULL,
+  uuid CHAR(36) NOT NULL,
+  por VARCHAR(200) NULL,
+  at DATETIME NOT NULL,
+  UNIQUE KEY uq_inv_mensaje_uuid (uuid),
+  KEY idx_inv_mensaje_sala (jornada_id, sala, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS supricom_panel.inv_chat_leido (
+  jornada_id INT NOT NULL,
+  lector VARCHAR(20) NOT NULL,
+  sala INT NOT NULL,
+  hasta_id INT NOT NULL,
+  at DATETIME NOT NULL,
+  PRIMARY KEY (jornada_id, lector, sala)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE IF NOT EXISTS supricom_panel.inv_eventos (

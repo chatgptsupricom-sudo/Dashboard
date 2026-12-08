@@ -1001,3 +1001,49 @@ export function sinSenal(vistoIso: string | null, ahora: Date): boolean {
   const t = new Date(vistoIso).getTime();
   return Number.isNaN(t) || ahora.getTime() - t > MINUTOS_SIN_SENAL * 60_000;
 }
+
+// ─── Chat con quien dirige ───────────────────────────────────────────────
+
+/**
+ * Cada grupo tiene su chat con quien dirige el inventario: lo escriben y lo
+ * leen todos los del grupo (contadores y almacenista) y quien dirige, desde la
+ * pestaña Chat. Cada mensaje sale con el nombre de quien lo mandó. Quien
+ * todavía no tiene grupo escribe en «Sin grupo» (sala 0), que leen todos los
+ * que están sin grupo. La sala es el número del grupo, no su id: al deshacer y
+ * volver a armar los grupos los mensajes no se pierden.
+ */
+export const MAX_TEXTO_CHAT = 500;
+
+/** Atajos del teléfono para no escribir lo de siempre. */
+export const FRASES_CHAT = ["Necesito ayuda", "No encuentro un producto", "Hay algo dañado", "Ya terminé mi lista"] as const;
+
+/** Sin espacios de más ni más de una línea en blanco seguida; respeta los saltos de línea. */
+export function limpiarTextoChat(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  return String(v)
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((l) => l.replace(/[ \t ]+/g, " ").trim())
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+export function errorTextoChat(v: unknown): string | null {
+  const s = limpiarTextoChat(v);
+  if (!s) return "Escribe el mensaje";
+  if (s.length > MAX_TEXTO_CHAT) return `Máximo ${MAX_TEXTO_CHAT} caracteres (llevas ${s.length})`;
+  return null;
+}
+
+export const tituloSala = (sala: number) => (sala > 0 ? `Grupo ${sala}` : "Sin grupo");
+
+/** Quién lee: quien dirige (todos los supervisores comparten lo leído) o un teléfono. */
+export const lectorPanel = "panel";
+export const lectorTelefono = (personaId: number) => `p${personaId}`;
+
+/** Lo que el teléfono muestra como autor de lo que escribe quien dirige: solo el nombre, sin el correo. */
+export function nombreResponsable(por: string | null | undefined): string {
+  const s = String(por ?? "").replace(/\s*\([^)]*@[^)]*\)\s*$/, "").trim();
+  return s || "Responsable del inventario";
+}
