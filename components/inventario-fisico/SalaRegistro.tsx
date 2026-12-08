@@ -7,7 +7,8 @@ import { armarSala, type Silla } from "@/lib/inventario-fisico/sala";
 /**
  * La sala del registro, estilo cómic: a la izquierda la puerta y a la
  * derecha una silla por persona que viene. Cada uno que escanea el QR y pone
- * su nombre entra por la puerta, saluda y camina hasta su silla. Las sillas
+ * su nombre entra por la puerta, saluda con la mano (sin decir nada) y camina
+ * hasta su silla. Las sillas
  * son del color de su grupo (antes de armarlos, el cupo de cada grupo); al
  * armar los grupos cada uno se levanta y se cambia a la silla de su grupo, y
  * a quien sacan se va por la puerta. El almacenista lleva casco.
@@ -119,8 +120,6 @@ export function SalaRegistro({
   const enPuerta = { x: puerta.x + puerta.ancho / 2, y: esc.pisoFrente, k: Math.min(1.2, Math.max(0.6, esc.k)) };
 
   const personas = useMemo(() => new Map(registro.personas.map((p) => [p.id, p])), [registro.personas]);
-  const personasRef = useRef(personas);
-  personasRef.current = personas;
   const destinos = useMemo(() => {
     const d: Record<number, Destino> = {};
     for (const [id, silla] of Object.entries(sala.asiento)) {
@@ -152,7 +151,6 @@ export function SalaRegistro({
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const [puertaAbierta, setPuertaAbierta] = useState(false);
   const cierrePuerta = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [globo, setGlobo] = useState<{ id: number; texto: string } | null>(null);
   const [reducido, setReducido] = useState(false);
 
   useEffect(() => {
@@ -224,9 +222,6 @@ export function SalaRegistro({
         if (mundo.current[id] || !destinosRef.current[id]) return;
         const p = enPuertaRef.current;
         mundo.current[id] = { id, x: p.x, y: p.y, k: p.k, pose: "parado", dur: 0, v: 0, silla: -2 };
-        const nombre = personasRef.current.get(id)?.nombre ?? "";
-        setGlobo({ id, texto: `¡Hola, soy ${primerNombre(nombre, 14)}!` });
-        luego(() => setGlobo((g) => (g?.id === id ? null : g)), 2200);
         pintar();
         luego(() => caminar(id, destinosRef.current[id] ?? "puerta"), 650);
       }, 260);
@@ -434,18 +429,6 @@ export function SalaRegistro({
           </g>
         )}
 
-        {/* Globo de saludo junto a la puerta */}
-        {globo && (
-          <g transform={`translate(${puerta.x + puerta.ancho + 14}, ${esc.pisoFrente - puerta.alto - 6})`}>
-            <g className="invf-pop" key={globo.id}>
-              <path d={globoPath(Math.max(140, globo.texto.length * 9 + 24))} fill="#fff" stroke={TRAZO} strokeWidth="3.5" strokeLinejoin="round" />
-              <text x={Math.max(140, globo.texto.length * 9 + 24) / 2} y="29" textAnchor="middle" fontSize="16" fontWeight="800" fill={TRAZO}>
-                {globo.texto}
-              </text>
-            </g>
-          </g>
-        )}
-
         {/* ¡Están todos! */}
         {completos && (
           <g transform={`translate(${ANCHO - 88}, 52)`}>
@@ -485,10 +468,6 @@ export function SalaRegistro({
     </div>
   );
 }
-
-/** Globo de cómic de ancho `w` con la cola abajo a la izquierda (hacia la puerta). */
-const globoPath = (w: number) =>
-  `M 12 0 h ${w - 24} a 12 12 0 0 1 12 12 v 22 a 12 12 0 0 1 -12 12 h ${-(w - 58)} l -22 16 l 4 -16 h -16 a 12 12 0 0 1 -12 -12 v -22 a 12 12 0 0 1 12 -12 z`;
 
 /** Puntos de una estrella de cómic de `n` picos. */
 function estrella(n: number, rFuera: number, rDentro: number) {
