@@ -1,5 +1,5 @@
 import { callOdooRPCEstricto } from "@/lib/odoo";
-import { SEDE_INVENTARIO, UBICACION_INVENTARIO, type Seguimiento } from "@/lib/inventario-fisico/tipos";
+import { SEDE_INVENTARIO, UBICACION_INVENTARIO, type MovimientoParaEfecto, type Seguimiento } from "@/lib/inventario-fisico/tipos";
 
 /**
  * Lecturas de Odoo del inventario físico. Solo lee. Siempre con la compañía
@@ -281,6 +281,24 @@ export async function movimientosDesde(desdeUtc: string, limite = 300, ubicacion
       picking_id: idDe(m.picking_id),
     };
   });
+}
+
+/**
+ * Todos los movimientos hechos que tocaron el Central escritos entre
+ * `desdeUtc` y `hastaUtc` (null = hasta ahora), con los ids de las
+ * ubicaciones, para saber qué productos cambiaron en Odoo durante el conteo
+ * (`efectoMovimientos` de tipos.ts). Solo lee.
+ */
+export async function movimientosEntre(desdeUtc: string, hastaUtc: string | null): Promise<MovimientoParaEfecto[]> {
+  const dominio = [...DOMINIO_MOVS(desdeUtc), ...(hastaUtc ? [["write_date", "<=", hastaUtc]] : [])];
+  const r = await leerTodo<any>("stock.move.line", dominio, ["id", "reference", "product_id", "quantity", "location_id", "location_dest_id"]);
+  return r.map((m) => ({
+    product_id: idDe(m.product_id),
+    cantidad: Number(m.quantity || 0),
+    desde_id: idDe(m.location_id),
+    hacia_id: idDe(m.location_dest_id),
+    referencia: String(m.reference || ""),
+  }));
 }
 
 export async function contarMovimientosDesde(desdeUtc: string): Promise<number> {

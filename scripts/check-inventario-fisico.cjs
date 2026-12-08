@@ -602,4 +602,184 @@ t.CORREOS_EN_DESARROLLO.push(...enDesarrollo);
   assert.ok(ruta.includes('sesion!.rol === "superadmin"'), "el costo, solo el SuperAdmin");
 }
 
+// ─── Movidos en Odoo durante el conteo (solo se lee Odoo) ────────────────
+{
+  const U = [92, 93];
+  const mv = (product_id, cantidad, desde_id, hacia_id, referencia = "WH/X") => ({ product_id, cantidad, desde_id, hacia_id, referencia });
+  const e = t.efectoMovimientos(
+    [
+      mv(1, 5, 8, 92, "WH/IN/1"), // entra
+      mv(1, 2, 92, 5, "WH/OUT/1"), // sale
+      mv(1, 2, 93, 5, "WH/OUT/1"), // sale desde la Entrada (misma referencia)
+      mv(2, 3, 93, 92), // Entrada → Existencia: no cambia nada
+      mv(3, 4, 92, 9), // sale
+      mv(3, 4, 9, 93), // vuelve: neto 0, pero se movió
+      mv(null, 7, 92, 5), // sin producto
+      mv(4, 0, 92, 5), // cantidad 0
+      mv(5, 1, 7, 8), // no toca el Central
+    ],
+    U,
+  );
+  assert.deepStrictEqual(Object.keys(e).sort(), ["1", "3"]);
+  assert.deepStrictEqual(e[1], { neto: 1, entradas: 5, salidas: 4, movimientos: 3, referencias: ["WH/IN/1", "WH/OUT/1"] });
+  assert.strictEqual(e[3].neto, 0);
+  assert.strictEqual(e[3].movimientos, 2);
+  assert.strictEqual(t.textoMovido(e[1]), "+1");
+  assert.strictEqual(t.textoMovido({ ...e[1], neto: -3 }), "−3");
+  assert.strictEqual(t.textoMovido(e[3]), "entró 4 y salió 4");
+  const refs = t.efectoMovimientos(
+    Array.from({ length: 9 }, (_, i) => mv(6, 1, 1, 92, `R${i}`)),
+    U,
+  )[6];
+  assert.strictEqual(refs.referencias.length, 6, "a lo sumo 6 referencias");
+  assert.strictEqual(refs.neto, 9);
+
+  const j = (estado, extra = {}) => ({ estado, corte_at: "2026-12-08T13:00:00.000Z", terminado_at: null, cancelada_at: null, ...extra });
+  assert.strictEqual(t.ventanaMovidos({ ...j("preparacion"), corte_at: null }), null, "sin corte no hay ventana");
+  assert.deepStrictEqual(t.ventanaMovidos(j("conteo")), { desde: "2026-12-08T13:00:00.000Z", hasta: null });
+  assert.deepStrictEqual(
+    t.ventanaMovidos(j("conteo", { terminado_at: "2026-12-08T15:00:00.000Z" })).hasta,
+    null,
+    "un conteo reabierto mira hasta ahora",
+  );
+  assert.strictEqual(t.ventanaMovidos(j("revision", { terminado_at: "2026-12-08T15:00:00.000Z" })).hasta, "2026-12-08T15:00:00.000Z");
+  assert.strictEqual(t.ventanaMovidos(j("cerrada", { terminado_at: "2026-12-08T15:00:00.000Z" })).hasta, "2026-12-08T15:00:00.000Z");
+  assert.strictEqual(t.ventanaMovidos(j("cancelada", { cancelada_at: "2026-12-08T14:00:00.000Z" })).hasta, "2026-12-08T14:00:00.000Z");
+
+  const odoo = fs.readFileSync(path.join(__dirname, "..", "lib/inventario-fisico/odoo.ts"), "utf8");
+  for (const metodo of odoo.matchAll(/callOdooRPC\w*<[^>]*>\(\s*\w+,\s*"([a-z_]+)"/g)) {
+    assert.ok(["search_read", "search_count", "read"].includes(metodo[1]), `el inventario solo lee Odoo (usa ${metodo[1]})`);
+  }
+  assert.ok(!/callOdooRPC\w*(Como)?\([^)]*"(write|create|unlink)"/.test(odoo), "el inventario no escribe en Odoo");
+}
+
+// ─── Acta para firmar ────────────────────────────────────────────────────
+{
+  const fuenteActa = fs.readFileSync(path.join(__dirname, "..", "lib/inventario-fisico/acta.ts"), "utf8");
+  const jsActa = ts.transpileModule(fuenteActa, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const ma = { exports: {} };
+  new Function("require", "module", "exports", jsActa)((r) => (r === "@/lib/inventario-fisico/tipos" ? t : require(r)), ma, ma.exports);
+  const a = ma.exports;
+
+  const fila = (extra) => ({
+    codigo: null,
+    nombre: null,
+    descripcion: null,
+    marca: null,
+    product_id: null,
+    estado: "cuadra",
+    odoo: 0,
+    conteo: null,
+    reconteo: null,
+    resultado: 0,
+    costo: null,
+    danadas: 0,
+    encontrada: false,
+    conteo_grupo: null,
+    conteo_persona: null,
+    reconteo_grupo: null,
+    reconteo_persona: null,
+    decision: null,
+    ...extra,
+  });
+  const filas = [
+    fila({ codigo: "A1", nombre: "Cuadra", product_id: 1, odoo: 5, conteo: 5, resultado: 5 }),
+    fila({ codigo: "B2", nombre: "Sobra poco caro", product_id: 2, estado: "confirmado", odoo: 1, conteo: 2, reconteo: 2, resultado: 2, costo: 100, conteo_persona: "Ana", conteo_grupo: 1, reconteo_persona: "Luis", reconteo_grupo: 2 }),
+    fila({ codigo: "C3", nombre: "Faltan muchos baratos", product_id: 3, estado: "decidido", odoo: 50, conteo: 40, reconteo: 45, resultado: 42, costo: 1, decision: { cantidad: 42, motivo: "Se vio la caja <rota>", por: "Jefe Uno (jefe@x.com)" }, danadas: 3 }),
+    fila({ codigo: "D4", nombre: "Corregido", product_id: 4, estado: "corregido", odoo: 7, conteo: 6, reconteo: 7, resultado: 7 }),
+    fila({ descripcion: "Caja sin etiqueta", estado: "sin_codigo", odoo: null, conteo: 3, resultado: 3, encontrada: true, conteo_persona: "Ana", conteo_grupo: 1 }),
+  ];
+  const difs = a.diferenciasActa(filas, false).map((f) => f.codigo);
+  assert.deepStrictEqual(difs, ["C3", "B2"], "sin costo, la diferencia más grande en unidades primero");
+  assert.deepStrictEqual(a.diferenciasActa(filas, true).map((f) => f.codigo), ["B2", "C3"], "con costo, la más cara primero");
+  assert.strictEqual(a.resolucion(filas[2]), "Decidido por Jefe Uno: Se vio la caja <rota>");
+  assert.strictEqual(a.resolucion(filas[1]), "El reconteo dio lo mismo que el conteo");
+  assert.strictEqual(a.situacionActa("revision"), "borrador");
+  assert.strictEqual(a.situacionActa("cerrada"), "cerrada");
+  assert.strictEqual(a.situacionActa("cancelada"), "cancelada");
+
+  const resumen = t.resumenResultado(filas);
+  const jornada = (extra = {}) => ({
+    id: 9,
+    nombre: "Inventario <diciembre>",
+    estado: "cerrada",
+    es_prueba: false,
+    congelar: true,
+    congelar_motivo: null,
+    creada_por: "Jefe Uno (jefe@x.com)",
+    corte_at: "2026-12-08T13:00:00.000Z",
+    corte_por: "Jefe Uno (jefe@x.com)",
+    terminado_at: "2026-12-08T17:30:00.000Z",
+    terminado_por: "Jefe Uno (jefe@x.com)",
+    cerrada_at: "2026-12-08T18:00:00.000Z",
+    cerrada_por: "Jefe Uno (jefe@x.com)",
+    cancelada_at: null,
+    cancelada_por: null,
+    motivo_cancelacion: null,
+    ...extra,
+  });
+  const datos = (extra = {}) => ({
+    jornada: jornada(),
+    resumen,
+    filas,
+    participantes: [
+      { grupo: 1, nombre: "Pedro", rol: "almacenista" },
+      { grupo: 1, nombre: "Ana", rol: "contador" },
+      { grupo: 2, nombre: "Luis", rol: "contador" },
+    ],
+    conCosto: false,
+    firmaParticipantes: true,
+    firmantes: [
+      { cargo: "Dirigió el inventario", nombre: "Jefe Uno" },
+      { cargo: "Auditoría", nombre: "" },
+      { cargo: "", nombre: "" },
+    ],
+    observaciones: "",
+    movidos: { 3: { neto: -2, entradas: 0, salidas: 2, movimientos: 1, referencias: ["WH/OUT/77"] } },
+    generada: { por: "Jefe Uno (jefe@x.com)", at: "2026-12-08T18:05:00.000Z" },
+    ...extra,
+  });
+
+  const html = a.htmlActa(datos());
+  assert.ok(html.startsWith("<!DOCTYPE html>"));
+  assert.ok(html.includes("ACTA DE INVENTARIO FÍSICO"));
+  assert.ok(html.includes("Inventario &lt;diciembre&gt;") && !html.includes("<diciembre>"), "escapa el nombre");
+  assert.ok(html.includes("Se vio la caja &lt;rota&gt;"), "escapa el motivo");
+  assert.ok(!html.includes("jefe@x.com"), "sin correos en el acta");
+  assert.ok(!html.includes("BORRADOR") && !html.includes("PRÁCTICA") && !html.includes("CANCELADO"), "cerrada y real: sin sellos");
+  assert.ok(html.includes("Diferencias contra Odoo (2)"));
+  assert.ok(html.includes("Se movió en Odoo durante el conteo: −2 (WH/OUT/77)"), "marca lo movido en Odoo");
+  assert.ok(html.includes("1 producto se movió en Odoo; 1 con diferencia"), "dice cuántos se movieron y cuántos quedaron con diferencia");
+  assert.ok(html.includes("Movidos en Odoo durante el conteo (1)") && html.includes("Diferencia −8"), "tabla de los movidos");
+  const movidoSinDif = a.htmlActa(datos({ movidos: { 1: { neto: 2, entradas: 2, salidas: 0, movimientos: 1, referencias: ["WH/IN/5"] } } }));
+  assert.ok(movidoSinDif.includes("ninguno quedó con diferencia") && movidoSinDif.includes("Igual que Odoo"));
+  assert.ok(html.includes("Unidades dañadas (3)"));
+  assert.ok(html.includes("Productos sin código: no están en Odoo (1)") && html.includes("Caja sin etiqueta"));
+  assert.ok(html.includes("Este inventario no modifica Odoo"));
+  assert.ok(!html.includes("Valor según Odoo") && !html.includes("$"), "sin costo no salen valores");
+  assert.strictEqual((html.match(/class="firma"/g) || []).length, 2, "una firma vacía (sin cargo ni nombre) no sale");
+  assert.ok(html.includes("Nombre: ____"), "firma sin nombre: se escribe a mano");
+  assert.ok(html.includes("<th>Firma</th>") || html.includes(">Firma</th>"), "lista de participantes para firmar");
+  assert.ok(html.includes("obs vacia"), "sin observaciones salen líneas para escribir");
+
+  const conCosto = a.htmlActa(datos({ conCosto: true, observaciones: "Todo <bien>" }));
+  assert.ok(conCosto.includes("Valor según Odoo") && conCosto.includes("$100,00"), "con costo salen los valores");
+  assert.ok(conCosto.includes("Todo &lt;bien&gt;") && !conCosto.includes("obs vacia"));
+
+  const sinFirmas = a.htmlActa(datos({ firmaParticipantes: false, movidos: null }));
+  assert.ok(!sinFirmas.includes(">Firma</th>") && sinFirmas.includes("<b>Grupo 1:</b> Pedro (almacenista), Ana"));
+  assert.ok(!sinFirmas.includes("Se movió en Odoo") && !sinFirmas.includes("Movimientos en Odoo"), "sin lectura de Odoo no lo menciona");
+  assert.ok(a.htmlActa(datos({ movidos: {} })).includes("Ninguno"), "nada movido en Odoo: «Ninguno»");
+
+  const borrador = a.htmlActa(datos({ jornada: jornada({ estado: "revision", es_prueba: true }) }));
+  assert.ok(borrador.includes("BORRADOR") && borrador.includes("PRÁCTICA"));
+  const cancelada = a.htmlActa(datos({ jornada: jornada({ estado: "cancelada", cancelada_at: "2026-12-08T16:00:00.000Z", motivo_cancelacion: "Se fue la luz" }) }));
+  assert.ok(cancelada.includes("INVENTARIO CANCELADO") && cancelada.includes("Se fue la luz"));
+
+  const ruta = fs.readFileSync(path.join(__dirname, "..", "app/api/inventario-fisico/resultado/route.ts"), "utf8");
+  assert.ok(ruta.includes("movidosDurante"), "la ruta del resultado sirve lo movido en Odoo");
+}
+
 console.log("check-inventario-fisico: todo bien");
