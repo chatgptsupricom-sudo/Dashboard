@@ -12,10 +12,10 @@ const ODOO_API_KEY =
 
 export async function GET(
   _req: Request,
-  { params }: { params: { id: string } },
+  { params }: { params: Promise<{ id: string }> },
 ) {
   try {
-    const id = parseInt(params.id);
+    const id = parseInt((await params).id);
     if (!id) return new NextResponse(null, { status: 400 });
 
     // Read image_128 via RPC

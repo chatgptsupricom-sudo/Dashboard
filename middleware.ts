@@ -16,6 +16,7 @@ import { puedeVerPreciosFaltantes } from "@/lib/tienda-web/preciosFaltantesTipos
 import { payloadSesion } from "@/lib/adminleads/sucursal";
 import { veMapaClientes } from "@/lib/mapaClientes/acceso";
 import { esRolMarketingContenido, INICIO_MARKETING_CONTENIDO, RUTAS_MARKETING_CONTENIDO } from "@/lib/auth/marketingContenido";
+import { puedeEntrarInventario } from "@/lib/inventario-fisico/tipos";
 
 const intlMiddleware = createMiddleware(routing);
 
@@ -213,7 +214,10 @@ export default async function middleware(request: NextRequest) {
     // Precios faltantes de la tienda web: SuperAdmin, Compras, BI y Gerencia de Ventas (lib/tienda-web/preciosFaltantesTipos.ts).
     pathname.includes("/precios-tienda") ||
     // Mapa de clientes (solo cantidades): Diseñador, AdminLeads y SuperAdmin (lib/mapaClientes/acceso.ts).
-    /^\/[a-z]{2}\/mapa-clientes(\/|$)/.test(pathname);
+    /^\/[a-z]{2}\/mapa-clientes(\/|$)/.test(pathname) ||
+    // Inventario físico de Valencia: lo dirige Gerente de Operaciones (lib/inventario-fisico/tipos.ts).
+    // Los que cuentan usan /conteo-inventario, público: entran con el QR de la jornada.
+    /^\/[a-z]{2}\/inventario-fisico(\/|$)/.test(pathname);
 
   if (isProtectedPath) {
     if (!token) {
@@ -522,6 +526,14 @@ export default async function middleware(request: NextRequest) {
       // 10h. Precios faltantes de la tienda web: SuperAdmin, Compras, BI y Gerencia de Ventas.
       if (pathname.includes("/precios-tienda") && !puedeVerPreciosFaltantes(userRole)) {
         return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url));
+      }
+
+      // 10i. Inventario físico: solo quien lo dirige (los que cuentan usan /conteo-inventario con el QR).
+      // Mientras se desarrolla, solo los correos de CORREOS_EN_DESARROLLO (lib/inventario-fisico/tipos.ts).
+      if (/^\/[a-z]{2}\/inventario-fisico(\/|$)/.test(pathname)) {
+        if (!puedeEntrarInventario(userRole, payload.cids, payload.email)) {
+          return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url));
+        }
       }
 
       // 11. Lógica para Seguridad (Almacén / Control de acceso)

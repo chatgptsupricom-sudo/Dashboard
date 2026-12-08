@@ -443,6 +443,34 @@ export function nombreParecido(cliente: string, pagador: string) {
     .some((p) => p.length >= 4 && b.includes(p));
 }
 
+/** Dos lecturas del mismo pago en archivos distintos pueden diferir en la hora hasta un minuto. */
+const MARGEN_REPETIDO_MS = 2 * 60_000;
+
+/**
+ * El mismo pagador leido dos veces por la IA: igual sin signos ni mayusculas, o
+ * a una o dos letras de distancia ("Jose_G_Linarex" / "Jose_G_Linarez",
+ * "Darttecnopunda" / "Dartttecnopunda"). Nombres cortos: una letra; de 4 o menos, iguales.
+ */
+export function mismoPagador(a: string, b: string) {
+  const x = normalNombre(a);
+  const y = normalNombre(b);
+  if (x === y) return true;
+  if (!x || !y) return false;
+  const corto = Math.min(x.length, y.length);
+  const tope = corto >= 8 ? 2 : corto >= 5 ? 1 : 0;
+  if (Math.abs(x.length - y.length) > tope) return false;
+  // Levenshtein con una fila.
+  let fila = Array.from({ length: y.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= x.length; i++) {
+    const nueva = [i];
+    for (let j = 1; j <= y.length; j++) {
+      nueva[j] = Math.min(fila[j] + 1, nueva[j - 1] + 1, fila[j - 1] + (x[i - 1] === y[j - 1] ? 0 : 1));
+    }
+    fila = nueva;
+  }
+  return fila[y.length] <= tope;
+}
+
 /**
  * Cruza comprobantes con pagos. Con la API manda el ID de orden; con el estado
  * de cuenta (sin ID) manda monto + moneda + hora: el pago mas cercano dentro del
@@ -779,8 +807,43 @@ export async function guardarMovimientos(
     estadoId = res.insertId;
   }
   let nuevos = 0;
+  // Filas que entraron en esta subida: dos pagos iguales del mismo archivo son dos pagos.
+  const deEsteArchivo = new Set<number>();
   for (const m of movs) {
     const conLinea = archivo.captura !== null && m.linea;
+    // El mismo pago leido de otro archivo con la hora o el nombre algo distintos
+    // (dic-2026: "Jose_G_Linarex"/"Jose_G_Linarez", 19:50:27/19:51:27) no es otro
+    // pago: sin esto la segunda copia salia "sin comprobante".
+    const { rows: cerca } = await query(
+      `SELECT id, contraparte FROM binance_movimientos WHERE monto = ? AND moneda = ? AND fecha BETWEEN ? AND ?`,
+      [m.monto, m.moneda, aMysql(m.fechaMs - MARGEN_REPETIDO_MS), aMysql(m.fechaMs + MARGEN_REPETIDO_MS)],
+    );
+    const repetido = (cerca as any[]).find(
+      (r) => !deEsteArchivo.has(Number(r.id)) && mismoPagador(String(r.contraparte), m.contraparte),
+    );
+    if (repetido) {
+      // Lo mismo que el ON DUPLICATE KEY de abajo (MySQL asigna de izquierda a derecha).
+      await query(
+        `UPDATE binance_movimientos SET
+           estado_id = IF(y0 IS NULL AND ? IS NOT NULL, ?, COALESCE(estado_id, ?)),
+           y1 = IF(y0 IS NULL, ?, y1),
+           y0 = IF(y0 IS NULL, ?, y0),
+           fecha_utc_confirmada = GREATEST(fecha_utc_confirmada, ?),
+           otras_sedes = IF(company_id <=> ?, otras_sedes, 1)
+         WHERE id = ?`,
+        [
+          conLinea ? m.linea!.y0 : null,
+          estadoId,
+          estadoId,
+          conLinea ? m.linea!.y1 : null,
+          conLinea ? m.linea!.y0 : null,
+          Number(m.fechaUtcConfirmada === true),
+          usuario.sede,
+          repetido.id,
+        ],
+      );
+      continue;
+    }
     const { rows } = await query(
       // estado_id e y1 van antes que y0 (leen el y0 viejo: un pago sin recorte
       // toma el archivo y la linea del que si lo trae) y otras_sedes no toca
@@ -812,7 +875,10 @@ export async function guardarMovimientos(
     );
     // FOUND_ROWS también puede devolver 1 para un duplicado sin cambios. La fila nueva trae su ID generado.
     const resultado = rows as unknown as { affectedRows: number; insertId: number };
-    if (resultado.affectedRows === 1 && resultado.insertId > 0) nuevos++;
+    if (resultado.affectedRows === 1 && resultado.insertId > 0) {
+      nuevos++;
+      deEsteArchivo.add(resultado.insertId);
+    }
   }
   const enviados = movs.filter((m) => m.monto < 0).length;
   return { nuevos, repetidos: movs.length - nuevos, recibidos: movs.length - enviados, enviados };

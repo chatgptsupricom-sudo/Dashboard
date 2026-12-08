@@ -241,7 +241,8 @@
     "almacen_recepcion": "Recepción (packing list)",
     "recepcion_packing": "Packing lists",
     "llegadas": "Packing List",
-    "almacen_actas_rma": "Firmas de actas RMA"
+    "almacen_actas_rma": "Firmas de actas RMA",
+    "inventario_fisico": "Inventario físico"
   },
   "rma": {
     "portal_warranty": "Garantía al reportar",
