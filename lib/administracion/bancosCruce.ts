@@ -618,7 +618,11 @@ export function coincidencia(m: Movimiento, p: PagoOdoo | PagoOdoo[]): Coincide 
       if (banco.startsWith("FT") && odoo.startsWith("FT")) return false;
       return mismaReferencia(x.ref, m.referencia);
     }),
-    monto: mismoMonto(ps.reduce((s, x) => s + x.monto, 0), m.monto),
+    // Varios (cobro dividido): cada pieza se redondea aparte, asi que hasta MAX_REDONDEO de diferencia es el mismo monto
+    // (Caracas, nov-2026: cobro + IVA25 + IGTF que suman 0,01 o 0,02 menos que el banco).
+    monto: ps.length > 1
+      ? ps.every((x) => x.monto > 0 === m.monto > 0) && dentroDeRedondeo(ps.reduce((s, x) => s + x.monto, 0), m.monto)
+      : mismoMonto(ps[0].monto, m.monto),
     fecha: ps.every((x) => dias(x.fecha, m.fecha) <= DIAS_FECHA),
   };
 }
@@ -743,9 +747,13 @@ export function cruzarBanco(
     const mismoMemo = grupo.every((p) => normalRef(memoBase(p.ref)) === normalRef(memoBase(grupo[0].ref)));
     if (grupo.length < 2 || !(mismoMemo || grupo.some((p) => SUFIJO_DIVIDIDO.test(p.ref.trim()) || refExtendida(p.ref, m.referencia)))) continue;
     const c = coincidencia(m, grupo);
-    if (!c.monto) continue;
+    // Si no suman pero alguna pieza trae -1, -2... (CxC lo partio a proposito), igual se muestran todas para ver cuanto
+    // falta (Caracas, nov-2026: PBANES/2026/00713 + IVA25/2026/11/0045 con el IVA cargado en dolares). Sin sufijo, o si
+    // la referencia se repite en el banco, una pieza puede ser de otro movimiento: no se juntan.
+    const partido = grupo.some((p) => SUFIJO_DIVIDIDO.test(p.ref.trim()));
+    if (!c.monto && (!partido || refsBanco.get(referenciaDelMovimiento(m)) !== 1)) continue;
     for (const p of grupo) usados.add(p.id);
-    pagoDe.set(m.id, { pago: grupo[0], otros: grupo.slice(1), estado: c.fecha ? "referencia" : "parcial" });
+    pagoDe.set(m.id, { pago: grupo[0], otros: grupo.slice(1), estado: c.monto && c.fecha ? "referencia" : "parcial" });
   }
   pasos.slice(2).forEach(correr);
   // La referencia del banco con un registro de hace mas de DIAS_VENTANA (hasta DIAS_REF_LEJOS): CxC lo registro un mes

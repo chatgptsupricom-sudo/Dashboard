@@ -309,6 +309,31 @@ const noSuman = cruzarBanco(
   cubierto,
 ).movimientos[0];
 assert.ok(!noSuman.otrosPagos?.length);
+// Cobro dividido que difiere del banco por centimos (cada pieza redondeada aparte): se junta y queda listo
+// (Caracas, 11/11: PBANES/2026/00695 + IVA25/2026/11/0028 = 251.010,30, banco 251.010,31)
+const centimos = cruzarBanco(
+  [mov("x".repeat(64), "2026-11-11", "61841598", 251010.31)],
+  [
+    { id: 695, nombre: "PBANES/2026/00695", fecha: "2026-11-11", monto: 216388.8, cliente: "IMPREPAL", ref: "61841598-1" },
+    { id: -28, nombre: "IVA25/2026/11/0028", fecha: "2026-11-11", monto: 34621.5, cliente: "IMPREPAL", ref: "00061841598" },
+  ],
+  [],
+  new Map(),
+  cubierto,
+).movimientos[0];
+assert.deepStrictEqual([centimos.estado, centimos.otrosPagos.length, centimos.coincide.monto], ["referencia", 1, true]);
+// Partido con -1 pero falta plata (IVA cargado en dolares): se muestran las dos piezas, para revisar
+const falta = cruzarBanco(
+  [mov("y".repeat(64), "2026-11-13", "3634795058", 554696.04)],
+  [
+    { id: 713, nombre: "PBANES/2026/00713", fecha: "2026-11-13", monto: 478183.41, cliente: "INNOVACION", ref: "03634795058" },
+    { id: -45, nombre: "IVA25/2026/11/0045", fecha: "2026-11-13", monto: 83.93, cliente: "INNOVACION", ref: "03634795058-1" },
+  ],
+  [],
+  new Map(),
+  cubierto,
+).movimientos[0];
+assert.deepStrictEqual([falta.estado, falta.otrosPagos.length, falta.coincide.monto], ["parcial", 1, false]);
 // Un cobro no se amarra con una salida del mismo monto
 assert.strictEqual(cruzarBanco([mov("h".repeat(64), "2026-10-26", "", -5000)], pagos, [], new Map(), cubierto).movimientos[0].pago, null);
 assert.deepStrictEqual(r.comprobantes.map((c) => c.estado), ["conciliado", "sin_registrar", "no_encontrado", "sin_estado"]);
