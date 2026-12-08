@@ -232,6 +232,8 @@ const salidas = cruzarBanco(
 assert.deepStrictEqual(salidas.movimientos.map((x) => [x.estado, x.pago?.id ?? null]), [["referencia", 6], ["comision", null]]);
 assert.ok(m.exports.esComision({ monto: -10, descripcion: "COMIS. TRF" }) && !m.exports.esComision({ monto: 10, descripcion: "COMISION" }));
 assert.ok(!m.exports.esComision({ monto: -10, descripcion: "COMPRA DE PINTURA" }));
+assert.ok(["COM. TRF. CR.INM.OB", "Com. Banesco Pago Movil", "COM.SERV.MTTO CTA"].every((d) => m.exports.esComision({ monto: -10, descripcion: d })));
+assert.ok(!m.exports.esComision({ monto: -10, descripcion: "TRF.MB 0134 J311631151 OFFICE SOLUTIONS 3049" }));
 const { cuentaSugerida, errorPagos } = m.exports;
 assert.strictEqual(cuentaSugerida({ monto: -30, descripcion: "COBRO IGTF 3%" }), "igtf");
 assert.strictEqual(cuentaSugerida({ monto: -30, descripcion: "COMISION PAGO MOVIL" }), "comision");

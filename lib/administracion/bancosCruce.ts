@@ -437,7 +437,8 @@ export type Coincide = { referencia: boolean; monto: boolean; fecha: boolean };
 export const esComision = (m: { monto: number; descripcion: string; referencia?: string }) =>
   // Regions (en inglés): «Wire Transfer Incoming Fee», «Email Wire Fee», «International Service Assessment».
   // Bancaribe: «EMISION DE ESTADO DE CUENTA» (1.370 / 54 Bs) es un cargo del banco como cualquier comision.
-  m.monto < 0 && /comisi|\bcomis\b|\bfees?\b|service (assessment|charge)|emisi[oó]n de estado de cuenta/i.test(`${m.descripcion} ${m.referencia || ""}`);
+  // Banesco: «COM. TRF. CR.INM.OB», «Com. Banesco Pago Movil», «COM.SERV.MTTO CTA» (abreviado con punto).
+  m.monto < 0 && /comisi|\bcomis\b|\bcom\.|\bfees?\b|service (assessment|charge)|emisi[oó]n de estado de cuenta/i.test(`${m.descripcion} ${m.referencia || ""}`);
 
 /** El banco devolvio una comision (entrada): va contra la misma cuenta de gastos bancarios. */
 const esReversoComision = (texto: string) => /\brev(\.|erso|ersi[oó]n)?\s+(de\s+)?comisi/i.test(texto);
