@@ -41,6 +41,12 @@ export async function GET(request: NextRequest) {
     })).filter((p: any) => (!marca || p.marca === marca) && (!sinImagen || !p.image_128));
 
     const getNombre = (p: any) => p.translated_name || p.display_name?.replace(/\[.*?\]/g, "").trim() || p.name || "";
+    // Con las dos sedes: una columna por sede, más el total o el promedio.
+    const variasSedes = sedes.length > 1;
+    const NOMBRE_SEDE: Record<number, string> = { 9: "Valencia", 10: "Caracas" };
+    const deSede = (p: any, c: number) => p.sedes?.[c] ?? { existencia: 0, reservado: 0, precio: 0 };
+    // Precio ≤ 1 = sin precio en esa sede (relleno de Odoo): queda vacío y no entra al promedio.
+    const precioDe = (p: any, c: number) => (deSede(p, c).precio > 1 ? deSede(p, c).precio : null);
     const getCategoria = (p: any) => Array.isArray(p.categ_id) ? p.categ_id[1] : "Sin categoría";
 
     const grupos: Record<string, any[]> = {};
@@ -72,9 +78,25 @@ export async function GET(request: NextRequest) {
       if (cols.nombre) colDefs.push({ header: "Nombre en pantalla", key: "nombre", width: 50 });
       if (incluirColumnaCategoria) colDefs.push({ header: "Categoría", key: "categoria", width: 24 });
       if (cols.marca) colDefs.push({ header: "Marca", key: "marca", width: 20 });
-      if (cols.stock) colDefs.push({ header: "Existencia", key: "stock", width: 14 });
-      if (cols.reservado) colDefs.push({ header: "Reservado", key: "reservado", width: 14 });
-      if (cols.precio) colDefs.push({ header: "Precio", key: "precio", width: 14 });
+      if (variasSedes) {
+        if (cols.stock) {
+          for (const c of sedes) colDefs.push({ header: `Existencia ${NOMBRE_SEDE[c]}`, key: `stock_${c}`, width: 14 });
+          colDefs.push({ header: "Existencia total", key: "stock", width: 14 });
+        }
+        if (cols.reservado) {
+          for (const c of sedes) colDefs.push({ header: `Reservado ${NOMBRE_SEDE[c]}`, key: `reservado_${c}`, width: 14 });
+          colDefs.push({ header: "Reservado total", key: "reservado", width: 14 });
+        }
+        if (cols.precio) {
+          for (const c of sedes) colDefs.push({ header: `Precio ${NOMBRE_SEDE[c]}`, key: `precio_${c}`, width: 14 });
+          colDefs.push({ header: "Precio promedio", key: "precio", width: 14 });
+          colDefs.push({ header: "Diferencia Caracas vs Valencia", key: "diferencia", width: 16 });
+        }
+      } else {
+        if (cols.stock) colDefs.push({ header: "Existencia", key: "stock", width: 14 });
+        if (cols.reservado) colDefs.push({ header: "Reservado", key: "reservado", width: 14 });
+        if (cols.precio) colDefs.push({ header: "Precio", key: "precio", width: 14 });
+      }
       if (cols.imagen) colDefs.push({ header: "Imagen", key: "imagen", width: 19 });
 
       ws.columns = colDefs.map(({ width, key }) => ({ key, width }));
@@ -100,12 +122,31 @@ export async function GET(request: NextRequest) {
         if (cols.stock) rowData.stock = p.existencia ?? 0;
         if (cols.reservado) rowData.reservado = p.reservado ?? 0;
         if (cols.precio) rowData.precio = p.company_sale_price ?? 0;
+        if (variasSedes) {
+          for (const c of sedes) {
+            if (cols.stock) rowData[`stock_${c}`] = deSede(p, c).existencia;
+            if (cols.reservado) rowData[`reservado_${c}`] = deSede(p, c).reservado;
+            if (cols.precio) rowData[`precio_${c}`] = precioDe(p, c);
+          }
+          if (cols.precio) {
+            const precios = sedes.map((c) => precioDe(p, c)).filter((v): v is number => v !== null);
+            rowData.precio = precios.length ? precios.reduce((a, b) => a + b, 0) / precios.length : null;
+            const val = precioDe(p, 9), ccs = precioDe(p, 10);
+            rowData.diferencia = val && ccs ? ccs / val - 1 : null;
+          }
+        }
         if (cols.imagen) rowData.imagen = "";
 
         const row = ws.addRow(rowData);
         row.height = hasImg ? 100 : 20;
         row.alignment = { vertical: "middle" };
-        if (cols.precio) row.getCell("precio").numFmt = "#,##0.00";
+        if (cols.precio) {
+          row.getCell("precio").numFmt = "#,##0.00";
+          if (variasSedes) {
+            for (const c of sedes) row.getCell(`precio_${c}`).numFmt = "#,##0.00";
+            row.getCell("diferencia").numFmt = "0.0%";
+          }
+        }
 
         if (hasImg && p.image_128) {
           const imageId = wb.addImage({ buffer: Buffer.from(p.image_128, "base64") as any, extension: "png" });
