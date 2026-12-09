@@ -157,10 +157,11 @@ export type EnOtraOc = {
  * Para cada codigo, las otras OC que tienen ese producto: mismo codigo, el
  * mismo sin signos ni prefijo de marca, o uno dentro del otro (6+ caracteres,
  * "EPS-C11CL65301" y "C11CL65301"). Primero las que todavia esperan
- * mercancia, despues las mas nuevas; hasta `max` por codigo. Solo informa:
+ * mercancia, despues las mas nuevas; hasta `max` por codigo (la alerta
+ * muestra la primera y cuantas mas hay). Solo informa:
  * no cambia el SKU ni la OC.
  */
-export function buscarEnOtrasOcs(codigos: string[], lineas: LineaOtraOc[], max = 3): Record<string, EnOtraOc[]> {
+export function buscarEnOtrasOcs(codigos: string[], lineas: LineaOtraOc[], max = 20): Record<string, EnOtraOc[]> {
   const conCodigo = lineas.filter((l) => normalizarSku(l.codigo));
   const out: Record<string, EnOtraOc[]> = {};
   for (const original of codigos) {

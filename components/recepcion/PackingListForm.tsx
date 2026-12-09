@@ -1242,18 +1242,29 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
                           <Loader2 className="w-3 h-3 animate-spin" /> {t("sku_otra_oc_buscando")}
                         </span>
                       ) : otrasOcs?.[d.codigo]?.length ? (
-                        otrasOcs[d.codigo].map((o) => (
-                          <p key={`${o.oc_id}-${o.codigo}`} className="text-amber-800">
-                            {t("sku_otra_oc", { oc: o.oc, codigo: o.codigo })}{" "}
-                            <span className="font-semibold">
-                              {!o.confirmada
-                                ? t("sku_otra_oc_borrador")
-                                : o.pendiente > 0
-                                  ? t("sku_otra_oc_pendiente", { n: o.pendiente.toLocaleString("es-VE") })
-                                  : t("sku_otra_oc_recibida")}
-                            </span>
-                          </p>
-                        ))
+                        // Una sola linea: la orden mas relevante (la que espera
+                        // mercancia, si no la mas nueva) y cuantas mas hay.
+                        (() => {
+                          const [o, ...resto] = otrasOcs[d.codigo];
+                          return (
+                            <p
+                              className="text-amber-800"
+                              title={resto.length ? resto.map((x) => x.oc).join(", ") : undefined}
+                            >
+                              {t("sku_otra_oc", { oc: o.oc, codigo: o.codigo })}{" "}
+                              <span className="font-semibold">
+                                {!o.confirmada
+                                  ? t("sku_otra_oc_borrador")
+                                  : o.pendiente > 0
+                                    ? t("sku_otra_oc_pendiente", { n: o.pendiente.toLocaleString("es-VE") })
+                                    : t("sku_otra_oc_recibida")}
+                              </span>
+                              {resto.length > 0 && (
+                                <span className="text-slate-500"> {t("sku_otra_oc_mas", { count: resto.length })}</span>
+                              )}
+                            </p>
+                          );
+                        })()
                       ) : (
                         otrasOcs && <p className="text-slate-500">{t("sku_otra_oc_ninguna")}</p>
                       )}
