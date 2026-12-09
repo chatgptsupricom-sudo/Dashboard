@@ -221,6 +221,22 @@ export function Sidebar({
     cargar();
   }, [user]);
 
+  // Diseño: cuántos flyers tiene por diseñar (contador de "Banco de Flyers").
+  // Se vuelve a pedir al cambiar de pantalla (subió uno) y cada minuto.
+  const esDisenador = String(user?.role || "").toLowerCase().trim() === "diseñador";
+  const [flyersPorDisenar, setFlyersPorDisenar] = useState(0);
+  useEffect(() => {
+    if (!esDisenador) return;
+    const cargar = () =>
+      fetch("/api/adminleads/banco-imagenes/solicitudes?vista=conteo")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => j && setFlyersPorDisenar(Number(j.porDisenar) || 0))
+        .catch(() => {});
+    cargar();
+    const t = setInterval(cargar, 60_000);
+    return () => clearInterval(t);
+  }, [esDisenador, pathname]);
+
   useEffect(() => {
     if (!user) return;
     fetch("/api/reportes-comerciales/acceso")
@@ -881,6 +897,7 @@ export function Sidebar({
               sortedAvailableItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = pathname.replace(/\/+$/, "") === item.href.replace(/\/+$/, "");
+                const aviso = item.id === "banco_imagenes" && esDisenador ? flyersPorDisenar : 0;
                 return (
                   <Link
                     key={item.id}
@@ -889,7 +906,17 @@ export function Sidebar({
                   >
                     <div className={`group flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 relative ${isActive ? `bg-white/5 ${accentColor} font-semibold` : "hover:bg-slate-800/50 hover:text-white"}`}>
                       {isActive && <motion.div layoutId="active-pill" className={`absolute left-0 w-1 h-6 ${bgColor} rounded-r-full`} />}
-                      <Icon size={20} className={isActive ? accentColor : "text-slate-400"} />
+                      <span className="relative">
+                        <Icon size={20} className={isActive ? accentColor : "text-slate-400"} />
+                        {aviso > 0 && (
+                          <span
+                            className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-slate-900"
+                            aria-label={`${aviso} por diseñar`}
+                          >
+                            {aviso > 99 ? "99+" : aviso}
+                          </span>
+                        )}
+                      </span>
                       <span className="text-sm">{item.label}</span>
                     </div>
                   </Link>

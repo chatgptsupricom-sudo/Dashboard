@@ -18,6 +18,10 @@ export async function GET(request: NextRequest) {
     if (url.searchParams.get("vista") === "por_disenar") {
       return NextResponse.json({ success: true, trabajos: await porDisenar(cids) });
     }
+    // Contador del menú de Diseño: cuántos flyers tiene por diseñar.
+    if (url.searchParams.get("vista") === "conteo") {
+      return NextResponse.json({ success: true, porDisenar: (await porDisenar(cids)).length });
+    }
     const estado = url.searchParams.get("estado");
     const [solicitudes, pendientes] = await Promise.all([
       listarSolicitudes({ cids, estado: estado && estado !== "todas" ? estado : null }),
