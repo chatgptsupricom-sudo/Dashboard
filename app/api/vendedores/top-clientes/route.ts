@@ -29,9 +29,9 @@ export async function GET(request: Request) {
     });
     const uid = parseInt(payload.uid as string);
 
-    const [user] = await callOdooRPC<any[]>("res.users", "read", [[uid]], {
+    const [user] = (await callOdooRPC<any[]>("res.users", "read", [[uid]], {
       fields: ["name", "company_id"],
-    });
+    }))!;
     const userName = user.name;
     const userCompanyId = user.company_id[0];
 
@@ -64,7 +64,7 @@ export async function GET(request: Request) {
       },
     );
 
-    const misFacturas = facturas.filter(
+    const misFacturas = facturas!.filter(
       (f) => f.invoice_user_id && f.invoice_user_id[1] === userName,
     );
 
@@ -81,7 +81,7 @@ export async function GET(request: Request) {
           [partnerIds],
           { fields: ["id", "name", "state_id", "city", "credit_limit", "credit", "property_payment_term_id"] },
         );
-        partners.forEach((p) => {
+        partners!.forEach((p) => {
           partnerDataMap[p.id] = p;
         });
       } catch (_) {}
@@ -124,7 +124,7 @@ export async function GET(request: Request) {
           fields: ["id", "amount_residual", "partner_id", "invoice_date_due"],
         },
       );
-      facturasAtrasadas.forEach((f) => {
+      facturasAtrasadas!.forEach((f) => {
         const clienteNombre = f.partner_id?.[1] || "Sin Cliente";
         if (deudaPorCliente[clienteNombre]) {
           deudaPorCliente[clienteNombre].totalAtrasado += Math.abs(f.amount_residual || 0);
@@ -142,7 +142,7 @@ export async function GET(request: Request) {
     let lineData: any[] = [];
     if (facturaIds.length > 0) {
       try {
-        lineData = await callOdooRPC<any[]>(
+        lineData = (await callOdooRPC<any[]>(
           "account.move.line",
           "search_read",
           [
@@ -155,7 +155,7 @@ export async function GET(request: Request) {
           {
             fields: ["move_id", "product_id", "quantity", "price_subtotal"],
           },
-        );
+        )) ?? [];
       } catch (_) {}
     }
 
@@ -172,7 +172,7 @@ export async function GET(request: Request) {
           [allProductIds],
           { fields: ["id", "name"] },
         );
-        prods.forEach((p) => {
+        prods!.forEach((p) => {
           productMap[p.id] = p;
         });
       } catch (_) {}
@@ -315,7 +315,7 @@ export async function GET(request: Request) {
     }
     if (productoFilter) {
       filtradas = filtradas.filter((f) =>
-        f.productos.some((p) => p.nombre === productoFilter),
+        f.productos.some((p: any) => p.nombre === productoFilter),
       );
       Object.keys(clientesMap).forEach((k) => {
         const prods = clientesMap[k].productos;
@@ -407,7 +407,7 @@ export async function GET(request: Request) {
       { cantidad: number; monto: number }
     > = {};
     filtradas.forEach((f) => {
-      f.productos.forEach((p) => {
+      f.productos.forEach((p: any) => {
         if (!prodMapGlobal[p.nombre])
           prodMapGlobal[p.nombre] = { cantidad: 0, monto: 0 };
         prodMapGlobal[p.nombre].cantidad += p.cantidad;
@@ -450,7 +450,7 @@ export async function GET(request: Request) {
     const zonas = [...new Set(filtradas.map((f) => f.zona))].sort();
     const productos = [
       ...new Set(
-        filtradas.map((f) => f.productos.map((p) => p.nombre)).flat(),
+        filtradas.map((f) => f.productos.map((p: any) => p.nombre)).flat(),
       ),
     ].sort();
 

@@ -90,7 +90,7 @@
 //             className="text-sm border-none focus:ring-0"
 //             value={format(date?.to || new Date(), "yyyy-MM-dd")}
 //             onChange={(e) =>
-//               setDate((prev) => ({ ...prev, to: new Date(e.target.value) }))
+//               setDate((prev) => ({ from: prev?.from, to: new Date(e.target.value) }))
 //             }
 //           />
 //         </div>
@@ -532,7 +532,7 @@ export function GerenteOperacionesView() {
             className="text-sm border-none focus:ring-0"
             value={format(date?.to || new Date(), "yyyy-MM-dd")}
             onChange={(e) =>
-              setDate((prev) => ({ ...prev, to: new Date(e.target.value) }))
+              setDate((prev) => ({ from: prev?.from, to: new Date(e.target.value) }))
             }
           />
         </div>

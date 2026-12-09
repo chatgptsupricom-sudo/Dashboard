@@ -101,7 +101,7 @@ export default function ActivityView() {
           });
           mutate();
         }}
-        onEdit={(act) => {
+        onEdit={(act: any) => {
           setEditingActivity(act);
           setIsEditModalOpen(true);
         }}

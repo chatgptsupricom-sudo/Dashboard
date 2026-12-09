@@ -159,7 +159,7 @@ export async function POST(request: Request) {
       ]
     );
 
-    return NextResponse.json({ ok: true, id: result.rows.insertId });
+    return NextResponse.json({ ok: true, id: (result.rows as any).insertId });
   } catch (error) {
     console.error("POST /api/spiff/rules error:", error);
     return NextResponse.json({ error: "Error al crear regla" }, { status: 500 });

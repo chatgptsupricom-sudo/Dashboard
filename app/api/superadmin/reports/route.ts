@@ -150,7 +150,7 @@ export async function GET(req: NextRequest) {
       "PROMO",
     ];
 
-    const groupedByBrand = brandSales.reduce((acc: any, b: any) => {
+    const groupedByBrand = brandSales!.reduce((acc: any, b: any) => {
       // Protección
       if (!b.product_id || !b.product_id[1]) return acc;
 
@@ -184,21 +184,21 @@ export async function GET(req: NextRequest) {
     ]);
 
     // 3. Procesamiento y Ordenamiento
-    const totalRevenue = salesData.reduce(
+    const totalRevenue = salesData!.reduce(
       (acc, curr) => acc + (curr.amount_total || 0),
       0,
     );
-    const totalSellers = new Set(salesData.map((s) => s.invoice_user_id?.[0]))
+    const totalSellers = new Set(salesData!.map((s) => s.invoice_user_id?.[0]))
       .size;
-    const newClients = new Set(salesData.map((s) => s.partner_id?.[0])).size;
+    const newClients = new Set(salesData!.map((s) => s.partner_id?.[0])).size;
 
     // Ordenar Marcas por ventas (descendente)
-    const sortedBrands = brandSales
+    const sortedBrands = brandSales!
       .filter((b) => b.product_id)
       .sort((a, b) => b.price_subtotal - a.price_subtotal);
 
     // Ordenar Vendedores por monto (descendente)
-    const sortedSellers = sellerSales
+    const sortedSellers = sellerSales!
       .filter((s) => s.invoice_user_id)
       .sort((a, b) => b.amount_total - a.amount_total);
 
@@ -207,7 +207,7 @@ export async function GET(req: NextRequest) {
 
     // 1. Filtrar los productos (aplicando tu blacklist)
     // 1. Filtrar los productos (aplicando tu blacklist)
-    const filteredProducts = brandSales
+    const filteredProducts = brandSales!
       .filter((b) => {
         if (!b.product_id || !b.product_id[1]) return false;
         const productName = b.product_id[1].toUpperCase();

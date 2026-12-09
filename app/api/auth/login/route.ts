@@ -111,7 +111,7 @@ export async function POST(req: Request) {
           limit: 1,
         },
       );
-      userName = odooData.length > 0 ? odooData[0].name : "Usuario";
+      userName = odooData!.length > 0 ? odooData![0].name : "Usuario";
     }
 
     // 4. Normalización

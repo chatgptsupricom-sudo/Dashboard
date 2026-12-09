@@ -2,13 +2,15 @@
 
 import KanbanCard from "./KanbanCard";
 
-export default function KanbanBoard({
-  activities,
-  userRole,
-  onStatusChange,
-  onUpdateObservation,
-  onEdit,
-}) {
+interface KanbanBoardProps {
+  activities: any[];
+  userRole?: string;
+  onStatusChange: (id: string, status: string) => void | Promise<void>;
+  onUpdateObservation?: (id: string, observacion: string) => void | Promise<void>;
+  onEdit?: (act: any) => void;
+}
+
+export default function KanbanBoard({ activities, userRole, onStatusChange, onUpdateObservation, onEdit }: KanbanBoardProps) {
   const columns = [
     { id: "pending", label: "PENDIENTES", color: "bg-amber-500" },
     { id: "in-progress", label: "EN CURSO", color: "bg-blue-600" },

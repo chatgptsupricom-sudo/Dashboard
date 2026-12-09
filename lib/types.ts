@@ -695,13 +695,19 @@ export interface AuthUser {
 }
 
 // Token JWT
+/** Lo que lleva el token de sesión (lo firma POST /api/auth/login). */
 export interface JWTPayload {
-  userId: string;
+  /** id de users_config. */
+  sub: string;
+  /** Usuario de Odoo. */
+  uid: number;
   email: string;
-  role: UserRole;
+  /** Nombre del rol tal cual la tabla roles (se compara en minúsculas). */
+  role: string;
+  role_id: number;
   name: string;
-  odooId: number;
-  cids: number;
+  /** Sede (company_id de Odoo); null si el rol no tiene. */
+  cids: number | null;
   iat?: number;
   exp?: number;
 }

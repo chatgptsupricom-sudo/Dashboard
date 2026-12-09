@@ -92,6 +92,8 @@ export interface Lead {
   // UI Only / Temporary fields for KanbanBoard
   hasPassedContactado?: boolean;
   motivoCierre?: string;
+  /** Por qué se perdió (motivo_perdido), si se cerró como PERDIDO/ABANDONO. */
+  motivoPerdido?: string;
   rowNumber?: number;
   hasSecondPurchase?: boolean;
 }
@@ -104,6 +106,8 @@ export interface Column {
   borderClass: string;
   accentClass: string;
   textClass: string;
+  /** Color del estado en hex (de la configuración de estados). */
+  hexColor?: string;
 }
 
 export interface WebhookLog {

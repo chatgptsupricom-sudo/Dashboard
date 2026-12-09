@@ -163,7 +163,7 @@ export async function GET(request: NextRequest) {
 
     const allSellerIds = Array.from(
       new Set(
-        allClients
+        allClients!
           .map((c) => (c.user_id ? c.user_id[0] : null))
           .filter(Boolean),
       ),

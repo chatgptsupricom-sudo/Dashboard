@@ -9,15 +9,16 @@ Panel administrativo SUPRICOM. Next.js 16 (App Router) + TypeScript + MySQL + Od
 - `pnpm dev` → `node server.js` (servidor custom: arranca Next **y** Socket.io + cron). **NO** usar `next dev` ni `next start`; el arranque pasa siempre por `server.js`.
 - Producción: `pnpm build` y luego `pnpm start` (`NODE_ENV=production node server.js`).
 - Gestor de paquetes: **pnpm** (Dockerfile y docs usan pnpm; existen `package-lock.json` y `pnpm-lock.yaml` duplicados, ignorar el de npm). `pnpm-workspace.yaml` solo configura permisos de build, **no** es un monorepo.
-- Typecheck: `npx tsc --noEmit`. OJO: `next.config.mjs` tiene `typescript.ignoreBuildErrors: true`, así que `next build` NO valida tipos.
-- No hay suite de tests ni ESLint configurado (`eslint` no está en devDependencies → `npm run lint` falla). No inventar comandos de test/lint.
+- **`pnpm check`** = `tsc --noEmit` + todos los `scripts/check-*.cjs` (`scripts/check-todo.cjs`; `node scripts/check-todo.cjs binance` corre solo los que dicen "binance"). Correrlo antes de un PR. Los chequeos no usan la base ni Odoo: transpilan la lógica pura y la prueban; uno nuevo se llama `scripts/check-<algo>.cjs` y entra solo. `pnpm typecheck` = solo `tsc`.
+- **El build valida tipos** (dic-2026: `typescript.ignoreBuildErrors: false` en `next.config.mjs`, el repo quedó en 0 errores): un error de TypeScript rompe `pnpm build` y el deploy. No volver a apagarlo; corregir el error. Un `callOdooRPC<T>()` devuelve `T | null`.
+- No hay suite de tests aparte de esos chequeos ni ESLint (no está instalado; el script `lint` se quitó). No inventar comandos de test/lint.
 
 ## Arquitectura
 
 - **Todas** las páginas viven bajo `app/[locale]/...` (next-intl). `middleware.ts` hace routing i18n + verificación JWT (jose) + guard por rol.
 - Estructura espejo por rol/dominio: cada área (`adminleads`, `compras`, `vendedores`, `superadmin`, `gerente_venta`, `gerente_operaciones`, `recursos_humanos`, `dashboard`, `rma`, `cxc`…) suele tener su carpeta en `app/[locale]/`, sus endpoints en `app/api/`, sus componentes en `components/` y su lógica compartida en `lib/`. Al añadir una feature, seguir ese patrón de cuatro capas.
 - `components/ui` es shadcn/Radix (ver `components.json`); reutilizar esos primitivos en vez de crear nuevos.
-- i18n real: `i18n.config.ts` (rutas es/en, default `es`) + `i18n/request.ts` (conectado en `next.config.mjs`), traducciones en `messages/`. Los archivos raíz `next-intl.ts`, `intl.config.ts` y `next.intl.config.ts` están **obsoletos/sin usar**.
+- i18n: `i18n.config.ts` (rutas es/en, default `es`) + `i18n/request.ts` (conectado en `next.config.mjs`), traducciones en `messages/`.
 - Datos: MySQL vía pool en `lib/db.ts` (helper `query()` con `db.execute`). Odoo vía JSON-RPC en `lib/odoo.ts`.
 - Auth: `POST /api/auth/login` autentica contra Odoo (email+password), luego busca el rol en MySQL (`users_config` JOIN `roles`, tabla `sellers` para `activo`), emite cookie httpOnly `token` (JWT, 7 días).
 - **JWT library split**: `lib/jwt.ts` firma con `jsonwebtoken`; `middleware.ts` verifica con `jose`. Ambos deben compartir el mismo `JWT_SECRET`. Si cambias uno, cambia el otro.
@@ -133,6 +134,6 @@ Gotchas:
 
 ## Docs
 
-`SETUP.md` está **desactualizado** (describe Next 15, `proxy.ts` y auth solo-Odoo). No guiarse por él; confiar en el código. `sql/` tiene DDL de tablas (`kpi_targets`, `kpi_weekly_data`) — schema de referencia de la MySQL local. `AGENTS.md` es una copia vieja de este archivo para otros agentes; si cambia algo importante aquí, actualizarlo también.
+`SETUP.md` es la guía corta para arrancar en una máquina nueva. `sql/` tiene DDL de tablas — schema de referencia de la MySQL. `AGENTS.md` solo manda a leer este archivo (para agentes que buscan ese nombre): todo va aquí.
 
 Tooling en `.claude/`: hook PreToolUse que bloquea editar `package-lock.json` y `.env*`; skills `migracion-phpmyadmin` y `verificar-kpi-odoo`; agente `kpi-auditor` (correr tras tocar fórmulas de KPI/CxC).

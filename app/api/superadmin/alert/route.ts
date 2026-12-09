@@ -643,7 +643,7 @@ export async function GET(request: NextRequest) {
 
     // Calcular caída de ventas por producto (unidades + monto)
     function aggregateByProduct(
-      lines: any[],
+      lines: unknown,
     ): Record<number, { name: string; qty: number; amount: number }> {
       const map: Record<number, { name: string; qty: number; amount: number }> =
         {};
