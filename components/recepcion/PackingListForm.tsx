@@ -28,7 +28,14 @@ import { SUCURSALES, separarPrecintos, FACTURA_ESPECIAL_SIN_NUMERO } from "@/lib
 import { leerExcel } from "@/lib/recepcion/leerExcel";
 import { porBulto, type Conversion } from "@/lib/recepcion/unidades";
 import { puedeRepartirse } from "@/lib/recepcion/repartoSedes";
-import { diferenciasSku, lineasSinRenglon, normalizarSku, type DiferenciaSku, type LineaOc } from "@/lib/recepcion/skuOc";
+import {
+  diferenciasSku,
+  lineasSinRenglon,
+  normalizarSku,
+  type DiferenciaSku,
+  type EnOtraOc,
+  type LineaOc,
+} from "@/lib/recepcion/skuOc";
 import {
   Dialog,
   DialogContent,
@@ -135,6 +142,10 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
   const [alertaSkus, setAlertaSkus] = useState(false);
   // SKU de la OC elegido para cada renglon distinto (por su posicion).
   const [elecciones, setElecciones] = useState<Record<number, string>>({});
+  // En que otras OC de la sucursal estan los SKU que no estan en la elegida
+  // (por codigo). null = no se busco todavia.
+  const [otrasOcs, setOtrasOcs] = useState<Record<string, EnOtraOc[]> | null>(null);
+  const [buscandoOtras, setBuscandoOtras] = useState(false);
   const [observaciones, setObservaciones] = useState("");
   const [renglones, setRenglones] = useState<Renglon[]>([vacio()]);
   const [archivos, setArchivos] = useState<File[]>([]);
@@ -435,6 +446,31 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
     setAlertaSkus(true);
   };
 
+  // Con la alerta abierta: los SKU sin propuesta se buscan en las otras OC de
+  // la sucursal, para decir donde estan (otra orden, ya recibida, etc.).
+  const codigosSinPropuesta = diferencias
+    .filter((d) => !d.propuesta && d.codigo)
+    .map((d) => d.codigo)
+    .sort()
+    .join("\n");
+  useEffect(() => {
+    if (!alertaSkus || ocOdoo === "" || !codigosSinPropuesta) return;
+    let vivo = true;
+    setBuscandoOtras(true);
+    const codigos = encodeURIComponent(JSON.stringify(codigosSinPropuesta.split("\n")));
+    fetch(`/api/recepcion/odoo/ocs/${ocOdoo}/otras?cids=${cids}&codigos=${codigos}`)
+      .then((r) => r.json().then((j) => (r.ok ? j.otras || {} : {})))
+      .catch(() => ({}))
+      .then((otras) => {
+        if (!vivo) return;
+        setOtrasOcs(otras);
+        setBuscandoOtras(false);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [alertaSkus, ocOdoo, cids, codigosSinPropuesta]);
+
   // Despues de leer el archivo o de elegir la OC, cuando ya estan los
   // productos de la OC: si hay SKU distintos, la alerta.
   useEffect(() => {
@@ -568,7 +604,6 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
   const ocElegida = ocsOdoo?.find((o) => o.id === ocOdoo) || null;
   const nombreOc = ocElegida?.nombre || (ocOdoo !== "" ? `#${ocOdoo}` : "");
   const sinRenglon = lineasOc ? lineasSinRenglon(limpios.map((r) => ({ codigo: r.codigo, producto: r.producto })), lineasOc) : [];
-  const unidades = limpios.reduce((s, r) => s + (Number(r.cantidad_esperada) || 0), 0);
   const ultimo = PASOS.length - 1;
   const faltaAqui = paso === ultimo ? faltaParaGuardar : faltas[paso];
 
@@ -1084,20 +1119,20 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
                   t("resumen_falta")
                 )}
               </FilaResumen>
-              <FilaResumen
-                etiqueta={t("renglones")}
-                onCambiar={() => ir(3)}
-                cambiar={t("resumen_cambiar")}
-                falta={faltas[3].length > 0}
-              >
-                {t("resumen_productos", { count: limpios.length, unidades: unidades.toLocaleString("es-VE") })}
-                {diferencias.length > 0 ? (
-                  <span className="block text-xs text-red-700">{t("sku_oc_aviso_corto", { count: diferencias.length })}</span>
-                ) : (
-                  lineasOc && limpios.length > 0 && <span className="block text-xs text-emerald-700">{t("sku_oc_todos_ok", { oc: nombreOc })}</span>
-                )}
-              </FilaResumen>
             </dl>
+            <TablaRenglones
+              renglones={renglones}
+              lineasOc={lineasOc}
+              distintos={distintos}
+              estado={
+                diferencias.length > 0 ? (
+                  <span className="text-red-700">{t("sku_oc_aviso_corto", { count: diferencias.length })}</span>
+                ) : lineasOc && limpios.length > 0 ? (
+                  <span className="text-emerald-700">{t("sku_oc_todos_ok", { oc: nombreOc })}</span>
+                ) : null
+              }
+              onCambiar={() => ir(3)}
+            />
             <div>
               <label className={labelClases}>{t("observaciones")}</label>
               <textarea
@@ -1200,6 +1235,30 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
                   <p className="truncate text-slate-600" title={d.producto}>
                     {d.producto}
                   </p>
+                  {!d.propuesta && d.codigo && (
+                    <div className="mt-1 text-[11px] leading-snug">
+                      {buscandoOtras && !otrasOcs?.[d.codigo] ? (
+                        <span className="inline-flex items-center gap-1 text-slate-400">
+                          <Loader2 className="w-3 h-3 animate-spin" /> {t("sku_otra_oc_buscando")}
+                        </span>
+                      ) : otrasOcs?.[d.codigo]?.length ? (
+                        otrasOcs[d.codigo].map((o) => (
+                          <p key={`${o.oc_id}-${o.codigo}`} className="text-amber-800">
+                            {t("sku_otra_oc", { oc: o.oc, codigo: o.codigo })}{" "}
+                            <span className="font-semibold">
+                              {!o.confirmada
+                                ? t("sku_otra_oc_borrador")
+                                : o.pendiente > 0
+                                  ? t("sku_otra_oc_pendiente", { n: o.pendiente.toLocaleString("es-VE") })
+                                  : t("sku_otra_oc_recibida")}
+                            </span>
+                          </p>
+                        ))
+                      ) : (
+                        otrasOcs && <p className="text-slate-500">{t("sku_otra_oc_ninguna")}</p>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <select
                   value={elecciones[d.indice] || ""}
@@ -1298,5 +1357,129 @@ function FilaResumen({
         {cambiar}
       </button>
     </div>
+  );
+}
+
+/** Los productos del packing list tal como se van a enviar (paso Revisar y enviar). */
+function TablaRenglones({
+  renglones,
+  lineasOc,
+  distintos,
+  estado,
+  onCambiar,
+}: {
+  renglones: Renglon[];
+  lineasOc: LineaOc[] | null;
+  distintos: Set<number>;
+  estado: React.ReactNode;
+  onCambiar: () => void;
+}) {
+  const t = useTranslations("recepcion");
+  const filas = renglones
+    .map((r, i) => ({ r, i }))
+    .filter(({ r }) => r.producto.trim() || r.cantidad_esperada.trim() || r.codigo.trim());
+  const pendiente = new Map((lineasOc || []).map((l) => [normalizarSku(l.codigo), l.pendiente]));
+  const num = (v: string | number) => (v === "" || v == null ? "—" : Number(v).toLocaleString("es-VE"));
+  const totalUnidades = filas.reduce((s, { r }) => s + (Number(r.cantidad_esperada) || 0), 0);
+  const totalCajas = filas.reduce((s, { r }) => s + (Number(r.cajas_esperadas) || 0), 0);
+
+  return (
+    <section className="rounded-xl border border-slate-200 overflow-hidden">
+      <div className="flex items-start justify-between gap-3 px-4 py-3 bg-slate-50/70 border-b border-slate-200">
+        <div className="min-w-0 text-sm">
+          <p className="font-semibold text-slate-900">
+            {t("renglones")} ({filas.length})
+          </p>
+          {estado && <p className="text-xs">{estado}</p>}
+        </div>
+        <button
+          type="button"
+          onClick={onCambiar}
+          className="shrink-0 text-[12px] font-semibold text-[color:var(--portal-primary,#741DFE)] hover:opacity-80"
+        >
+          {t("resumen_cambiar")}
+        </button>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[640px] text-sm">
+          <thead>
+            <tr className="text-[10px] font-semibold uppercase tracking-wide text-slate-400 border-b border-slate-100">
+              <th className="px-4 py-2 text-left w-10">#</th>
+              <th className="px-2 py-2 text-left">{t("codigo")}</th>
+              <th className="px-2 py-2 text-left">{t("producto")}</th>
+              <th className="px-2 py-2 text-right">{t("cantidad")}</th>
+              <th className="px-2 py-2 text-right">{t("cajas")}</th>
+              <th className="px-4 py-2 text-right">{t("resumen_pendiente_oc")}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {filas.map(({ r, i }, n) => {
+              const enOc = pendiente.get(normalizarSku(r.codigo));
+              const especial = r.factura_aparte != null && Number(r.cantidad_aparte) > 0;
+              const cantidad = Number(r.cantidad_esperada) || 0;
+              return (
+                <tr key={i} className={cn("align-top", distintos.has(i) && "bg-red-50/60")}>
+                  <td className="px-4 py-2.5 text-xs text-slate-400 tabular-nums">{n + 1}</td>
+                  <td className={cn("px-2 py-2.5 font-mono text-xs whitespace-nowrap", distintos.has(i) ? "text-red-700" : "text-slate-800")}>
+                    {r.codigo.trim() || "—"}
+                  </td>
+                  <td className="px-2 py-2.5 text-slate-800">
+                    {r.producto || "—"}
+                    {especial && (
+                      <span className="block text-[11px] text-amber-800">
+                        {t("resumen_especial", {
+                          n: Number(r.cantidad_aparte).toLocaleString("es-VE"),
+                          factura:
+                            r.factura_aparte && r.factura_aparte !== FACTURA_ESPECIAL_SIN_NUMERO
+                              ? r.factura_aparte
+                              : t("resumen_sin_numero"),
+                        })}
+                      </span>
+                    )}
+                    {r.conversion && (
+                      <span className="block text-[11px] text-slate-500">
+                        {t(r.conversion.unidad === "hojas" ? "conversion_hojas" : "conversion_resmas", {
+                          original: r.conversion.cantidad.toLocaleString("es-VE"),
+                          bultos: cantidad.toLocaleString("es-VE"),
+                          por_bulto: porBulto(r.conversion.unidad).toLocaleString("es-VE"),
+                        })}
+                      </span>
+                    )}
+                    {r.reparto && r.reparto.length > 0 && (
+                      <span className="block text-[11px] text-slate-500">
+                        {t("reparto_linea", {
+                          lista: r.reparto.map((x) => `${x.contenedor}: ${x.cantidad.toLocaleString("es-VE")}`).join(" · "),
+                        })}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-2 py-2.5 text-right tabular-nums font-semibold text-slate-900">{num(r.cantidad_esperada)}</td>
+                  <td className="px-2 py-2.5 text-right tabular-nums text-slate-700">{num(r.cajas_esperadas)}</td>
+                  <td
+                    className={cn(
+                      "px-4 py-2.5 text-right tabular-nums",
+                      enOc == null ? "text-slate-400" : cantidad > enOc ? "text-amber-700 font-semibold" : "text-slate-700",
+                    )}
+                    title={enOc != null && cantidad > enOc ? t("resumen_mas_que_oc") : undefined}
+                  >
+                    {enOc == null ? "—" : enOc.toLocaleString("es-VE")}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+          <tfoot>
+            <tr className="border-t border-slate-200 bg-slate-50/70 font-semibold text-slate-900">
+              <td className="px-4 py-2.5" colSpan={3}>
+                {t("resumen_total")}
+              </td>
+              <td className="px-2 py-2.5 text-right tabular-nums">{totalUnidades.toLocaleString("es-VE")}</td>
+              <td className="px-2 py-2.5 text-right tabular-nums">{totalCajas ? totalCajas.toLocaleString("es-VE") : "—"}</td>
+              <td />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    </section>
   );
 }
