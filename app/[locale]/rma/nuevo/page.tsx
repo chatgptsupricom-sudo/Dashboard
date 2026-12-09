@@ -10,7 +10,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useAuthStore } from "@/lib/stores/auth.store";
-import { conSede, useSedeRma } from "@/components/rma/SedeRma";
+import { conSede, useSedeRma, useSedeRmaStore } from "@/components/rma/SedeRma";
 import { NOMBRES_SUCURSAL } from "@/lib/servicio-tecnico/sucursales";
 
 interface OdooProduct {
@@ -189,12 +189,12 @@ export default function RmaNuevoPage() {
   // Antes se llenaba sola con la última factura de Odoo que tuviera el
   // producto (de cualquier cliente) y no se podía cambiar: una venta de
   // Smartbit nunca salía. Ahora se escribe y se busca como en el portal.
-  const validarFactura = async (numero = form.invoice_number) => {
+  const validarFactura = async (numero = form.invoice_number, sedeForzada: number | null = null) => {
     const limpio = numero.trim();
     if (!limpio) return;
     setValidando(true);
     try {
-      const res = await fetch(conSede(`/api/rma/factura?numero=${encodeURIComponent(limpio)}`, sede));
+      const res = await fetch(conSede(`/api/rma/factura?numero=${encodeURIComponent(limpio)}`, sedeForzada ?? sede));
       const data = await res.json();
       setValidacion(res.ok ? data : { estado: "error", error: data.error || "No se pudo buscar la factura." });
     } catch {
@@ -203,6 +203,43 @@ export default function RmaNuevoPage() {
       setValidando(false);
     }
   };
+
+  // Desde Buscar Factura («Crear caso»): /rma/nuevo?factura=&serial=&sede=&cliente=
+  // llena el formulario, busca la factura y elige el equipo de ese serial.
+  const setSedeRma = useSedeRmaStore((s) => s.setCompanyId);
+  const serialPendiente = useRef("");
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const factura = (q.get("factura") || "").trim();
+    const serial = (q.get("serial") || "").trim();
+    const cliente = (q.get("cliente") || "").trim();
+    const sedeQ = Number(q.get("sede")) || null;
+    if (!factura && !serial) return;
+    setForm((prev) => ({
+      ...prev,
+      invoice_number: factura || prev.invoice_number,
+      serial_quantity: serial || prev.serial_quantity,
+      client_name: cliente || prev.client_name,
+    }));
+    if (serial) setHasSerial("yes");
+    // Al SuperAdmin el caso le queda en la sede de la venta.
+    if (sedeQ && String(user?.role || "").toLowerCase().trim() === "superadmin") setSedeRma(sedeQ);
+    if (factura) {
+      serialPendiente.current = serial;
+      validarFactura(factura, sedeQ);
+    }
+    // Solo al abrir la pantalla.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const pendiente = serialPendiente.current;
+    if (!pendiente || validacion?.estado !== "ok") return;
+    serialPendiente.current = "";
+    const item = validacion.items.find((i) => i.serial && mismoSerial(i.serial, pendiente));
+    if (item) usarItem(item, validacion.factura, validacion.cliente);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [validacion]);
 
   const usarItem = (item: ItemFacturaRma, factura: ResumenFactura, cliente: string) => {
     setForm((prev) => ({

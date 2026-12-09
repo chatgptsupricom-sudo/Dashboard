@@ -5,7 +5,10 @@ import { fechaCorta } from "@/lib/fecha";
 import { NOMBRES_SUCURSAL } from "@/lib/servicio-tecnico/sucursales";
 import { AlertTriangle, CheckCircle2, FileSearch, HelpCircle, Loader2, Search, Undo2, XCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { useParams } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
+import type { CasoDelSerial, ReportePortal } from "@/lib/rma/reportePortal";
+import { Conclusion, FotoEtiqueta, LecturaFoto, type LecturaEtiqueta } from "@/components/rma/AsistenteSerial";
 
 /**
  * Buscar Factura (rol RMA): valida si un equipo se compró en la empresa.
@@ -76,6 +79,10 @@ type Respuesta = {
   serialSmartbit: (ResultadoSerial & { garantia: Garantia | null; cargado: boolean }) | null;
   enFactura: boolean | null;
   compras: { compras: Compra[]; productosOdoo: string[] } | null;
+  /** Con qué sede, factura y RIF lo acepta el portal de servicio técnico. */
+  portal: ReportePortal | null;
+  /** Casos de RMA que ya tienen el serial buscado, de cualquier factura. */
+  casosSerial: CasoDelSerial[] | null;
 };
 
 const comparable = (s: string) => s.trim().toUpperCase();
@@ -105,6 +112,11 @@ export function BuscarFactura() {
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState("");
   const [res, setRes] = useState<Respuesta | null>(null);
+  // El serial de la última búsqueda (el campo se puede seguir editando).
+  const [serialBuscado, setSerialBuscado] = useState("");
+  const [lectura, setLectura] = useState<LecturaEtiqueta | null>(null);
+  const params = useParams();
+  const locale = (params?.locale as string) || "es";
 
   async function buscar(sedeElegida = sede, campos = { factura, serial, producto, cliente }) {
     if (!campos.factura.trim() && !campos.serial.trim() && !campos.producto.trim() && !campos.cliente.trim()) {
@@ -128,6 +140,7 @@ export function BuscarFactura() {
         setError(json.error || t("error"));
       } else {
         setRes(json);
+        setSerialBuscado(campos.serial.trim());
       }
     } catch {
       setRes(null);
@@ -156,6 +169,20 @@ export function BuscarFactura() {
     setCliente("");
     setSede(v);
     buscar(v, campos);
+  };
+
+  // Foto de la etiqueta: el serial leído reemplaza la búsqueda.
+  const buscarSerialLeido = (nuevo: string) => {
+    setSerial(nuevo);
+    setFactura("");
+    setProducto("");
+    setCliente("");
+    buscar(sede, { factura: "", serial: nuevo, producto: "", cliente: "" });
+  };
+  const alLeer = (l: LecturaEtiqueta) => {
+    setLectura(l);
+    if (l.serial) buscarSerialLeido(l.serial);
+    else if (l.modelo) setProducto(l.modelo);
   };
 
   const s = res?.serial;
@@ -222,6 +249,9 @@ export function BuscarFactura() {
       </form>
       <p className="-mt-3 px-1 text-xs text-slate-500">{t("ayuda")}</p>
 
+      <FotoEtiqueta onLeido={alLeer} disabled={cargando} />
+      {lectura && <LecturaFoto l={lectura} onSerial={buscarSerialLeido} />}
+
       {error && <div className="rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
 
       {cargando && (
@@ -229,6 +259,19 @@ export function BuscarFactura() {
           <Loader2 className="w-5 h-5 animate-spin" />
           {t("buscando")}
         </div>
+      )}
+
+      {!cargando && res && (
+        <Conclusion
+          serial={serialBuscado}
+          odoo={s}
+          smartbit={ss}
+          garantiaSmartbit={ss?.garantia}
+          smartbitCargado={ss ? ss.cargado : true}
+          portal={res.portal}
+          casos={res.casosSerial}
+          locale={locale}
+        />
       )}
 
       {/* Si el serial no está en Odoo pero sí se vendió en Smartbit, la tarjeta de Odoo no dice nada útil. */}
