@@ -3,14 +3,32 @@
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, FileSpreadsheet, FileText, Loader2, Plus, Send, Trash2, Upload, X } from "lucide-react";
+import {
+  AlertCircle,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  Container,
+  FileSpreadsheet,
+  FileText,
+  FileUp,
+  Loader2,
+  Package,
+  Plus,
+  Send,
+  ShoppingCart,
+  Trash2,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import { useAuthStore } from "@/lib/stores/auth.store";
 import { cn } from "@/lib/utils";
 import { SUCURSALES, separarPrecintos, FACTURA_ESPECIAL_SIN_NUMERO } from "@/lib/recepcion/flujo";
 import { leerExcel } from "@/lib/recepcion/leerExcel";
 import { porBulto, type Conversion } from "@/lib/recepcion/unidades";
 import { puedeRepartirse } from "@/lib/recepcion/repartoSedes";
-import { diferenciasSku, normalizarSku, type DiferenciaSku, type LineaOc } from "@/lib/recepcion/skuOc";
+import { diferenciasSku, lineasSinRenglon, normalizarSku, type DiferenciaSku, type LineaOc } from "@/lib/recepcion/skuOc";
 import {
   Dialog,
   DialogContent,
@@ -22,7 +40,6 @@ import {
 import {
   PageHeader,
   Card,
-  SectionTitle,
   BotonPrimario,
   BotonSecundario,
   inputClases,
@@ -30,14 +47,19 @@ import {
 } from "@/components/seguridad/mercancia-ui";
 
 /**
- * Compras carga el packing list (antes lo mandaba por correo a Almacen).
+ * Compras carga el packing list (antes lo mandaba por correo a Almacen), en
+ * cinco pasos para que se entienda que va primero:
  *
- * Los renglones se pueden sacar de dos lados, porque cada proveedor lo manda
- * distinto: leidos solos del archivo del packing list al subirlo (Excel en la
- * pantalla, PDF o foto con IA) o escritos a mano. Siempre quedan en la grilla
- * para revisarlos antes de guardar, con los SKU de la OC de Odoo
- * (lib/recepcion/skuOc.ts). El archivo original se adjunta igual, para que
- * Almacen lo pueda abrir.
+ *  1. Orden de compra de Odoo (obligatoria): contra ella se cruzan los SKU.
+ *  2. El archivo del packing list (Excel en la pantalla, PDF o foto con IA):
+ *     llena solo el numero, el proveedor, los contenedores y los productos.
+ *  3. Contenedores y precintos.
+ *  4. Productos: tienen que traer los SKU de la OC (lib/recepcion/skuOc.ts).
+ *  5. Revisar y enviar a Almacen.
+ *
+ * Se avanza con «Siguiente» cuando el paso esta completo; los pasos ya
+ * completos se abren desde la barra de arriba. El archivo original se adjunta
+ * igual, para que Almacen lo pueda abrir.
  */
 
 /** Cuanto trae cada contenedor de un renglon, cuando el packing list lo dice. */
@@ -60,6 +82,16 @@ type Renglon = {
 };
 /** OC de Odoo que espera mercancia (lib/recepcion/odoo.ts). */
 type OcOdoo = { id: number; nombre: string; proveedor: string; parcial: boolean };
+
+const PASOS = ["oc", "archivo", "contenedores", "productos", "revisar"] as const;
+type Paso = (typeof PASOS)[number];
+const ICONO_PASO: Record<Paso, LucideIcon> = {
+  oc: ShoppingCart,
+  archivo: FileUp,
+  contenedores: Container,
+  productos: Package,
+  revisar: ClipboardCheck,
+};
 
 const vacio = (): Renglon => ({ codigo: "", producto: "", cantidad_esperada: "", cajas_esperadas: "" });
 
@@ -124,6 +156,9 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
   const [cargando, setCargando] = useState(editando);
   const [leyendo, setLeyendo] = useState(false);
   const inputArchivo = useRef<HTMLInputElement>(null);
+  // Paso del asistente (indice de PASOS) y si se esta arrastrando un archivo.
+  const [paso, setPaso] = useState(editando ? PASOS.length - 1 : 0);
+  const [arrastrando, setArrastrando] = useState(false);
 
   // Edicion: se carga lo que hay.
   useEffect(() => {
@@ -418,29 +453,43 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
     setRenglones((p) => p.map((r, i) => (elecciones[i] ? { ...r, codigo: elecciones[i] } : r)));
     setAlertaSkus(false);
   };
-  const skusOk = ocOdoo !== "" && lineasOc !== null && diferencias.length === 0;
-  const listo =
-    proveedor.trim() &&
-    referencia.trim() &&
-    contenedoresOk &&
-    limpios.length > 0 &&
-    limpios.every((r) => r.producto.trim() && r.cantidad_esperada.trim() !== "" && Number(r.cantidad_esperada) >= 0) &&
-    !limpios.some(especialMal) &&
-    skusOk;
+  // Lo que falta en cada paso (el ultimo, revisar, no pide nada propio).
+  const renglonesOk = limpios.every(
+    (r) => r.producto.trim() && r.cantidad_esperada.trim() !== "" && Number(r.cantidad_esperada) >= 0,
+  );
+  const faltaOc: string[] = [];
+  if (ocOdoo === "") faltaOc.push(t("falta_pl_oc"));
+  else if (errorLineas) faltaOc.push(t("falta_pl_oc_error"));
+  else if (lineasOc === null) faltaOc.push(t("falta_pl_oc_cargando"));
+  const faltaArchivo: string[] = [];
+  if (!referencia.trim()) faltaArchivo.push(t("falta_pl_referencia"));
+  if (!proveedor.trim()) faltaArchivo.push(t("falta_pl_proveedor"));
+  const faltaContenedores: string[] = contenedoresOk ? [] : [t("falta_pl_contenedor")];
+  const faltaProductos: string[] = [];
+  if (limpios.length === 0) faltaProductos.push(t("falta_pl_renglones"));
+  else if (!renglonesOk) faltaProductos.push(t("falta_pl_renglon_incompleto"));
+  if (limpios.some(especialMal)) faltaProductos.push(t("falta_pl_especial"));
+  if (diferencias.length) faltaProductos.push(t("falta_pl_sku", { count: diferencias.length }));
+  const faltas: string[][] = [faltaOc, faltaArchivo, faltaContenedores, faltaProductos, []];
+  const faltaParaGuardar = faltas.flat();
+  const listo = faltaParaGuardar.length === 0;
+  // Un paso se abre si los anteriores estan completos.
+  const primeroIncompleto = faltas.findIndex((f) => f.length > 0);
+  const alcanzable = (i: number) => primeroIncompleto === -1 || i <= primeroIncompleto;
+  const ir = (i: number) => {
+    setPaso(Math.max(0, Math.min(PASOS.length - 1, i)));
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
-  const faltaParaGuardar: string[] = [];
-  if (!proveedor.trim()) faltaParaGuardar.push(t("falta_pl_proveedor"));
-  if (!referencia.trim()) faltaParaGuardar.push(t("falta_pl_referencia"));
-  if (!contenedoresOk) faltaParaGuardar.push(t("falta_pl_contenedor"));
-  if (limpios.length === 0) faltaParaGuardar.push(t("falta_pl_renglones"));
-  else if (!limpios.every((r) => r.producto.trim() && r.cantidad_esperada.trim() !== "" && Number(r.cantidad_esperada) >= 0)) {
-    faltaParaGuardar.push(t("falta_pl_renglon_incompleto"));
-  }
-  if (limpios.some(especialMal)) faltaParaGuardar.push(t("falta_pl_especial"));
-  if (ocOdoo === "") faltaParaGuardar.push(t("falta_pl_oc"));
-  else if (errorLineas) faltaParaGuardar.push(t("falta_pl_oc_error"));
-  else if (lineasOc === null) faltaParaGuardar.push(t("falta_pl_oc_cargando"));
-  else if (diferencias.length) faltaParaGuardar.push(t("falta_pl_sku", { count: diferencias.length }));
+  /** Archivos del packing list (elegidos o soltados): se adjuntan y el primero se lee. */
+  const recibirArchivos = (fs: File[]) => {
+    const validos = fs.filter((f) => /\.(pdf|xlsx|xls)$/i.test(f.name) || f.type.startsWith("image/"));
+    if (!validos.length) return;
+    setArchivos((p) => [...p, ...validos.filter((f) => !p.some((x) => x.name === f.name))]);
+    const paraLeer = validos[0];
+    if (esExcel(paraLeer)) void importarExcel(paraLeer);
+    else void leerDocumento(paraLeer);
+  };
 
   const guardar = async () => {
     setError(null);
@@ -516,170 +565,230 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
     );
   }
 
+  const ocElegida = ocsOdoo?.find((o) => o.id === ocOdoo) || null;
+  const nombreOc = ocElegida?.nombre || (ocOdoo !== "" ? `#${ocOdoo}` : "");
+  const sinRenglon = lineasOc ? lineasSinRenglon(limpios.map((r) => ({ codigo: r.codigo, producto: r.producto })), lineasOc) : [];
+  const unidades = limpios.reduce((s, r) => s + (Number(r.cantidad_esperada) || 0), 0);
+  const ultimo = PASOS.length - 1;
+  const faltaAqui = paso === ultimo ? faltaParaGuardar : faltas[paso];
+
   return (
     <div className="min-h-screen bg-slate-50 font-sans">
       <PageHeader titulo={editando ? t("editar") : t("nuevo")} volverA={editando ? `${base}/${id}` : base} />
 
-      <main className="max-w-4xl mx-auto px-4 sm:px-6 pt-8 space-y-4">
-        <Card className="space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <main className="max-w-4xl mx-auto px-4 sm:px-6 pt-6 space-y-4">
+        {/* Avance: cada paso se puede abrir si los anteriores estan completos. */}
+        <nav aria-label={t("paso_de", { n: paso + 1, total: PASOS.length })} className="bg-white border border-slate-200/80 rounded-2xl px-3 py-4 sm:px-5">
+          <ol className="flex items-start">
+            {PASOS.map((p, i) => {
+              const actual = i === paso;
+              const completo = i !== ultimo && faltas[i].length === 0;
+              const puede = alcanzable(i);
+              const Icono = ICONO_PASO[p];
+              return (
+                <li key={p} className="flex-1 flex flex-col items-center relative min-w-0">
+                  {i > 0 && (
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "absolute top-[18px] right-1/2 w-full h-0.5 -z-0",
+                        alcanzable(i) && faltas[i - 1].length === 0 ? "bg-emerald-300" : "bg-slate-200",
+                      )}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => puede && ir(i)}
+                    disabled={!puede}
+                    aria-current={actual ? "step" : undefined}
+                    className={cn(
+                      "relative z-10 w-9 h-9 rounded-full flex items-center justify-center text-[13px] font-semibold border-2 transition-colors",
+                      actual
+                        ? "border-[color:var(--portal-primary,#741DFE)] bg-[color:var(--portal-primary,#741DFE)] text-white shadow-[0_0_0_4px_rgba(116,29,254,0.12)]"
+                        : completo
+                          ? "border-emerald-500 bg-emerald-500 text-white"
+                          : puede
+                            ? "border-slate-300 bg-white text-slate-600 hover:border-slate-400"
+                            : "border-slate-200 bg-white text-slate-300 cursor-not-allowed",
+                    )}
+                  >
+                    {completo && !actual ? <Check className="w-4 h-4" /> : <Icono className="w-4 h-4" />}
+                  </button>
+                  <span
+                    className={cn(
+                      "hidden sm:block mt-2 px-1 text-center text-[12px] leading-tight",
+                      actual ? "font-semibold text-slate-900" : puede ? "text-slate-600" : "text-slate-400",
+                    )}
+                  >
+                    {t(`paso_${p}`)}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="sm:hidden mt-3 text-center text-[12px] text-slate-500">
+            {t("paso_de", { n: paso + 1, total: PASOS.length })} · <span className="font-semibold text-slate-800">{t(`paso_${PASOS[paso]}`)}</span>
+          </p>
+        </nav>
+
+        {/* 1. Orden de compra */}
+        {PASOS[paso] === "oc" && (
+          <Card className="space-y-5">
+            <EncabezadoPaso n={1} titulo={t("paso_oc")} ayuda={t("paso_oc_ayuda")} />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className={labelClases}>{t("sucursal")} *</label>
+                <select
+                  value={cids}
+                  onChange={(e) => {
+                    setCids(Number(e.target.value));
+                    // La OC es de la sucursal: con otra, hay que volver a elegirla.
+                    setOcOdoo("");
+                  }}
+                  className={inputClases}
+                >
+                  {SUCURSALES.map((s) => (
+                    <option key={s.cids} value={s.cids}>
+                      {s.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={labelClases}>{t("fecha_estimada")}</label>
+                <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={inputClases} />
+              </div>
+            </div>
             <div>
-              <label className={labelClases}>{t("sucursal")} *</label>
+              <label className={labelClases}>{t("oc_odoo")} *</label>
               <select
-                value={cids}
+                value={ocOdoo}
                 onChange={(e) => {
-                  setCids(Number(e.target.value));
-                  // La OC es de la sucursal: con otra, hay que volver a elegirla.
-                  setOcOdoo("");
+                  const nueva = e.target.value ? Number(e.target.value) : "";
+                  setOcOdoo(nueva);
+                  setRevisarSkus(true);
+                  // El proveedor de la OC, si todavia no se escribio uno.
+                  const oc = ocsOdoo?.find((o) => o.id === nueva);
+                  if (oc && !proveedor.trim()) setProveedor(oc.proveedor);
                 }}
-                className={inputClases}
+                className={cn(inputClases, "h-12 text-[15px]", ocOdoo === "" && ocsOdoo !== null && "border-amber-300 bg-amber-50/40")}
+                disabled={ocsOdoo === null}
               >
-                {SUCURSALES.map((s) => (
-                  <option key={s.cids} value={s.cids}>{s.nombre}</option>
+                <option value="">{ocsOdoo === null ? t("oc_odoo_cargando") : t("oc_odoo_elegir")}</option>
+                {/* La elegida antes puede ya no estar pendiente: se deja a la vista. */}
+                {ocOdoo !== "" && ocsOdoo && !ocsOdoo.some((o) => o.id === ocOdoo) && <option value={ocOdoo}>#{ocOdoo}</option>}
+                {(ocsOdoo || []).map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.nombre} — {o.proveedor}
+                    {o.parcial ? ` (${t("oc_odoo_parcial")})` : ""}
+                  </option>
                 ))}
               </select>
-              {repartible ? (
-                <label className="mt-2 flex items-start gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={repartirSedes}
-                    onChange={(e) => {
-                      casillaTocada.current = true;
-                      setRepartirSedes(e.target.checked);
-                      setRepartoConocido(true);
-                    }}
-                    className="mt-0.5 w-4 h-4 shrink-0 rounded border-slate-300"
-                  />
-                  <span className="min-w-0">
-                    <span className="block text-[13px] font-semibold text-slate-700">{tRs("form_check")}</span>
-                    <span className="block text-xs text-slate-500">{tRs("form_ayuda")}</span>
-                  </span>
-                </label>
-              ) : (
-                repartirSedes && <p className="mt-2 text-xs text-amber-700">{tRs("form_no_aplica")}</p>
-              )}
+              <p className="mt-1.5 text-xs text-slate-500">{t("oc_odoo_ayuda")}</p>
+              {ocsOdoo !== null && ocsOdoo.length === 0 && <p className="mt-1.5 text-xs text-amber-700">{t("oc_odoo_vacia")}</p>}
             </div>
-            <div>
-              <label className={labelClases}>{t("fecha_estimada")}</label>
-              <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} className={inputClases} />
-            </div>
-            <div>
-              <label className={labelClases}>{t("proveedor")} *</label>
-              <input value={proveedor} onChange={(e) => setProveedor(e.target.value.slice(0, 200))} className={inputClases} />
-            </div>
-            <div>
-              <label className={labelClases}>{t("referencia")} *</label>
-              <input value={referencia} onChange={(e) => setReferencia(e.target.value.slice(0, 100))} className={inputClases} />
-            </div>
-          </div>
-          <div>
-            <label className={labelClases}>{t("oc_odoo")} *</label>
-            <select
-              value={ocOdoo}
-              onChange={(e) => {
-                setOcOdoo(e.target.value ? Number(e.target.value) : "");
-                setRevisarSkus(true);
-              }}
-              className={cn(inputClases, ocOdoo === "" && ocsOdoo !== null && "border-amber-300 bg-amber-50/40")}
-              disabled={ocsOdoo === null}
-            >
-              <option value="">{ocsOdoo === null ? t("oc_odoo_cargando") : t("oc_odoo_elegir")}</option>
-              {/* La elegida antes puede ya no estar pendiente: se deja a la vista. */}
-              {ocOdoo !== "" && ocsOdoo && !ocsOdoo.some((o) => o.id === ocOdoo) && (
-                <option value={ocOdoo}>#{ocOdoo}</option>
-              )}
-              {(ocsOdoo || []).map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.nombre} — {o.proveedor}
-                  {o.parcial ? ` (${t("oc_odoo_parcial")})` : ""}
-                </option>
-              ))}
-            </select>
-            <p className="mt-1 text-xs text-slate-500">
-              {t("oc_odoo_ayuda")} {t("oc_odoo_obligatoria")}
-            </p>
-            {errorLineas && <p className="mt-1 text-xs text-red-600">{errorLineas}</p>}
-          </div>
-          <div>
-            <label className={labelClases}>{t("observaciones")}</label>
-            <textarea
-              value={observaciones}
-              onChange={(e) => setObservaciones(e.target.value.slice(0, 5000))}
-              className={`${inputClases} h-auto min-h-[72px] py-2.5`}
-            />
-          </div>
-        </Card>
 
-        {/* Contenedores: un packing list puede venir en varios, y cada uno se
-            recibe por separado en el almacen (pueden llegar en dias distintos). */}
-        <Card>
-          <SectionTitle>
-            {t("contenedores")} ({contLimpios.length})
-          </SectionTitle>
-          <p className="text-xs text-slate-500 -mt-1 mb-3">{t("contenedores_ayuda")}</p>
-          <div className="hidden sm:grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] gap-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400 pb-2 border-b border-slate-100">
-            <span>{t("contenedor")} *</span>
-            <span>{t("precintos_esperados")}</span>
-            <span />
-          </div>
-          <div className="divide-y divide-slate-50">
-            {contenedores.map((c, i) => (
-              <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] gap-2 py-2 items-center">
-                <input
-                  value={c.numero}
-                  onChange={(e) => cambiarCont(i, "numero", e.target.value.toUpperCase().slice(0, 50))}
-                  placeholder="MSKU1234567"
-                  aria-label={t("contenedor")}
-                  className={`${inputClases} h-10 font-mono text-xs`}
-                />
-                <input
-                  value={c.precintos}
-                  onChange={(e) => cambiarCont(i, "precintos", e.target.value.slice(0, 500))}
-                  placeholder={t("precintos_ph")}
-                  aria-label={t("precintos_esperados")}
-                  className={`${inputClases} h-10`}
-                />
-                <button
-                  type="button"
-                  onClick={() =>
-                    setContenedores((p) => (p.length > 1 ? p.filter((_, n) => n !== i) : [contVacio()]))
-                  }
-                  aria-label={t("quitar")}
-                  className="w-8 h-8 flex items-center justify-center text-slate-300 hover:text-red-600"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+            {ocOdoo !== "" && (
+              <div
+                className={cn(
+                  "flex items-start gap-3 rounded-xl border px-4 py-3",
+                  errorLineas ? "border-red-200 bg-red-50" : "border-violet-100 bg-violet-50/50",
+                )}
+              >
+                <span className="w-9 h-9 shrink-0 rounded-lg bg-white flex items-center justify-center text-[color:var(--portal-primary,#741DFE)]">
+                  <ShoppingCart className="w-[18px] h-[18px]" />
+                </span>
+                <div className="min-w-0 text-sm">
+                  <p className="font-semibold text-slate-900 truncate">
+                    {nombreOc}
+                    {ocElegida && <span className="font-normal text-slate-500"> · {ocElegida.proveedor}</span>}
+                  </p>
+                  {errorLineas ? (
+                    <p className="text-xs text-red-700">{errorLineas}</p>
+                  ) : lineasOc === null ? (
+                    <p className="inline-flex items-center gap-1.5 text-xs text-slate-500">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" /> {t("oc_cargando_productos")}
+                    </p>
+                  ) : (
+                    <p className="text-xs text-slate-600">
+                      {t("oc_resumen", {
+                        count: lineasOc.length,
+                        pendiente: lineasOc.reduce((s, l) => s + l.pendiente, 0).toLocaleString("es-VE"),
+                      })}
+                    </p>
+                  )}
+                </div>
               </div>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={() => setContenedores((p) => [...p, contVacio()])}
-            className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-[color:var(--portal-primary,#741DFE)] hover:opacity-80"
-          >
-            <Plus className="w-4 h-4" />
-            {t("agregar_contenedor")}
-          </button>
-        </Card>
-
-        {/* Archivo del packing list */}
-        <Card>
-          <SectionTitle>{t("archivo_pl")}</SectionTitle>
-          <div className="flex flex-wrap gap-2">
-            {existentes.map((a) => (
-              <Chip key={a.id} nombre={a.nombre || `#${a.id}`} href={`/api/recepcion/${id}/archivos/${a.id}`} onQuitar={() => void quitarExistente(a.id)} />
-            ))}
-            {archivos.map((f) => (
-              <Chip key={f.name} nombre={f.name} onQuitar={() => setArchivos((p) => p.filter((x) => x !== f))} />
-            ))}
-            <BotonSecundario icon={Upload} onClick={() => inputArchivo.current?.click()}>
-              {t("subir_archivo")}
-            </BotonSecundario>
-            {leyendo && (
-              <span className="inline-flex items-center gap-2 text-sm text-slate-500">
-                <Loader2 className="w-4 h-4 animate-spin" /> {t("documento_leyendo")}
-              </span>
             )}
+
+            {repartible ? (
+              <label className="flex items-start gap-3 rounded-xl border border-slate-200 px-4 py-3 cursor-pointer hover:bg-slate-50">
+                <input
+                  type="checkbox"
+                  checked={repartirSedes}
+                  onChange={(e) => {
+                    casillaTocada.current = true;
+                    setRepartirSedes(e.target.checked);
+                    setRepartoConocido(true);
+                  }}
+                  className="mt-0.5 w-4 h-4 shrink-0 rounded border-slate-300"
+                />
+                <span className="min-w-0">
+                  <span className="block text-[13px] font-semibold text-slate-700">{tRs("form_check")}</span>
+                  <span className="block text-xs text-slate-500">{tRs("form_ayuda")}</span>
+                </span>
+              </label>
+            ) : (
+              repartirSedes && <p className="text-xs text-amber-700">{tRs("form_no_aplica")}</p>
+            )}
+          </Card>
+        )}
+
+        {/* 2. Archivo del packing list, proveedor y numero */}
+        {PASOS[paso] === "archivo" && (
+          <Card className="space-y-5">
+            <EncabezadoPaso n={2} titulo={t("paso_archivo")} ayuda={t("paso_archivo_ayuda")} />
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => !leyendo && inputArchivo.current?.click()}
+              onKeyDown={(e) => {
+                if ((e.key === "Enter" || e.key === " ") && !leyendo) {
+                  e.preventDefault();
+                  inputArchivo.current?.click();
+                }
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setArrastrando(true);
+              }}
+              onDragLeave={() => setArrastrando(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setArrastrando(false);
+                if (!leyendo) recibirArchivos(Array.from(e.dataTransfer.files || []));
+              }}
+              className={cn(
+                "flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed px-4 py-10 text-center transition-colors",
+                leyendo ? "cursor-wait border-violet-200 bg-violet-50/40" : "cursor-pointer",
+                !leyendo && (arrastrando ? "border-[color:var(--portal-primary,#741DFE)] bg-violet-50" : "border-slate-200 hover:border-violet-300 hover:bg-slate-50"),
+              )}
+            >
+              {leyendo ? (
+                <>
+                  <Loader2 className="w-7 h-7 animate-spin text-[color:var(--portal-primary,#741DFE)]" />
+                  <p className="text-sm font-semibold text-slate-700">{t("documento_leyendo")}</p>
+                </>
+              ) : (
+                <>
+                  <span className="w-12 h-12 rounded-full bg-violet-50 flex items-center justify-center text-[color:var(--portal-primary,#741DFE)]">
+                    <FileUp className="w-6 h-6" />
+                  </span>
+                  <p className="text-sm font-semibold text-slate-800">{t("soltar_archivo")}</p>
+                  <p className="text-xs text-slate-500">{t("soltar_formatos")}</p>
+                </>
+              )}
+            </div>
             <input
               ref={inputArchivo}
               type="file"
@@ -688,183 +797,320 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
               className="hidden"
               onChange={(e) => {
                 const fs = Array.from(e.target.files || []);
-                setArchivos((p) => [...p, ...fs.filter((f) => !p.some((x) => x.name === f.name))]);
                 e.target.value = "";
-                // El archivo que se adjunta ES el packing list: se leen los
-                // renglones solos, sin tener que pedirlo aparte.
-                const paraLeer = fs[0];
-                if (paraLeer) {
-                  if (esExcel(paraLeer)) void importarExcel(paraLeer);
-                  else void leerDocumento(paraLeer);
-                }
+                recibirArchivos(fs);
               }}
             />
-          </div>
-        </Card>
-
-        {/* Renglones */}
-        <Card>
-          <SectionTitle>
-            {t("renglones")} ({limpios.length})
-          </SectionTitle>
-          {aviso && <p className="mb-3 text-sm text-emerald-700">{aviso}</p>}
-          {diferencias.length > 0 && (
-            <div className="mb-3 flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700">
-              <p className="flex min-w-0 flex-1 items-start gap-1.5">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-px" />
-                <span>{t("sku_oc_aviso", { count: diferencias.length })}</span>
-              </p>
-              <BotonSecundario onClick={abrirAlertaSkus} className="w-full sm:w-auto sm:shrink-0">
-                {t("sku_oc_revisar")}
-              </BotonSecundario>
-            </div>
-          )}
-
-          <div className="hidden sm:grid grid-cols-[7rem_minmax(0,1fr)_6rem_5rem_2rem] gap-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400 pb-2 border-b border-slate-100">
-            <span>{t("codigo")}</span>
-            <span>{t("producto")}</span>
-            <span className="text-right">{t("cantidad")}</span>
-            <span className="text-right">{t("cajas")}</span>
-            <span />
-          </div>
-          <div className="divide-y divide-slate-50">
-            {renglones.map((r, i) => (
-              <div
-                key={i}
-                className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] sm:grid-cols-[7rem_minmax(0,1fr)_6rem_5rem_2rem] gap-2 py-2 items-center border-b border-slate-100 last:border-0 sm:border-0"
-              >
-                <input
-                  value={r.codigo}
-                  onChange={(e) => cambiar(i, "codigo", e.target.value.slice(0, 100))}
-                  placeholder={t("codigo")}
-                  title={distintos.has(i) ? t("sku_oc_no_esta") : undefined}
-                  className={cn(
-                    inputClases,
-                    "h-10 font-mono text-xs col-span-3 sm:col-span-1",
-                    // cn (tailwind-merge): si no, el borde y el fondo base le ganan al rojo.
-                    distintos.has(i) && "border-red-400 bg-red-50 text-red-700",
-                  )}
-                />
-                <input
-                  value={r.producto}
-                  onChange={(e) => cambiar(i, "producto", e.target.value.slice(0, 300))}
-                  placeholder={t("producto")}
-                  className={`${inputClases} h-10 col-span-3 sm:col-span-1`}
-                />
-                <input
-                  type="number"
-                  inputMode="decimal"
-                  min={0}
-                  value={r.cantidad_esperada}
-                  onChange={(e) => cambiar(i, "cantidad_esperada", e.target.value)}
-                  placeholder={t("cantidad")}
-                  className={`${inputClases} h-10 text-right tabular-nums`}
-                />
-                <input
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  value={r.cajas_esperadas}
-                  onChange={(e) => cambiar(i, "cajas_esperadas", e.target.value)}
-                  placeholder={t("cajas")}
-                  className={`${inputClases} h-10 text-right tabular-nums`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setRenglones((p) => (p.length > 1 ? p.filter((_, n) => n !== i) : [vacio()]))}
-                  aria-label={t("quitar")}
-                  className="w-8 h-8 flex items-center justify-center text-slate-300 hover:text-red-600"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-                {/* Factura Especial de Caracas (compra directa): esas unidades no se reciben aca. */}
-                <div
-                  className={`col-span-full -mt-1 flex flex-wrap items-center gap-2 text-[11px] ${
-                    r.factura_aparte != null ? "rounded-lg bg-amber-50 px-2 py-1.5 text-amber-900" : "text-slate-500"
-                  }`}
-                >
-                  <label className="inline-flex items-center gap-1.5 font-medium cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={r.factura_aparte != null}
-                      onChange={(e) => marcarEspecial(i, e.target.checked)}
-                      className="w-4 h-4 rounded border-slate-300"
-                    />
-                    {t("especial_check")}
-                  </label>
-                  {r.factura_aparte != null && (
-                    <>
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        min={0}
-                        value={r.cantidad_aparte ?? ""}
-                        onChange={(e) => cambiarEspecial(i, "cantidad_aparte", e.target.value)}
-                        aria-label={t("especial_cantidad")}
-                        className={`h-8 w-20 px-2 rounded-lg border bg-white text-right tabular-nums ${
-                          especialMal(r) ? "border-red-300 bg-red-50" : "border-amber-300"
-                        }`}
-                      />
-                      <span>
-                        {t("especial_de", {
-                          total: Number(r.cantidad_esperada || 0).toLocaleString("es-VE"),
-                          sede: Math.max(0, Number(r.cantidad_esperada || 0) - (Number(r.cantidad_aparte) || 0)).toLocaleString("es-VE"),
-                        })}
-                      </span>
-                      <input
-                        value={r.factura_aparte === FACTURA_ESPECIAL_SIN_NUMERO ? "" : r.factura_aparte}
-                        onChange={(e) => cambiarEspecial(i, "factura_aparte", e.target.value.slice(0, 50).toUpperCase())}
-                        placeholder={t("especial_factura")}
-                        aria-label={t("especial_factura")}
-                        className="h-8 w-36 px-2 rounded-lg border border-amber-300 bg-white font-mono uppercase"
-                      />
-                    </>
-                  )}
-                </div>
-                {r.conversion && (
-                  <p className="col-span-full -mt-1 text-[11px] text-slate-500">
-                    {t(r.conversion.unidad === "hojas" ? "conversion_hojas" : "conversion_resmas", {
-                      original: r.conversion.cantidad.toLocaleString("es-VE"),
-                      bultos: Number(r.cantidad_esperada).toLocaleString("es-VE"),
-                      por_bulto: porBulto(r.conversion.unidad).toLocaleString("es-VE"),
-                    })}
-                    {!Number.isInteger(Number(r.cantidad_esperada)) && (
-                      <span className="text-amber-700"> — {t("conversion_no_entera")}</span>
-                    )}
-                  </p>
-                )}
-                {r.reparto && r.reparto.length > 0 && (() => {
-                  // Si cambio el numero de un contenedor, el reparto no se guarda.
-                  const llave = (v: string) => v.toUpperCase().replace(/[\s-]+/g, "");
-                  const hay = new Set(contLimpios.map((c) => llave(c.numero)));
-                  const coincide = r.reparto.every((x) => hay.has(llave(x.contenedor)));
-                  return (
-                    <p className={`col-span-full -mt-1 text-[11px] ${coincide ? "text-slate-500" : "text-amber-700"}`}>
-                      {t("reparto_linea", {
-                        lista: r.reparto
-                          .map((x) => `${x.contenedor}: ${x.cantidad.toLocaleString("es-VE")}`)
-                          .join(" · "),
-                      })}
-                      {!coincide && ` — ${t("reparto_no_coincide")}`}
-                    </p>
-                  );
-                })()}
+            {(existentes.length > 0 || archivos.length > 0) && (
+              <div className="flex flex-wrap gap-2">
+                {existentes.map((a) => (
+                  <Chip key={a.id} nombre={a.nombre || `#${a.id}`} href={`/api/recepcion/${id}/archivos/${a.id}`} onQuitar={() => void quitarExistente(a.id)} />
+                ))}
+                {archivos.map((f) => (
+                  <Chip key={f.name} nombre={f.name} onQuitar={() => setArchivos((p) => p.filter((x) => x !== f))} />
+                ))}
               </div>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={() => setRenglones((p) => [...p, vacio()])}
-            className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-[color:var(--portal-primary,#741DFE)] hover:opacity-80"
-          >
-            <Plus className="w-4 h-4" />
-            {t("agregar_renglon")}
-          </button>
-        </Card>
-
-        {error && (
-          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
+            )}
+            {aviso && (
+              <p className="flex items-start gap-1.5 rounded-xl bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">
+                <Check className="w-4 h-4 shrink-0 mt-px" />
+                {aviso}
+              </p>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className={labelClases}>{t("referencia")} *</label>
+                <input
+                  value={referencia}
+                  onChange={(e) => setReferencia(e.target.value.slice(0, 100))}
+                  className={cn(inputClases, "font-mono")}
+                />
+              </div>
+              <div>
+                <label className={labelClases}>{t("proveedor")} *</label>
+                <input value={proveedor} onChange={(e) => setProveedor(e.target.value.slice(0, 200))} className={inputClases} />
+              </div>
+            </div>
+          </Card>
         )}
+
+        {/* 3. Contenedores: cada uno se recibe por separado (pueden llegar en dias distintos). */}
+        {PASOS[paso] === "contenedores" && (
+          <Card>
+            <EncabezadoPaso n={3} titulo={t("paso_contenedores")} ayuda={t("contenedores_ayuda")} />
+            <div className="mt-5 hidden sm:grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] gap-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400 pb-2 border-b border-slate-100">
+              <span>{t("contenedor")} *</span>
+              <span>{t("precintos_esperados")}</span>
+              <span />
+            </div>
+            <div className="divide-y divide-slate-50">
+              {contenedores.map((c, i) => (
+                <div key={i} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] gap-2 py-2 items-center">
+                  <input
+                    value={c.numero}
+                    onChange={(e) => cambiarCont(i, "numero", e.target.value.toUpperCase().slice(0, 50))}
+                    placeholder="MSKU1234567"
+                    aria-label={t("contenedor")}
+                    className={`${inputClases} h-10 font-mono text-xs`}
+                  />
+                  <input
+                    value={c.precintos}
+                    onChange={(e) => cambiarCont(i, "precintos", e.target.value.slice(0, 500))}
+                    placeholder={t("precintos_ph")}
+                    aria-label={t("precintos_esperados")}
+                    className={`${inputClases} h-10`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setContenedores((p) => (p.length > 1 ? p.filter((_, n) => n !== i) : [contVacio()]))}
+                    aria-label={t("quitar")}
+                    className="w-8 h-8 flex items-center justify-center text-slate-300 hover:text-red-600"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setContenedores((p) => [...p, contVacio()])}
+              className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-[color:var(--portal-primary,#741DFE)] hover:opacity-80"
+            >
+              <Plus className="w-4 h-4" />
+              {t("agregar_contenedor")}
+            </button>
+          </Card>
+        )}
+
+        {/* 4. Productos, con los SKU de la OC */}
+        {PASOS[paso] === "productos" && (
+          <Card>
+            <EncabezadoPaso n={4} titulo={t("paso_productos")} ayuda={t("paso_productos_ayuda")} />
+            <div className="mt-5 space-y-2">
+              {diferencias.length > 0 ? (
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700">
+                  <p className="flex min-w-0 flex-1 items-start gap-1.5">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-px" />
+                    <span>{t("sku_oc_aviso", { count: diferencias.length })}</span>
+                  </p>
+                  <BotonSecundario onClick={abrirAlertaSkus} className="w-full sm:w-auto sm:shrink-0">
+                    {t("sku_oc_revisar")}
+                  </BotonSecundario>
+                </div>
+              ) : lineasOc && limpios.length > 0 ? (
+                <p className="flex items-start gap-1.5 rounded-xl bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">
+                  <Check className="w-4 h-4 shrink-0 mt-px" />
+                  {t("sku_oc_todos_ok", { oc: nombreOc })}
+                </p>
+              ) : null}
+              {sinRenglon.length > 0 && limpios.length > 0 && (
+                <p className="text-xs text-slate-500">{t("oc_sin_renglon", { count: sinRenglon.length })}</p>
+              )}
+            </div>
+
+            <div className="mt-4 hidden sm:grid grid-cols-[7rem_minmax(0,1fr)_6rem_5rem_2rem] gap-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400 pb-2 border-b border-slate-100">
+              <span>{t("codigo")}</span>
+              <span>{t("producto")}</span>
+              <span className="text-right">{t("cantidad")}</span>
+              <span className="text-right">{t("cajas")}</span>
+              <span />
+            </div>
+            <div className="divide-y divide-slate-50">
+              {renglones.map((r, i) => (
+                <div
+                  key={i}
+                  className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2rem] sm:grid-cols-[7rem_minmax(0,1fr)_6rem_5rem_2rem] gap-2 py-2 items-center border-b border-slate-100 last:border-0 sm:border-0"
+                >
+                  <input
+                    value={r.codigo}
+                    onChange={(e) => cambiar(i, "codigo", e.target.value.slice(0, 100))}
+                    placeholder={t("codigo")}
+                    title={distintos.has(i) ? t("sku_oc_no_esta") : undefined}
+                    className={cn(
+                      inputClases,
+                      "h-10 font-mono text-xs col-span-3 sm:col-span-1",
+                      // cn (tailwind-merge): si no, el borde y el fondo base le ganan al rojo.
+                      distintos.has(i) && "border-red-400 bg-red-50 text-red-700",
+                    )}
+                  />
+                  <input
+                    value={r.producto}
+                    onChange={(e) => cambiar(i, "producto", e.target.value.slice(0, 300))}
+                    placeholder={t("producto")}
+                    className={`${inputClases} h-10 col-span-3 sm:col-span-1`}
+                  />
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0}
+                    value={r.cantidad_esperada}
+                    onChange={(e) => cambiar(i, "cantidad_esperada", e.target.value)}
+                    placeholder={t("cantidad")}
+                    className={`${inputClases} h-10 text-right tabular-nums`}
+                  />
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    value={r.cajas_esperadas}
+                    onChange={(e) => cambiar(i, "cajas_esperadas", e.target.value)}
+                    placeholder={t("cajas")}
+                    className={`${inputClases} h-10 text-right tabular-nums`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setRenglones((p) => (p.length > 1 ? p.filter((_, n) => n !== i) : [vacio()]))}
+                    aria-label={t("quitar")}
+                    className="w-8 h-8 flex items-center justify-center text-slate-300 hover:text-red-600"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                  {/* Factura Especial de Caracas (compra directa): esas unidades no se reciben aca. */}
+                  <div
+                    className={`col-span-full -mt-1 flex flex-wrap items-center gap-2 text-[11px] ${
+                      r.factura_aparte != null ? "rounded-lg bg-amber-50 px-2 py-1.5 text-amber-900" : "text-slate-500"
+                    }`}
+                  >
+                    <label className="inline-flex items-center gap-1.5 font-medium cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={r.factura_aparte != null}
+                        onChange={(e) => marcarEspecial(i, e.target.checked)}
+                        className="w-4 h-4 rounded border-slate-300"
+                      />
+                      {t("especial_check")}
+                    </label>
+                    {r.factura_aparte != null && (
+                      <>
+                        <input
+                          type="number"
+                          inputMode="decimal"
+                          min={0}
+                          value={r.cantidad_aparte ?? ""}
+                          onChange={(e) => cambiarEspecial(i, "cantidad_aparte", e.target.value)}
+                          aria-label={t("especial_cantidad")}
+                          className={`h-8 w-20 px-2 rounded-lg border bg-white text-right tabular-nums ${
+                            especialMal(r) ? "border-red-300 bg-red-50" : "border-amber-300"
+                          }`}
+                        />
+                        <span>
+                          {t("especial_de", {
+                            total: Number(r.cantidad_esperada || 0).toLocaleString("es-VE"),
+                            sede: Math.max(0, Number(r.cantidad_esperada || 0) - (Number(r.cantidad_aparte) || 0)).toLocaleString("es-VE"),
+                          })}
+                        </span>
+                        <input
+                          value={r.factura_aparte === FACTURA_ESPECIAL_SIN_NUMERO ? "" : r.factura_aparte}
+                          onChange={(e) => cambiarEspecial(i, "factura_aparte", e.target.value.slice(0, 50).toUpperCase())}
+                          placeholder={t("especial_factura")}
+                          aria-label={t("especial_factura")}
+                          className="h-8 w-36 px-2 rounded-lg border border-amber-300 bg-white font-mono uppercase"
+                        />
+                      </>
+                    )}
+                  </div>
+                  {r.conversion && (
+                    <p className="col-span-full -mt-1 text-[11px] text-slate-500">
+                      {t(r.conversion.unidad === "hojas" ? "conversion_hojas" : "conversion_resmas", {
+                        original: r.conversion.cantidad.toLocaleString("es-VE"),
+                        bultos: Number(r.cantidad_esperada).toLocaleString("es-VE"),
+                        por_bulto: porBulto(r.conversion.unidad).toLocaleString("es-VE"),
+                      })}
+                      {!Number.isInteger(Number(r.cantidad_esperada)) && (
+                        <span className="text-amber-700"> — {t("conversion_no_entera")}</span>
+                      )}
+                    </p>
+                  )}
+                  {r.reparto && r.reparto.length > 0 && (() => {
+                    // Si cambio el numero de un contenedor, el reparto no se guarda.
+                    const llave = (v: string) => v.toUpperCase().replace(/[\s-]+/g, "");
+                    const hay = new Set(contLimpios.map((c) => llave(c.numero)));
+                    const coincide = r.reparto.every((x) => hay.has(llave(x.contenedor)));
+                    return (
+                      <p className={`col-span-full -mt-1 text-[11px] ${coincide ? "text-slate-500" : "text-amber-700"}`}>
+                        {t("reparto_linea", {
+                          lista: r.reparto.map((x) => `${x.contenedor}: ${x.cantidad.toLocaleString("es-VE")}`).join(" · "),
+                        })}
+                        {!coincide && ` — ${t("reparto_no_coincide")}`}
+                      </p>
+                    );
+                  })()}
+                </div>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setRenglones((p) => [...p, vacio()])}
+              className="mt-3 inline-flex items-center gap-1.5 text-[13px] font-semibold text-[color:var(--portal-primary,#741DFE)] hover:opacity-80"
+            >
+              <Plus className="w-4 h-4" />
+              {t("agregar_renglon")}
+            </button>
+          </Card>
+        )}
+
+        {/* 5. Revisar y enviar */}
+        {PASOS[paso] === "revisar" && (
+          <Card className="space-y-5">
+            <EncabezadoPaso n={5} titulo={t("paso_revisar")} ayuda={t("paso_revisar_ayuda")} />
+            <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+              <FilaResumen etiqueta={t("sucursal")} onCambiar={() => ir(0)} cambiar={t("resumen_cambiar")}>
+                {SUCURSALES.find((s) => s.cids === cids)?.nombre}
+                {repartible && (
+                  <span className="block text-xs text-slate-500">
+                    {tRs("form_check")}: {repartirSedes ? t("resumen_si") : t("resumen_no")}
+                  </span>
+                )}
+              </FilaResumen>
+              <FilaResumen etiqueta={t("oc_odoo")} onCambiar={() => ir(0)} cambiar={t("resumen_cambiar")} falta={ocOdoo === ""}>
+                {nombreOc || t("resumen_falta")}
+              </FilaResumen>
+              <FilaResumen etiqueta={t("fecha_estimada")} onCambiar={() => ir(0)} cambiar={t("resumen_cambiar")}>
+                {fecha ? new Date(`${fecha}T12:00:00`).toLocaleDateString("es-VE") : t("resumen_sin_fecha")}
+              </FilaResumen>
+              <FilaResumen etiqueta={t("referencia")} onCambiar={() => ir(1)} cambiar={t("resumen_cambiar")} falta={!referencia.trim()}>
+                <span className="font-mono">{referencia.trim() || t("resumen_falta")}</span>
+                <span className="block text-xs text-slate-500">{proveedor.trim() || t("resumen_falta")}</span>
+              </FilaResumen>
+              <FilaResumen etiqueta={t("archivo_pl")} onCambiar={() => ir(1)} cambiar={t("resumen_cambiar")}>
+                {existentes.length + archivos.length > 0
+                  ? [...existentes.map((a) => a.nombre || `#${a.id}`), ...archivos.map((f) => f.name)].join(", ")
+                  : t("resumen_sin_archivo")}
+              </FilaResumen>
+              <FilaResumen etiqueta={t("contenedores")} onCambiar={() => ir(2)} cambiar={t("resumen_cambiar")} falta={!contenedoresOk}>
+                {contLimpios.length ? (
+                  <span className="font-mono">{contLimpios.map((c) => c.numero).join(", ")}</span>
+                ) : (
+                  t("resumen_falta")
+                )}
+              </FilaResumen>
+              <FilaResumen
+                etiqueta={t("renglones")}
+                onCambiar={() => ir(3)}
+                cambiar={t("resumen_cambiar")}
+                falta={faltas[3].length > 0}
+              >
+                {t("resumen_productos", { count: limpios.length, unidades: unidades.toLocaleString("es-VE") })}
+                {diferencias.length > 0 ? (
+                  <span className="block text-xs text-red-700">{t("sku_oc_aviso_corto", { count: diferencias.length })}</span>
+                ) : (
+                  lineasOc && limpios.length > 0 && <span className="block text-xs text-emerald-700">{t("sku_oc_todos_ok", { oc: nombreOc })}</span>
+                )}
+              </FilaResumen>
+            </dl>
+            <div>
+              <label className={labelClases}>{t("observaciones")}</label>
+              <textarea
+                value={observaciones}
+                onChange={(e) => setObservaciones(e.target.value.slice(0, 5000))}
+                placeholder={t("observaciones_ph")}
+                className={`${inputClases} h-auto min-h-[88px] py-2.5`}
+              />
+            </div>
+          </Card>
+        )}
+
+        {error && <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
 
         {guardadoConError && (
           <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -881,33 +1127,55 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
         <div className="sticky bottom-0 z-10 pb-4 pt-2 bg-gradient-to-t from-slate-50 via-slate-50/95 to-transparent">
           <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-2xl border border-slate-200/80 bg-white px-4 py-3 shadow-[0_4px_16px_rgba(15,23,42,0.08)]">
             <div className="min-w-0 flex-1 text-xs">
-              {faltaParaGuardar.length > 0 ? (
+              {faltaAqui.length > 0 ? (
                 <p className="flex items-start gap-1.5 text-amber-700">
                   <AlertCircle className="w-4 h-4 shrink-0 mt-px" />
-                  <span>{t("falta_pl", { lista: faltaParaGuardar.join(", ") })}</span>
+                  <span>{t(paso === ultimo ? "falta_pl" : "falta_paso", { lista: faltaAqui.join(", ") })}</span>
                 </p>
+              ) : paso === ultimo ? (
+                <p className="text-slate-500">{t("resumen_pl", { renglones: limpios.length, contenedores: contLimpios.length })}</p>
               ) : (
-                <p className="text-slate-500">
-                  {t("resumen_pl", { renglones: limpios.length, contenedores: contLimpios.length })}
+                <p className="flex items-start gap-1.5 text-emerald-700">
+                  <Check className="w-4 h-4 shrink-0 mt-px" />
+                  <span>{t("paso_listo", { siguiente: t(`paso_${PASOS[paso + 1]}`) })}</span>
                 </p>
               )}
             </div>
             <div className="flex flex-col-reverse sm:flex-row sm:items-center gap-2 sm:shrink-0">
-              <BotonSecundario href={editando ? `${base}/${id}` : base} className="w-full sm:w-auto">
-                {t("cancelar_pl")}
-              </BotonSecundario>
-              {/* Deshabilitado en gris (no el violeta lavado): se lee como "todavia
-                  no", y el porque esta escrito a la izquierda. */}
-              <button
-                type="button"
-                onClick={guardar}
-                disabled={guardando || !listo || !!guardadoConError}
-                style={guardando || !listo || guardadoConError ? undefined : { backgroundColor: "var(--portal-primary,#741DFE)" }}
-                className="w-full sm:w-auto whitespace-nowrap inline-flex items-center justify-center gap-2 h-11 px-5 rounded-xl text-[13px] font-semibold text-white transition-opacity hover:opacity-90 disabled:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200 disabled:cursor-not-allowed disabled:hover:opacity-100"
-              >
-                {guardando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-                {editando ? t("guardar_cambios") : t("guardar")}
-              </button>
+              {paso === 0 ? (
+                <BotonSecundario href={editando ? `${base}/${id}` : base} className="w-full sm:w-auto">
+                  {t("cancelar_pl")}
+                </BotonSecundario>
+              ) : (
+                <BotonSecundario icon={ChevronLeft} onClick={() => ir(paso - 1)} className="w-full sm:w-auto">
+                  {t("paso_atras")}
+                </BotonSecundario>
+              )}
+              {paso < ultimo ? (
+                <button
+                  type="button"
+                  onClick={() => ir(paso + 1)}
+                  disabled={faltas[paso].length > 0}
+                  style={faltas[paso].length > 0 ? undefined : { backgroundColor: "var(--portal-primary,#741DFE)" }}
+                  className="w-full sm:w-auto whitespace-nowrap inline-flex items-center justify-center gap-2 h-11 px-5 rounded-xl text-[13px] font-semibold text-white transition-opacity hover:opacity-90 disabled:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200 disabled:cursor-not-allowed disabled:hover:opacity-100"
+                >
+                  {t("paso_siguiente")}
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              ) : (
+                // Deshabilitado en gris (no el violeta lavado): se lee como "todavia
+                // no", y el porque esta escrito a la izquierda.
+                <button
+                  type="button"
+                  onClick={guardar}
+                  disabled={guardando || !listo || !!guardadoConError}
+                  style={guardando || !listo || guardadoConError ? undefined : { backgroundColor: "var(--portal-primary,#741DFE)" }}
+                  className="w-full sm:w-auto whitespace-nowrap inline-flex items-center justify-center gap-2 h-11 px-5 rounded-xl text-[13px] font-semibold text-white transition-opacity hover:opacity-90 disabled:bg-slate-100 disabled:text-slate-400 disabled:border disabled:border-slate-200 disabled:cursor-not-allowed disabled:hover:opacity-100"
+                >
+                  {guardando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  {editando ? t("guardar_cambios") : t("guardar")}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -990,5 +1258,45 @@ function Chip({ nombre, href, onQuitar }: { nombre: string; href?: string; onQui
         <X className="w-3.5 h-3.5" />
       </button>
     </span>
+  );
+}
+
+function EncabezadoPaso({ n, titulo, ayuda }: { n: number; titulo: string; ayuda: string }) {
+  return (
+    <div>
+      <p className="text-[11px] font-semibold uppercase tracking-wide text-[color:var(--portal-primary,#741DFE)]">
+        {n}/{PASOS.length}
+      </p>
+      <h2 className="mt-0.5 text-base font-semibold text-slate-900">{titulo}</h2>
+      <p className="mt-1 text-sm text-slate-500">{ayuda}</p>
+    </div>
+  );
+}
+
+function FilaResumen({
+  etiqueta,
+  children,
+  onCambiar,
+  cambiar,
+  falta,
+}: {
+  etiqueta: string;
+  children: React.ReactNode;
+  onCambiar: () => void;
+  cambiar: string;
+  falta?: boolean;
+}) {
+  return (
+    <div className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_auto] gap-3 px-4 py-3 items-start text-sm">
+      <dt className="text-slate-500">{etiqueta}</dt>
+      <dd className={cn("min-w-0 break-words", falta ? "text-amber-700 font-medium" : "text-slate-900")}>{children}</dd>
+      <button
+        type="button"
+        onClick={onCambiar}
+        className="text-[12px] font-semibold text-[color:var(--portal-primary,#741DFE)] hover:opacity-80"
+      >
+        {cambiar}
+      </button>
+    </div>
   );
 }
