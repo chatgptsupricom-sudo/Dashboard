@@ -1,2 +1,2 @@
-// Catálogo de los vendedores, con la sede de Valencia (lib/catalogo/sede.ts).
-export { default } from "../../vendedores/catalogo/page";
+// Catálogo de AdminLeads: elige Valencia, Caracas o las dos (lib/adminleads/catalogo.ts).
+export { default } from "../../adminleads/catalogo/page";

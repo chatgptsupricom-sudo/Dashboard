@@ -7,7 +7,8 @@ import { almacenSede } from "@/lib/compras/datosOdoo";
  * tienen existencia en el almacén principal (`almacenSede`, como el resto del
  * panel). `sinStock` suma los que están en 0 (lo que daba la pantalla
  * Productos del Diseñador). Con las dos sedes, la existencia y lo reservado se
- * suman y el precio es el de Valencia (si no tiene, el de Caracas).
+ * suman y el precio es el de Valencia (si no tiene, el de Caracas); `sedes` trae
+ * lo de cada una (existencia, reservado, precio) para el Excel.
  */
 
 export const SEDES_CATALOGO = [9, 10] as const;
@@ -67,12 +68,12 @@ export async function productosCatalogo(
         previo.existencia += s?.fisico ?? 0;
         previo.reservado += s?.reservado ?? 0;
         if (!(previo.company_sale_price > 1) && precio > 1) previo.company_sale_price = precio;
-        previo.sedes[sedes[i]] = { existencia: s?.fisico ?? 0, reservado: s?.reservado ?? 0 };
+        previo.sedes[sedes[i]] = { existencia: s?.fisico ?? 0, reservado: s?.reservado ?? 0, precio };
         continue;
       }
       p.existencia = s?.fisico ?? 0;
       p.reservado = s?.reservado ?? 0;
-      p.sedes = { [sedes[i]]: { existencia: p.existencia, reservado: p.reservado } };
+      p.sedes = { [sedes[i]]: { existencia: p.existencia, reservado: p.reservado, precio } };
       porId.set(p.id, p);
     }
   });
