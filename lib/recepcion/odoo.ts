@@ -5,6 +5,7 @@ import { SUCURSALES, esFacturaEspecial, type EstadoOdoo } from "@/lib/recepcion/
 import { cargarRecepcion } from "@/lib/recepcion/servidor";
 import { asegurarColumnasOdoo } from "@/lib/recepcion/columnasOdoo";
 import { errorSiCongelaRecepcion } from "@/lib/inventario-fisico/congelamiento";
+import { diferenciasSku, mensajeDiferencias, type LineaOc } from "@/lib/recepcion/skuOc";
 
 export { asegurarColumnasOdoo };
 
@@ -137,6 +138,74 @@ export async function validarOcElegida(cids: number, valor: unknown): Promise<Oc
   const oc = await ocPendiente(cids, poId);
   if (!oc) throw new ErrorRecepcion("La OC de Odoo elegida no es de esa sucursal o ya no espera mercancia");
   return oc;
+}
+
+/**
+ * La OC del packing list es obligatoria y sus SKU tienen que ser los de la
+ * OC (validarSkusConOc). Lanza ErrorRecepcion con el motivo.
+ */
+export async function validarOcYSkus(
+  cids: number,
+  valor: unknown,
+  items: Array<{ codigo: string | null; producto: string; factura_aparte: string | null }>,
+): Promise<OcPendiente> {
+  const oc = await validarOcElegida(cids, valor);
+  if (!oc) throw new ErrorRecepcion("Elige la orden de compra de Odoo: sin ella el packing list no se puede enviar a Almacén");
+  await validarSkusConOc(cids, oc, items);
+  return oc;
+}
+
+/**
+ * Productos de la OC (de esa sede) con su codigo de Odoo, lo pedido y lo que
+ * falta recibir, sumados por producto. Para cruzar los SKU del packing list
+ * (lib/recepcion/skuOc.ts).
+ */
+export async function lineasDeLaOc(cids: number, poId: number): Promise<LineaOc[]> {
+  const lineas = await odoo<any[]>(
+    "purchase.order.line",
+    "search_read",
+    [[["order_id", "=", poId], ["order_id.company_id", "=", cids], ["display_type", "=", false], ["product_id", "!=", false]]],
+    { fields: ["product_id", "product_qty", "qty_received"], limit: 5000 },
+  );
+  const porProducto = new Map<number, { pedido: number; recibido: number }>();
+  for (const l of lineas || []) {
+    const pid = m2o(l.product_id);
+    const a = porProducto.get(pid) || { pedido: 0, recibido: 0 };
+    a.pedido += Number(l.product_qty) || 0;
+    a.recibido += Number(l.qty_received) || 0;
+    porProducto.set(pid, a);
+  }
+  const pids = [...porProducto.keys()];
+  const productos = pids.length
+    ? await odoo<any[]>("product.product", "read", [pids, ["default_code", "display_name"]], { context: { active_test: false } })
+    : [];
+  return (productos || []).map((p) => {
+    const a = porProducto.get(p.id)!;
+    return {
+      product_id: p.id,
+      codigo: p.default_code ? String(p.default_code).trim() : null,
+      producto: sinCodigo(String(p.display_name || "")),
+      pedido: r3(a.pedido),
+      pendiente: r3(Math.max(0, a.pedido - a.recibido)),
+    };
+  });
+}
+
+/**
+ * Error si algun renglon que se carga en Odoo (no los de la Factura Especial)
+ * no trae tal cual un SKU de la OC: con SKU distintos la recepcion no se puede
+ * cargar bien en Odoo.
+ */
+export async function validarSkusConOc(
+  cids: number,
+  oc: OcPendiente,
+  items: Array<{ codigo: string | null; producto: string; factura_aparte: string | null }>,
+): Promise<void> {
+  const dif = diferenciasSku(
+    items.map((i) => ({ codigo: i.codigo, producto: i.producto, especial: !!i.factura_aparte })),
+    await lineasDeLaOc(cids, oc.id),
+  );
+  if (dif.length) throw new ErrorRecepcion(mensajeDiferencias(dif, oc.nombre));
 }
 
 /** Recepciones (IN) ya validadas de la OC, con su nombre. */

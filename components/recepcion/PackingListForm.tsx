@@ -2,13 +2,22 @@
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, FileSpreadsheet, FileText, Loader2, Plus, Send, Trash2, Upload, X } from "lucide-react";
 import { useAuthStore } from "@/lib/stores/auth.store";
 import { SUCURSALES, separarPrecintos, FACTURA_ESPECIAL_SIN_NUMERO } from "@/lib/recepcion/flujo";
 import { leerExcel } from "@/lib/recepcion/leerExcel";
 import { porBulto, type Conversion } from "@/lib/recepcion/unidades";
 import { puedeRepartirse } from "@/lib/recepcion/repartoSedes";
+import { diferenciasSku, normalizarSku, type DiferenciaSku, type LineaOc } from "@/lib/recepcion/skuOc";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   PageHeader,
   Card,
@@ -82,6 +91,16 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
   // OC de Odoo donde se carga lo contado al cerrar.
   const [ocOdoo, setOcOdoo] = useState<number | "">("");
   const [ocsOdoo, setOcsOdoo] = useState<OcOdoo[] | null>(null);
+  // Productos de esa OC: los SKU del packing list tienen que ser los suyos
+  // (lib/recepcion/skuOc.ts). null = cargando o sin OC.
+  const [lineasOc, setLineasOc] = useState<LineaOc[] | null>(null);
+  const [errorLineas, setErrorLineas] = useState<string | null>(null);
+  // Al leer el archivo o elegir la OC se cruzan los SKU y, si hay distintos,
+  // se abre la alerta (cuando ya estan los productos de la OC).
+  const [revisarSkus, setRevisarSkus] = useState(false);
+  const [alertaSkus, setAlertaSkus] = useState(false);
+  // SKU de la OC elegido para cada renglon distinto (por su posicion).
+  const [elecciones, setElecciones] = useState<Record<number, string>>({});
   const [observaciones, setObservaciones] = useState("");
   const [renglones, setRenglones] = useState<Renglon[]>([vacio()]);
   const [archivos, setArchivos] = useState<File[]>([]);
@@ -205,6 +224,28 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
     })();
   }, [cids]);
 
+  // Productos de la OC de Odoo elegida, para cruzar los SKU.
+  useEffect(() => {
+    setLineasOc(null);
+    setErrorLineas(null);
+    if (ocOdoo === "") return;
+    let vigente = true;
+    (async () => {
+      try {
+        const res = await fetch(`/api/recepcion/odoo/ocs/${ocOdoo}?cids=${cids}`);
+        const j = await res.json().catch(() => ({}));
+        if (!vigente) return;
+        if (!res.ok) throw new Error(j.error);
+        setLineasOc(j.lineas || []);
+      } catch (e: any) {
+        if (vigente) setErrorLineas(e?.message || t("sku_oc_error"));
+      }
+    })();
+    return () => {
+      vigente = false;
+    };
+  }, [ocOdoo, cids, t]);
+
   const hayRenglones = renglones.some((r) => r.producto.trim() || r.cantidad_esperada);
   const confirmarReemplazo = () => !hayRenglones || window.confirm(t("excel_reemplazo"));
 
@@ -231,6 +272,7 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
         })),
       );
       setAviso(t("excel_leido", { count: leidos.length }));
+      setRevisarSkus(true);
       // El Excel es tambien el packing list original: se adjunta solo.
       setArchivos((p) => (p.some((f) => f.name === archivo.name) ? p : [...p, archivo]));
     } catch {
@@ -297,6 +339,7 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
         })),
       );
       setAviso(t("documento_leido", { count: d.renglones.length, contenedores: leidos.length }));
+      setRevisarSkus(true);
     } catch {
       setError(t("documento_error"));
     } finally {
@@ -329,6 +372,7 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
         cajas_esperadas: "",
       })),
     );
+    setRevisarSkus(true);
   };
 
   const cambiar = (i: number, campo: Exclude<keyof Renglon, "reparto" | "conversion">, v: string) =>
@@ -370,13 +414,58 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
     new Set(numeros).size === numeros.length;
 
   const limpios = renglones.filter((r) => r.producto.trim() || r.cantidad_esperada.trim());
+
+  // Renglones cuyo SKU no es el de la OC (indice = posicion en `renglones`).
+  // Uno que va entero en la Factura Especial no se carga en Odoo: no cuenta.
+  const diferencias: DiferenciaSku[] = useMemo(() => {
+    if (!lineasOc) return [];
+    const conIndice = renglones
+      .map((r, i) => ({ r, i }))
+      .filter(({ r }) => r.producto.trim() || r.cantidad_esperada.trim());
+    const especialEntero = (r: Renglon) =>
+      r.factura_aparte != null &&
+      Number(r.cantidad_aparte) > 0 &&
+      Number(r.cantidad_aparte) >= Number(r.cantidad_esperada || 0);
+    return diferenciasSku(
+      conIndice.map(({ r }) => ({ codigo: r.codigo, producto: r.producto, especial: especialEntero(r) })),
+      lineasOc,
+    ).map((d) => ({ ...d, indice: conIndice[d.indice].i }));
+  }, [renglones, lineasOc]);
+  const distintos = new Set(diferencias.map((d) => d.indice));
+  const opcionesOc = (lineasOc || []).filter((l) => normalizarSku(l.codigo));
+
+  const abrirAlertaSkus = () => {
+    setElecciones(Object.fromEntries(diferencias.filter((d) => d.propuesta).map((d) => [d.indice, d.propuesta!])));
+    setAlertaSkus(true);
+  };
+
+  // Despues de leer el archivo o de elegir la OC, cuando ya estan los
+  // productos de la OC: si hay SKU distintos, la alerta.
+  useEffect(() => {
+    if (!revisarSkus) return;
+    if (ocOdoo === "" || errorLineas) {
+      setRevisarSkus(false);
+      return;
+    }
+    if (!lineasOc) return;
+    setRevisarSkus(false);
+    if (diferencias.length) abrirAlertaSkus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revisarSkus, lineasOc, errorLineas, ocOdoo, diferencias]);
+
+  const usarSkusOc = () => {
+    setRenglones((p) => p.map((r, i) => (elecciones[i] ? { ...r, codigo: elecciones[i] } : r)));
+    setAlertaSkus(false);
+  };
+  const skusOk = ocOdoo !== "" && lineasOc !== null && diferencias.length === 0;
   const listo =
     proveedor.trim() &&
     referencia.trim() &&
     contenedoresOk &&
     limpios.length > 0 &&
     limpios.every((r) => r.producto.trim() && r.cantidad_esperada.trim() !== "" && Number(r.cantidad_esperada) >= 0) &&
-    !limpios.some(especialMal);
+    !limpios.some(especialMal) &&
+    skusOk;
 
   const faltaParaGuardar: string[] = [];
   if (!proveedor.trim()) faltaParaGuardar.push(t("falta_pl_proveedor"));
@@ -387,6 +476,10 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
     faltaParaGuardar.push(t("falta_pl_renglon_incompleto"));
   }
   if (limpios.some(especialMal)) faltaParaGuardar.push(t("falta_pl_especial"));
+  if (ocOdoo === "") faltaParaGuardar.push(t("falta_pl_oc"));
+  else if (errorLineas) faltaParaGuardar.push(t("falta_pl_oc_error"));
+  else if (lineasOc === null) faltaParaGuardar.push(t("falta_pl_oc_cargando"));
+  else if (diferencias.length) faltaParaGuardar.push(t("falta_pl_sku", { count: diferencias.length }));
 
   const guardar = async () => {
     setError(null);
@@ -471,7 +564,15 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className={labelClases}>{t("sucursal")} *</label>
-              <select value={cids} onChange={(e) => setCids(Number(e.target.value))} className={inputClases}>
+              <select
+                value={cids}
+                onChange={(e) => {
+                  setCids(Number(e.target.value));
+                  // La OC es de la sucursal: con otra, hay que volver a elegirla.
+                  setOcOdoo("");
+                }}
+                className={inputClases}
+              >
                 {SUCURSALES.map((s) => (
                   <option key={s.cids} value={s.cids}>{s.nombre}</option>
                 ))}
@@ -511,14 +612,17 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
             </div>
           </div>
           <div>
-            <label className={labelClases}>{t("oc_odoo")}</label>
+            <label className={labelClases}>{t("oc_odoo")} *</label>
             <select
               value={ocOdoo}
-              onChange={(e) => setOcOdoo(e.target.value ? Number(e.target.value) : "")}
-              className={inputClases}
+              onChange={(e) => {
+                setOcOdoo(e.target.value ? Number(e.target.value) : "");
+                setRevisarSkus(true);
+              }}
+              className={`${inputClases} ${ocOdoo === "" && ocsOdoo !== null ? "border-amber-300 bg-amber-50/40" : ""}`}
               disabled={ocsOdoo === null}
             >
-              <option value="">{ocsOdoo === null ? t("oc_odoo_cargando") : t("oc_odoo_ninguna")}</option>
+              <option value="">{ocsOdoo === null ? t("oc_odoo_cargando") : t("oc_odoo_elegir")}</option>
               {/* La elegida antes puede ya no estar pendiente: se deja a la vista. */}
               {ocOdoo !== "" && ocsOdoo && !ocsOdoo.some((o) => o.id === ocOdoo) && (
                 <option value={ocOdoo}>#{ocOdoo}</option>
@@ -530,7 +634,10 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
                 </option>
               ))}
             </select>
-            <p className="mt-1 text-xs text-slate-500">{t("oc_odoo_ayuda")}</p>
+            <p className="mt-1 text-xs text-slate-500">
+              {t("oc_odoo_ayuda")} {t("oc_odoo_obligatoria")}
+            </p>
+            {errorLineas && <p className="mt-1 text-xs text-red-600">{errorLineas}</p>}
           </div>
           <div>
             <label className={labelClases}>{t("observaciones")}</label>
@@ -657,6 +764,17 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
             </select>
           </div>
           {aviso && <p className="mb-3 text-sm text-emerald-700">{aviso}</p>}
+          {diferencias.length > 0 && (
+            <div className="mb-3 flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700">
+              <p className="flex min-w-0 flex-1 items-start gap-1.5">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-px" />
+                <span>{t("sku_oc_aviso", { count: diferencias.length })}</span>
+              </p>
+              <BotonSecundario onClick={abrirAlertaSkus} className="w-full sm:w-auto sm:shrink-0">
+                {t("sku_oc_revisar")}
+              </BotonSecundario>
+            </div>
+          )}
 
           <div className="hidden sm:grid grid-cols-[7rem_minmax(0,1fr)_6rem_5rem_2rem] gap-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400 pb-2 border-b border-slate-100">
             <span>{t("codigo")}</span>
@@ -675,7 +793,10 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
                   value={r.codigo}
                   onChange={(e) => cambiar(i, "codigo", e.target.value.slice(0, 100))}
                   placeholder={t("codigo")}
-                  className={`${inputClases} h-10 font-mono text-xs col-span-3 sm:col-span-1`}
+                  title={distintos.has(i) ? t("sku_oc_no_esta") : undefined}
+                  className={`${inputClases} h-10 font-mono text-xs col-span-3 sm:col-span-1 ${
+                    distintos.has(i) ? "border-red-300 bg-red-50 text-red-700" : ""
+                  }`}
                 />
                 <input
                   value={r.producto}
@@ -844,6 +965,58 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
           </div>
         </div>
       </main>
+
+      <Dialog open={alertaSkus} onOpenChange={setAlertaSkus}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-red-700">
+              <AlertCircle className="w-5 h-5 shrink-0" />
+              {t("sku_oc_titulo", {
+                oc: ocsOdoo?.find((o) => o.id === ocOdoo)?.nombre || (ocOdoo !== "" ? `#${ocOdoo}` : ""),
+              })}
+            </DialogTitle>
+            <DialogDescription className="text-slate-700">{t("sku_oc_explicacion")}</DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[50vh] overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200">
+            {diferencias.map((d) => (
+              <div key={d.indice} className="grid grid-cols-1 sm:grid-cols-2 gap-2 px-3 py-2.5 text-sm">
+                <div className="min-w-0">
+                  <p className="font-mono text-xs text-red-700">{d.codigo || t("sku_oc_sin_codigo")}</p>
+                  <p className="truncate text-slate-600" title={d.producto}>
+                    {d.producto}
+                  </p>
+                </div>
+                <select
+                  value={elecciones[d.indice] || ""}
+                  onChange={(e) => setElecciones((p) => ({ ...p, [d.indice]: e.target.value }))}
+                  aria-label={t("sku_oc_elegir")}
+                  className={`${inputClases} h-10 text-xs`}
+                >
+                  <option value="">{t("sku_oc_elegir")}</option>
+                  {opcionesOc.map((l) => (
+                    <option key={l.product_id} value={normalizarSku(l.codigo)}>
+                      {l.codigo} — {l.producto.slice(0, 60)} ({t("sku_oc_pendiente", { n: l.pendiente.toLocaleString("es-VE") })})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-slate-500">{t("sku_oc_no_guarda")}</p>
+          <DialogFooter className="gap-2 sm:gap-2">
+            <BotonSecundario onClick={() => setAlertaSkus(false)} className="w-full sm:w-auto">
+              {t("sku_oc_no")}
+            </BotonSecundario>
+            <BotonPrimario
+              onClick={usarSkusOc}
+              disabled={!Object.values(elecciones).some(Boolean)}
+              className="w-full sm:w-auto"
+            >
+              {t("sku_oc_si")}
+            </BotonPrimario>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
