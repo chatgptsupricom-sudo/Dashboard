@@ -7,6 +7,7 @@ import {
 import {
   cargarRecepcion,
   emitirRecepcion,
+  errorSucursalPackingList,
   fueraDeAlcance,
   puedeComo,
   requireRecepcion,
@@ -140,6 +141,8 @@ export async function PATCH(
       );
     }
     const { cab, items, contenedores } = validado;
+    const errorSede = errorSucursalPackingList(r.sesion!, cab.cids, Number(r.datos!.recepcion.cids));
+    if (errorSede) return NextResponse.json({ error: errorSede }, { status: 400 });
     const repetido = await packingListRepetido(cab.cids, cab.referencia, r.id!);
     if (repetido) {
       return NextResponse.json(

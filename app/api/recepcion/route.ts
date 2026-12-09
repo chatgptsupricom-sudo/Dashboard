@@ -4,7 +4,7 @@ import {
   insertarItems,
   validarCabeceraEItems,
 } from "@/lib/recepcion/validacion";
-import { emitirRecepcion, puedeComo, requireRecepcion } from "@/lib/recepcion/servidor";
+import { emitirRecepcion, errorSucursalPackingList, puedeComo, requireRecepcion } from "@/lib/recepcion/servidor";
 import { asegurarColumnasOdoo } from "@/lib/recepcion/columnasOdoo";
 import { guardarReparto } from "@/lib/recepcion/conteo";
 import { ErrorRecepcion, guardarOcElegida, packingListRepetido, validarOcYSkus } from "@/lib/recepcion/odoo";
@@ -115,6 +115,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: validado.error }, { status: 400 });
     }
     const { cab, items, contenedores } = validado;
+    // Packing list solo en Valencia o Panama, segun la sede de quien lo carga.
+    const errorSede = errorSucursalPackingList(sesion!, cab.cids);
+    if (errorSede) return NextResponse.json({ error: errorSede }, { status: 400 });
     // El mismo packing list dos veces cargaria la misma mercancia dos veces en Odoo.
     const repetido = await packingListRepetido(cab.cids, cab.referencia);
     if (repetido) {

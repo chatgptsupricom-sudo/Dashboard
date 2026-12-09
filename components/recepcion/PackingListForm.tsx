@@ -24,7 +24,13 @@ import {
 } from "lucide-react";
 import { useAuthStore } from "@/lib/stores/auth.store";
 import { cn } from "@/lib/utils";
-import { SUCURSALES, separarPrecintos, FACTURA_ESPECIAL_SIN_NUMERO } from "@/lib/recepcion/flujo";
+import {
+  SEDES_PACKING_LIST,
+  SUCURSALES,
+  separarPrecintos,
+  sucursalPackingList,
+  FACTURA_ESPECIAL_SIN_NUMERO,
+} from "@/lib/recepcion/flujo";
 import { leerExcel } from "@/lib/recepcion/leerExcel";
 import { porBulto, type Conversion } from "@/lib/recepcion/unidades";
 import { puedeRepartirse } from "@/lib/recepcion/repartoSedes";
@@ -120,7 +126,10 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
   const { user } = useAuthStore();
   const editando = !!id;
 
-  const [cids, setCids] = useState<number>(Number((user as any)?.cids) || 9);
+  // Packing list: Valencia (Compras de Valencia y Caracas; lo de Caracas llega
+  // con factura) o Panama (su Compras). Solo el SuperAdmin elige entre las dos.
+  const esSuperAdmin = String((user as any)?.role || "").toLowerCase().trim() === "superadmin";
+  const [cids, setCids] = useState<number>(sucursalPackingList((user as any)?.cids));
   const [proveedor, setProveedor] = useState("");
   const [referencia, setReferencia] = useState("");
   const [contenedores, setContenedores] = useState<ContenedorForm[]>([contVacio()]);
@@ -673,21 +682,29 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
                 <label className={labelClases}>{t("sucursal")} *</label>
-                <select
-                  value={cids}
-                  onChange={(e) => {
-                    setCids(Number(e.target.value));
-                    // La OC es de la sucursal: con otra, hay que volver a elegirla.
-                    setOcOdoo("");
-                  }}
-                  className={inputClases}
-                >
-                  {SUCURSALES.map((s) => (
-                    <option key={s.cids} value={s.cids}>
-                      {s.nombre}
-                    </option>
-                  ))}
-                </select>
+                {esSuperAdmin ? (
+                  <select
+                    value={cids}
+                    onChange={(e) => {
+                      setCids(Number(e.target.value));
+                      // La OC es de la sucursal: con otra, hay que volver a elegirla.
+                      setOcOdoo("");
+                    }}
+                    className={inputClases}
+                  >
+                    {/* Uno viejo de otra sucursal (Caracas) se deja a la vista. */}
+                    {SUCURSALES.filter((s) => SEDES_PACKING_LIST.includes(s.cids) || s.cids === cids).map((s) => (
+                      <option key={s.cids} value={s.cids}>
+                        {s.nombre}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <div className={cn(inputClases, "flex items-center bg-slate-50 text-slate-700")}>
+                    {SUCURSALES.find((s) => s.cids === cids)?.nombre}
+                  </div>
+                )}
+                <p className="mt-1.5 text-xs text-slate-500">{t("sucursal_pl_ayuda")}</p>
               </div>
               <div>
                 <label className={labelClases}>{t("fecha_estimada")}</label>

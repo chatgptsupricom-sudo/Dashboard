@@ -3984,6 +3984,7 @@
     "paso_atras": "Back",
     "paso_siguiente": "Next",
     "falta_paso": "To continue, still missing: {lista}",
+    "sucursal_pl_ayuda": "Packing lists are loaded in Valencia (Caracas receives with an invoice) or in Panama, according to your branch.",
     "sku_otra_oc_buscando": "Searching other purchase orders…",
     "sku_otra_oc": "It is on order {oc} as {codigo}:",
     "sku_otra_oc_pendiente": "{n} pending",

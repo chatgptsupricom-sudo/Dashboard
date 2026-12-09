@@ -442,6 +442,16 @@ export const SUCURSALES: Array<{ cids: number; nombre: string }> = [
 ];
 
 /**
+ * Sucursales donde se carga un packing list: Valencia (Compras de Valencia y
+ * Caracas carga ahi los suyos; lo de Caracas llega con factura, no con packing
+ * list) y Panama (su propio Compras).
+ */
+export const SEDES_PACKING_LIST = [9, 7];
+
+/** La sucursal del packing list segun la sede del usuario: Panama si es de Panama, si no Valencia. */
+export const sucursalPackingList = (cidsUsuario: unknown): number => (Number(cidsUsuario) === 7 ? 7 : 9);
+
+/**
  * Factura Especial de Caracas: una COMPRA DIRECTA de Caracas que viaja en el
  * mismo embarque (ej. INV1062). Esos productos no entran a la recepcion ni al
  * inventario de esta sede. Compras marca en el renglon cuantas unidades son
