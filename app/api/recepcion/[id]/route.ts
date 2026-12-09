@@ -11,7 +11,7 @@ import {
   puedeComo,
   requireRecepcion,
 } from "@/lib/recepcion/servidor";
-import { ErrorRecepcion, guardarOcElegida, packingListRepetido, validarOcElegida } from "@/lib/recepcion/odoo";
+import { ErrorRecepcion, guardarOcElegida, packingListRepetido, validarOcYSkus } from "@/lib/recepcion/odoo";
 import { guardarReparto } from "@/lib/recepcion/conteo";
 import { puedeRepartirse } from "@/lib/recepcion/repartoSedes";
 import {
@@ -149,7 +149,7 @@ export async function PATCH(
     }
     let oc;
     try {
-      oc = await validarOcElegida(cab.cids, body?.odoo_purchase_order_id);
+      oc = await validarOcYSkus(cab.cids, body?.odoo_purchase_order_id, items);
     } catch (e: any) {
       if (e instanceof ErrorRecepcion) return NextResponse.json({ error: e.message }, { status: e.status });
       throw e;

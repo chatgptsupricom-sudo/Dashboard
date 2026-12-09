@@ -7,7 +7,7 @@ import {
 import { emitirRecepcion, puedeComo, requireRecepcion } from "@/lib/recepcion/servidor";
 import { asegurarColumnasOdoo } from "@/lib/recepcion/columnasOdoo";
 import { guardarReparto } from "@/lib/recepcion/conteo";
-import { ErrorRecepcion, guardarOcElegida, packingListRepetido, validarOcElegida } from "@/lib/recepcion/odoo";
+import { ErrorRecepcion, guardarOcElegida, packingListRepetido, validarOcYSkus } from "@/lib/recepcion/odoo";
 import { avisarMaterialFaltante } from "@/lib/recepcion/avisoMaterial";
 import { getPublicOrigin } from "@/lib/publicOrigin";
 import { puedeRepartirse } from "@/lib/recepcion/repartoSedes";
@@ -123,10 +123,11 @@ export async function POST(request: NextRequest) {
         { status: 409 },
       );
     }
-    // La OC de Odoo donde se carga lo contado al cerrar (opcional).
+    // La OC de Odoo donde se carga lo contado al cerrar: obligatoria, y los
+    // SKU del packing list tienen que ser los suyos (lib/recepcion/skuOc.ts).
     let oc;
     try {
-      oc = await validarOcElegida(cab.cids, body?.odoo_purchase_order_id);
+      oc = await validarOcYSkus(cab.cids, body?.odoo_purchase_order_id, items);
     } catch (e: any) {
       if (e instanceof ErrorRecepcion) return NextResponse.json({ error: e.message }, { status: e.status });
       throw e;
