@@ -471,7 +471,7 @@ export const rolePermissions: RolePermissions = {
       "sales_dashboard",
       "actividad",
       "catalogo_disenador",
-      "catalogo", // El de los vendedores, de Valencia (lib/catalogo/sede.ts)
+      "catalogo", // El de AdminLeads: Valencia, Caracas o las dos (lib/adminleads/catalogo.ts)
       "llegadas_disenador",
       "catalogo_disenos", // Catálogo de Diseños propios (carga masiva por carpeta)
       "editor_ia_disenador", // Editor con IA (Seedream vía KIE)
