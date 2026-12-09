@@ -61,6 +61,21 @@ export async function GET(request: NextRequest) {
                 WHERE c.recepcion_id = r.id AND c.etapa <> 'por_llegar') AS contenedores_llegados,
               (SELECT GROUP_CONCAT(c.numero ORDER BY c.id SEPARATOR ', ')
                  FROM recepcion_packing_contenedores c WHERE c.recepcion_id = r.id) AS contenedores,
+              -- Por que quedo "con novedades" (las mismas reglas del cierre, en
+              -- app/api/recepcion/[id]/etapa): faltantes, sobrantes, cajas en
+              -- mal estado y precintos que no coinciden.
+              (SELECT COUNT(*) FROM recepcion_packing_items i
+                WHERE i.recepcion_id = r.id AND i.cantidad_recibida < i.cantidad_esperada) AS renglones_faltantes,
+              (SELECT COALESCE(SUM(i.cantidad_esperada - i.cantidad_recibida), 0) FROM recepcion_packing_items i
+                WHERE i.recepcion_id = r.id AND i.cantidad_recibida < i.cantidad_esperada) AS unidades_faltantes,
+              (SELECT COUNT(*) FROM recepcion_packing_items i
+                WHERE i.recepcion_id = r.id AND i.cantidad_recibida > i.cantidad_esperada) AS renglones_sobrantes,
+              (SELECT COALESCE(SUM(i.cantidad_recibida - i.cantidad_esperada), 0) FROM recepcion_packing_items i
+                WHERE i.recepcion_id = r.id AND i.cantidad_recibida > i.cantidad_esperada) AS unidades_sobrantes,
+              (SELECT COUNT(*) FROM recepcion_packing_items i
+                WHERE i.recepcion_id = r.id AND i.golpeado = 1) AS renglones_golpeados,
+              (SELECT COUNT(*) FROM recepcion_packing_contenedores c
+                WHERE c.recepcion_id = r.id AND c.precinto_coincide = 0) AS precintos_distintos,
               -- Inicio del tiempo de recepcion: la primera foto del contenedor al llegar.
               (SELECT MIN(a.created_at) FROM recepcion_packing_archivos a
                 WHERE a.recepcion_id = r.id AND a.tipo = 'foto_llegada') AS inicio_at
