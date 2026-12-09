@@ -107,8 +107,10 @@ assert.match(mensajeDiferencias([{ indice: 0, codigo: "ZZ-999", producto: "x", p
   const r = buscarEnOtrasOcs(["EPS-C11CL65301", "P-AC200PL-US-GY-BL-010", "P-APEX300-US-GY-BL-010", "NADA123"], lineas);
   assert.deepStrictEqual(r["EPS-C11CL65301"].map((o) => o.oc), ["P-00126 (00973)"]);
   assert.strictEqual(r["P-AC200PL-US-GY-BL-010"][0].codigo, "PAC200PLUSGYBL010");
-  // Primero las que esperan mercancia (la mas nueva primero), hasta 3.
-  assert.deepStrictEqual(r["P-APEX300-US-GY-BL-010"].map((o) => o.oc), ["P-00200", "P-00190", "P-00126 (00973)"]);
+  // Primero las que esperan mercancia (la mas nueva primero), despues las demas.
+  assert.deepStrictEqual(r["P-APEX300-US-GY-BL-010"].map((o) => o.oc), ["P-00200", "P-00190", "P-00126 (00973)", "P-00050"]);
+  // Con tope.
+  assert.strictEqual(buscarEnOtrasOcs(["P-APEX300-US-GY-BL-010"], lineas, 2)["P-APEX300-US-GY-BL-010"].length, 2);
   assert.strictEqual(r["P-APEX300-US-GY-BL-010"][0].confirmada, false);
   assert.strictEqual(r["NADA123"], undefined);
 }

@@ -3979,6 +3979,7 @@
     "sku_otra_oc_recibida": "ya recibida completa",
     "sku_otra_oc_borrador": "sin confirmar",
     "sku_otra_oc_ninguna": "No está en ninguna otra orden de compra de esta sucursal.",
+    "sku_otra_oc_mas": "(y {count, plural, one {# orden más} other {# órdenes más}})",
     "resumen_pendiente_oc": "Por recibir en la OC",
     "resumen_total": "Total",
     "resumen_especial": "{n} en la Factura Especial de Caracas ({factura})",

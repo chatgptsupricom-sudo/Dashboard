@@ -3990,6 +3990,7 @@
     "sku_otra_oc_recibida": "already fully received",
     "sku_otra_oc_borrador": "not confirmed",
     "sku_otra_oc_ninguna": "It is not on any other purchase order of this branch.",
+    "sku_otra_oc_mas": "(and {count, plural, one {# more order} other {# more orders}})",
     "resumen_pendiente_oc": "Pending on the PO",
     "resumen_total": "Total",
     "resumen_especial": "{n} on the Caracas Special Invoice ({factura})",
