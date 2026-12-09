@@ -3,6 +3,7 @@ import { requireRoles } from "@/lib/auth/roles";
 import { buscarFacturaConSeriales, OdooNoDisponibleError } from "@/lib/servicio-tecnico/factura";
 import { buscarSerial, limpiarSerial } from "@/lib/rma/buscarSerial";
 import { comprasDelProducto, facturasSmartbit, idsDeProducto, serialSmartbit } from "@/lib/rma/buscarCompras";
+import { casosDelSerial, reportePortal } from "@/lib/rma/reportePortal";
 
 export const dynamic = "force-dynamic";
 
@@ -66,6 +67,39 @@ export async function GET(request: NextRequest) {
       factura?.estado === "ok" && serial
         ? factura.items.some((i) => i.serial && comparable(i.serial) === comparable(serial))
         : null;
+
+    // La factura con la que el cliente reportaría el equipo en el portal: la
+    // de la venta del serial (Odoo primero, si no Smartbit) o, sin serial
+    // vendido, la que se buscó si es una sola.
+    const venta =
+      (resultadoSerial?.veredicto === "comprado" && resultadoSerial.venta) ||
+      (resultadoSerialSb?.veredicto === "comprado" && resultadoSerialSb.venta) ||
+      null;
+    const sbUnica = (smartbit ?? []).filter((x) => !x.devolucion && x.porNumero);
+    const objetivo =
+      venta?.facturas[0]?.numero && venta.sede
+        ? { numero: venta.facturas[0].numero, sede: venta.sede }
+        : factura?.estado === "ok" && factura.factura.compania_id
+          ? { numero: factura.factura.numero, sede: factura.factura.compania_id }
+          : sbUnica.length === 1
+            ? { numero: sbUnica[0].numero, sede: sbUnica[0].sede }
+            : null;
+    // Un fallo aquí no tumba la búsqueda: es información extra.
+    const [portal, casosSerial] = await Promise.all([
+      objetivo
+        ? reportePortal(objetivo.numero, objetivo.sede, serial).catch((e) => {
+            console.error("[rma/buscar-factura] portal:", e?.message);
+            return null;
+          })
+        : Promise.resolve(null),
+      serial
+        ? casosDelSerial(serial).catch((e) => {
+            console.error("[rma/buscar-factura] casos:", e?.message);
+            return null;
+          })
+        : Promise.resolve(null),
+    ]);
+
     return NextResponse.json({
       success: true,
       factura: facturaPublica,
@@ -74,6 +108,8 @@ export async function GET(request: NextRequest) {
       serialSmartbit: resultadoSerialSb,
       enFactura,
       compras,
+      portal,
+      casosSerial,
     });
   } catch (e: any) {
     if (e instanceof OdooNoDisponibleError) {
