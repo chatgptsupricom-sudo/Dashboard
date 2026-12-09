@@ -54,6 +54,14 @@ type Fila = {
   cerrado_at: string | null;
   /** Primera foto del contenedor al llegar: desde ahi corre el tiempo. */
   inicio_at: string | null;
+  /** Por que quedo "con novedades" (las reglas del cierre). */
+  renglones_faltantes?: number;
+  unidades_faltantes?: number | string;
+  renglones_sobrantes?: number;
+  unidades_sobrantes?: number | string;
+  renglones_golpeados?: number;
+  precintos_distintos?: number;
+  precinto_coincide?: number | null;
   /** packing_list (Compras) o factura (mercancia de otra sede). */
   origen?: "packing_list" | "factura";
   /** Como quedo la carga en Odoo al cerrar. */
@@ -484,6 +492,14 @@ export default function RecepcionLista({ base }: { base: string }) {
                       <ChevronRight className="w-4 h-4 text-slate-300 group-hover:text-slate-400 shrink-0" />
                     )}
                   </div>
+                  {f.etapa === "cerrado" && f.resultado === "con_novedades" && (() => {
+                    const motivos = motivosNovedad(f, t);
+                    return motivos.length ? (
+                      <p className="mt-2 text-[11px] leading-snug text-amber-800">
+                        <span className="font-semibold">{t("novedad.titulo")}:</span> {motivos.join(" · ")}
+                      </p>
+                    ) : null;
+                  })()}
                 </div>
               </>
               );
@@ -594,6 +610,24 @@ export default function RecepcionLista({ base }: { base: string }) {
       )}
     </div>
   );
+}
+
+/** Por que una recepcion cerrada quedo "con novedades", en palabras. */
+function motivosNovedad(f: Fila, t: (k: string, v?: Record<string, any>) => string): string[] {
+  const n = (v: unknown) => Number(v) || 0;
+  const u = (v: unknown) => n(v).toLocaleString("es-VE");
+  const out: string[] = [];
+  if (n(f.renglones_faltantes)) {
+    out.push(t("novedad.faltantes", { count: n(f.renglones_faltantes), unidades: u(f.unidades_faltantes) }));
+  }
+  if (n(f.renglones_sobrantes)) {
+    out.push(t("novedad.sobrantes", { count: n(f.renglones_sobrantes), unidades: u(f.unidades_sobrantes) }));
+  }
+  if (n(f.renglones_golpeados)) out.push(t("novedad.golpeados", { count: n(f.renglones_golpeados) }));
+  // Los de antes guardaban el precinto solo en la cabecera.
+  const precintos = n(f.precintos_distintos) || (f.precinto_coincide != null && n(f.precinto_coincide) === 0 ? 1 : 0);
+  if (precintos) out.push(t("novedad.precintos", { count: precintos }));
+  return out;
 }
 
 function Icono({ fila }: { fila: Fila }) {

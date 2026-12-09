@@ -3638,6 +3638,13 @@
       "conforme": "Conforme",
       "con_novedades": "Con novedades"
     },
+    "novedad": {
+      "titulo": "Novedades",
+      "faltantes": "{count, plural, one {# renglón con faltante} other {# renglones con faltante}} ({unidades} u.)",
+      "sobrantes": "{count, plural, one {# renglón con sobrante} other {# renglones con sobrante}} ({unidades} u.)",
+      "golpeados": "{count, plural, one {# producto con cajas en mal estado} other {# productos con cajas en mal estado}}",
+      "precintos": "{count, plural, one {precinto distinto} other {precinto distinto en # contenedores}}"
+    },
     "sucursal": "Sucursal",
     "todas": "Todas",
     "proveedor": "Proveedor",

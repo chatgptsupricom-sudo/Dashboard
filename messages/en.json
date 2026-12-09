@@ -3649,6 +3649,13 @@
       "conforme": "All matches",
       "con_novedades": "With issues"
     },
+    "novedad": {
+      "titulo": "Issues",
+      "faltantes": "{count, plural, one {# line short} other {# lines short}} ({unidades} u.)",
+      "sobrantes": "{count, plural, one {# line over} other {# lines over}} ({unidades} u.)",
+      "golpeados": "{count, plural, one {# product with damaged boxes} other {# products with damaged boxes}}",
+      "precintos": "{count, plural, one {seal does not match} other {seal does not match in # containers}}"
+    },
     "sucursal": "Branch",
     "todas": "All",
     "proveedor": "Supplier",
