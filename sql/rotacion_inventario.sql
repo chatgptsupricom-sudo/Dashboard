@@ -123,3 +123,37 @@ CREATE TABLE IF NOT EXISTS supricom_panel.rotacion_plan_rojo_lineas (
   dias_sin_venta INT NOT NULL DEFAULT 0,
   UNIQUE KEY uk_linea (plan_id, product_id)
 );
+
+-- Productos en promoción (lib/rotacion-inventario/promociones.ts): se cargan
+-- desde un Excel o PDF con el SKU; una promoción por sede.
+CREATE TABLE IF NOT EXISTS supricom_panel.rotacion_promociones (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  company_id INT NOT NULL,
+  nombre VARCHAR(255) NOT NULL,
+  desde DATE NOT NULL,
+  hasta DATE NULL,
+  con_impuesto TINYINT(1) NOT NULL DEFAULT 0,
+  archivo VARCHAR(255) NULL,
+  anulada TINYINT(1) NOT NULL DEFAULT 0,
+  anulada_por VARCHAR(255) NULL,
+  anulada_el DATETIME NULL,
+  motivo_anulacion VARCHAR(500) NULL,
+  creado_por VARCHAR(255) NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  INDEX idx_sede (company_id, anulada, desde)
+);
+
+CREATE TABLE IF NOT EXISTS supricom_panel.rotacion_promocion_lineas (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  promocion_id INT NOT NULL,
+  codigo VARCHAR(120) NOT NULL,
+  descripcion VARCHAR(500) NULL,
+  product_id INT NULL,
+  nombre VARCHAR(500) NULL,
+  marca VARCHAR(255) NULL,
+  categoria VARCHAR(255) NULL,
+  precio DECIMAL(14,2) NULL,
+  INDEX idx_promo (promocion_id),
+  INDEX idx_producto (product_id)
+);
