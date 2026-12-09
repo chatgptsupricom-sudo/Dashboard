@@ -133,3 +133,69 @@ export function mensajeDiferencias(dif: DiferenciaSku[], oc: string): string {
     "Con SKU distintos la recepción no se puede cargar en Odoo."
   );
 }
+
+/** Un producto en otra OC de la misma sucursal (no la elegida). */
+export type LineaOtraOc = LineaOc & {
+  oc_id: number;
+  oc: string;
+  /** Estado de la OC en Odoo: draft/sent/to approve = sin confirmar. */
+  estado: string;
+};
+
+/** Donde esta, en otras OC, un SKU del packing list que no esta en la OC elegida. */
+export type EnOtraOc = {
+  oc_id: number;
+  oc: string;
+  codigo: string;
+  producto: string;
+  pedido: number;
+  pendiente: number;
+  confirmada: boolean;
+};
+
+/**
+ * Para cada codigo, las otras OC que tienen ese producto: mismo codigo, el
+ * mismo sin signos ni prefijo de marca, o uno dentro del otro (6+ caracteres,
+ * "EPS-C11CL65301" y "C11CL65301"). Primero las que todavia esperan
+ * mercancia, despues las mas nuevas; hasta `max` por codigo. Solo informa:
+ * no cambia el SKU ni la OC.
+ */
+export function buscarEnOtrasOcs(codigos: string[], lineas: LineaOtraOc[], max = 3): Record<string, EnOtraOc[]> {
+  const conCodigo = lineas.filter((l) => normalizarSku(l.codigo));
+  const out: Record<string, EnOtraOc[]> = {};
+  for (const original of codigos) {
+    const codigo = normalizarSku(original);
+    const suelto = skuSuelto(codigo);
+    if (!suelto) continue;
+    const hallados = conCodigo.filter((l) => {
+      const c = skuSuelto(l.codigo);
+      if (normalizarSku(l.codigo) === codigo || c === suelto) return true;
+      return (c.length >= 6 && suelto.includes(c)) || (suelto.length >= 6 && c.includes(suelto));
+    });
+    // Una fila por OC y producto (una OC puede tener el producto en varias lineas).
+    const porOc = new Map<string, EnOtraOc>();
+    for (const l of hallados) {
+      const llave = `${l.oc_id}-${l.product_id}`;
+      const a = porOc.get(llave);
+      if (a) {
+        a.pedido += l.pedido;
+        a.pendiente += l.pendiente;
+        continue;
+      }
+      porOc.set(llave, {
+        oc_id: l.oc_id,
+        oc: l.oc,
+        codigo: String(l.codigo).trim(),
+        producto: l.producto,
+        pedido: l.pedido,
+        pendiente: l.pendiente,
+        confirmada: !["draft", "sent", "to approve"].includes(l.estado),
+      });
+    }
+    const lista = [...porOc.values()].sort(
+      (a, b) => Number(b.pendiente > 0) - Number(a.pendiente > 0) || b.oc_id - a.oc_id,
+    );
+    if (lista.length) out[original] = lista.slice(0, max);
+  }
+  return out;
+}
