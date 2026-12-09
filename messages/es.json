@@ -3973,6 +3973,7 @@
     "paso_atras": "Atrás",
     "paso_siguiente": "Siguiente",
     "falta_paso": "Para seguir falta: {lista}",
+    "sucursal_pl_ayuda": "Los packing list se cargan en Valencia (lo de Caracas llega con factura) o en Panamá, según tu sede.",
     "sku_otra_oc_buscando": "Buscando en otras órdenes de compra…",
     "sku_otra_oc": "Está en la orden {oc} como {codigo}:",
     "sku_otra_oc_pendiente": "{n} por recibir",
