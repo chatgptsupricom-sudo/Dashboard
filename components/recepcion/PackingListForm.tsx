@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, FileSpreadsheet, FileText, Loader2, Plus, Send, Trash2, Upload, X } from "lucide-react";
 import { useAuthStore } from "@/lib/stores/auth.store";
+import { cn } from "@/lib/utils";
 import { SUCURSALES, separarPrecintos, FACTURA_ESPECIAL_SIN_NUMERO } from "@/lib/recepcion/flujo";
 import { leerExcel } from "@/lib/recepcion/leerExcel";
 import { porBulto, type Conversion } from "@/lib/recepcion/unidades";
@@ -31,12 +32,12 @@ import {
 /**
  * Compras carga el packing list (antes lo mandaba por correo a Almacen).
  *
- * Los renglones se pueden sacar de tres lados, porque cada proveedor lo manda
+ * Los renglones se pueden sacar de dos lados, porque cada proveedor lo manda
  * distinto: leidos solos del archivo del packing list al subirlo (Excel en la
- * pantalla, PDF o foto con IA), tomados de una orden de compra del panel o
- * escritos a mano. Siempre quedan en la grilla para revisarlos antes de
- * guardar. El archivo original se adjunta igual, para que Almacen lo pueda
- * abrir.
+ * pantalla, PDF o foto con IA) o escritos a mano. Siempre quedan en la grilla
+ * para revisarlos antes de guardar, con los SKU de la OC de Odoo
+ * (lib/recepcion/skuOc.ts). El archivo original se adjunta igual, para que
+ * Almacen lo pueda abrir.
  */
 
 /** Cuanto trae cada contenedor de un renglon, cuando el packing list lo dice. */
@@ -57,7 +58,6 @@ type Renglon = {
   // Solo se muestra: se pierde, igual, si se cambia la cantidad a mano.
   conversion?: Conversion | null;
 };
-type Orden = { id: number; order_number: string; supplier_name: string };
 /** OC de Odoo que espera mercancia (lib/recepcion/odoo.ts). */
 type OcOdoo = { id: number; nombre: string; proveedor: string; parcial: boolean };
 
@@ -86,6 +86,8 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
   const [referencia, setReferencia] = useState("");
   const [contenedores, setContenedores] = useState<ContenedorForm[]>([contVacio()]);
   const [fecha, setFecha] = useState(hoyMas(7));
+  // Orden del panel de antes (cuando de ahi se tomaban los renglones): al
+  // editar se conserva tal cual.
   const [ordenId, setOrdenId] = useState<number | "">("");
   const [ocRef, setOcRef] = useState("");
   // OC de Odoo donde se carga lo contado al cerrar.
@@ -116,7 +118,6 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
   const [guardadoConError, setGuardadoConError] = useState<{ id: number; error: string } | null>(null);
   const repartible = puedeRepartirse(cids);
 
-  const [ordenes, setOrdenes] = useState<Orden[]>([]);
   const [aviso, setAviso] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [guardando, setGuardando] = useState(false);
@@ -198,18 +199,6 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
       }
     })();
   }, [id]);
-
-  // Ordenes de compra aprobadas de la sucursal elegida.
-  useEffect(() => {
-    (async () => {
-      try {
-        const res = await fetch(`/api/recepcion/ordenes-compra?cids=${cids}`);
-        setOrdenes(res.ok ? (await res.json()).ordenes || [] : []);
-      } catch {
-        setOrdenes([]);
-      }
-    })();
-  }, [cids]);
 
   // OC de Odoo de la sucursal que esperan mercancia.
   useEffect(() => {
@@ -345,34 +334,6 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
     } finally {
       setLeyendo(false);
     }
-  };
-
-  const importarOrden = async (idOrden: number) => {
-    setError(null);
-    setAviso(null);
-    if (!idOrden) return;
-    if (!confirmarReemplazo()) {
-      setOrdenId("");
-      return;
-    }
-    const res = await fetch(`/api/recepcion/ordenes-compra?id=${idOrden}`);
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      setError(j.error || t("error"));
-      return;
-    }
-    setOrdenId(idOrden);
-    setOcRef(j.orden.order_number);
-    if (!proveedor.trim()) setProveedor(j.orden.supplier_name);
-    setRenglones(
-      (j.lineas || []).map((l: any) => ({
-        codigo: l.codigo || "",
-        producto: l.producto,
-        cantidad_esperada: String(Number(l.cantidad)),
-        cajas_esperadas: "",
-      })),
-    );
-    setRevisarSkus(true);
   };
 
   const cambiar = (i: number, campo: Exclude<keyof Renglon, "reparto" | "conversion">, v: string) =>
@@ -619,7 +580,7 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
                 setOcOdoo(e.target.value ? Number(e.target.value) : "");
                 setRevisarSkus(true);
               }}
-              className={`${inputClases} ${ocOdoo === "" && ocsOdoo !== null ? "border-amber-300 bg-amber-50/40" : ""}`}
+              className={cn(inputClases, ocOdoo === "" && ocsOdoo !== null && "border-amber-300 bg-amber-50/40")}
               disabled={ocsOdoo === null}
             >
               <option value="">{ocsOdoo === null ? t("oc_odoo_cargando") : t("oc_odoo_elegir")}</option>
@@ -746,23 +707,6 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
           <SectionTitle>
             {t("renglones")} ({limpios.length})
           </SectionTitle>
-          {/* Los renglones se leen solos al subir el archivo del packing list
-              (Excel, PDF o foto); aca queda tomarlos de una orden de compra. */}
-          <div className="mb-4">
-            <select
-              value={ordenId}
-              onChange={(e) => void importarOrden(Number(e.target.value))}
-              className={inputClases}
-              aria-label={t("importar_oc")}
-            >
-              <option value="">{ordenes.length ? t("elegir_oc") : t("sin_oc")}</option>
-              {ordenes.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.order_number} — {o.supplier_name}
-                </option>
-              ))}
-            </select>
-          </div>
           {aviso && <p className="mb-3 text-sm text-emerald-700">{aviso}</p>}
           {diferencias.length > 0 && (
             <div className="mb-3 flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-700">
@@ -794,9 +738,12 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
                   onChange={(e) => cambiar(i, "codigo", e.target.value.slice(0, 100))}
                   placeholder={t("codigo")}
                   title={distintos.has(i) ? t("sku_oc_no_esta") : undefined}
-                  className={`${inputClases} h-10 font-mono text-xs col-span-3 sm:col-span-1 ${
-                    distintos.has(i) ? "border-red-300 bg-red-50 text-red-700" : ""
-                  }`}
+                  className={cn(
+                    inputClases,
+                    "h-10 font-mono text-xs col-span-3 sm:col-span-1",
+                    // cn (tailwind-merge): si no, el borde y el fondo base le ganan al rojo.
+                    distintos.has(i) && "border-red-400 bg-red-50 text-red-700",
+                  )}
                 />
                 <input
                   value={r.producto}
