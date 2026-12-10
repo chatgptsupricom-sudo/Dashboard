@@ -38,7 +38,7 @@ export async function GET(
 
     // De dónde salió el material. Si ya se entregó, la ubicación real la dicen
     // los movimientos; si está aprobada, la elige quien emite la nota y por
-    // defecto es la oficina (C7), como en la pantalla.
+    // defecto es la oficina, como en la pantalla.
     let origen = (new URL(request.url).searchParams.get("origen") || "").trim();
     if (origen !== "office" && origen !== "warehouse") origen = "office";
 
