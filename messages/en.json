@@ -27,7 +27,6 @@
   "roles": {
     "superAdmin": "Super Admin",
     "marketingManagement": "Marketing Management",
-    "brandManagement": "Brand Management",
     "marketing": "Marketing",
     "programmers": "Programmers",
     "audit": "Audit"
@@ -48,7 +47,6 @@
     "roles": {
       "superAdmin": "Super Admin",
       "marketingManagement": "Marketing Management",
-      "brandManagement": "Brand Management",
       "marketing": "Marketing",
       "programmers": "Programmers",
       "audit": "Audit"
@@ -146,7 +144,6 @@
     "roles": {
       "superAdmin": "Super Admin",
       "marketingManagement": "Marketing Management",
-      "brandManagement": "Brand Management",
       "marketing": "Marketing",
       "programmers": "Programmers",
       "audit": "Audit"

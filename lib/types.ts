@@ -2,7 +2,6 @@
 export enum UserRole {
   SUPER_ADMIN = "superAdmin",
   MARKETING_MANAGEMENT = "marketingManagement",
-  BRAND_MANAGEMENT = "brandManagement",
   MARKETING = "marketing",
   PROGRAMMERS = "programmers",
   AUDIT = "audit",
@@ -76,7 +75,6 @@ export const rolePermissions: RolePermissions = {
       "auditoria_panel", // Auditoría de acciones
       "auditoria_nc", // Auditoría de notas de crédito, facturas anuladas y reabiertas
       "calidad_odoo", // Calidad de datos de Odoo: errores y desorden a corregir (para el auditor)
-      "brand_management", // Gestión de marcas
       "marketing_management", // Gestión de marketing
       "marketing", // Marketing operativo
       "agenteia", // Agente IA para pruebas internas
@@ -135,21 +133,6 @@ export const rolePermissions: RolePermissions = {
     canDisableUsers: true,
     canViewAudit: true,
     sections: ["dashboard", "users", "audit"],
-  },
-  [UserRole.BRAND_MANAGEMENT]: {
-    canViewAllSections: false,
-    canManageUsers: false,
-    canEditUsers: false,
-    canDisableUsers: false,
-    canViewAudit: false,
-    sections: [
-      "dashboard",
-      "seller_map",
-      "activities",
-      "activation_requests",
-      "advertising",
-      "inventory",
-    ],
   },
   [UserRole.MARKETING]: {
     canViewAllSections: false,
