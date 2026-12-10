@@ -447,6 +447,17 @@ export function nombreParecido(cliente: string, pagador: string) {
 const MARGEN_REPETIDO_MS = 2 * 60_000;
 
 /**
+ * La misma hora vista en otra zona: horas enteras de diferencia (1 a 13), con
+ * el minuto y el segundo iguales salvo un minuto. Dic-2026: L-Y soluciones 260
+ * USDT a las 13:38:44 UTC y otra captura del estado (en hora de Panamá) a las 12:38:44.
+ */
+export function horaCorrida(aMs: number, bMs: number) {
+  const d = Math.abs(aMs - bMs);
+  const horas = Math.round(d / 3600_000);
+  return horas >= 1 && horas * 3600_000 <= MARGEN_OTRA_ZONA_MS && Math.abs(d - horas * 3600_000) <= 60_000;
+}
+
+/**
  * El mismo pagador leido dos veces por la IA: igual sin signos ni mayusculas, o
  * a una o dos letras de distancia ("Jose_G_Linarex" / "Jose_G_Linarez",
  * "Darttecnopunda" / "Dartttecnopunda"). Nombres cortos: una letra; de 4 o menos, iguales.
@@ -818,9 +829,34 @@ export async function guardarMovimientos(
       `SELECT id, contraparte FROM binance_movimientos WHERE monto = ? AND moneda = ? AND fecha BETWEEN ? AND ?`,
       [m.monto, m.moneda, aMysql(m.fechaMs - MARGEN_REPETIDO_MS), aMysql(m.fechaMs + MARGEN_REPETIDO_MS)],
     );
-    const repetido = (cerca as any[]).find(
+    let repetido = (cerca as any[]).find(
       (r) => !deEsteArchivo.has(Number(r.id)) && mismoPagador(String(r.contraparte), m.contraparte),
     );
+    // La misma lectura con la hora corrida horas enteras (captura en otra zona):
+    // solo si una de las dos tiene la hora UTC confirmada y la otra no, y queda la confirmada.
+    if (!repetido) {
+      const { rows: corridos } = await query(
+        `SELECT id, contraparte, DATE_FORMAT(fecha, '%Y-%m-%dT%H:%i:%sZ') AS fecha, fecha_utc_confirmada
+           FROM binance_movimientos WHERE monto = ? AND moneda = ? AND fecha BETWEEN ? AND ?`,
+        [m.monto, m.moneda, aMysql(m.fechaMs - MARGEN_OTRA_ZONA_MS - 60_000), aMysql(m.fechaMs + MARGEN_OTRA_ZONA_MS + 60_000)],
+      );
+      const nuevoConfirmado = m.fechaUtcConfirmada === true;
+      const corrido = (corridos as any[]).find(
+        (r) =>
+          !deEsteArchivo.has(Number(r.id)) &&
+          (Number(r.fecha_utc_confirmada) === 1) !== nuevoConfirmado &&
+          horaCorrida(Date.parse(r.fecha), m.fechaMs) &&
+          mismoPagador(String(r.contraparte), m.contraparte),
+      );
+      if (corrido) {
+        repetido = corrido;
+        // La que estaba tenia la hora corrida: toma la confirmada. Si otra fila ya
+        // tiene esa fecha (uq_mov), se deja como estaba.
+        if (nuevoConfirmado) {
+          await query(`UPDATE IGNORE binance_movimientos SET fecha = ? WHERE id = ?`, [aMysql(m.fechaMs), corrido.id]);
+        }
+      }
+    }
     if (repetido) {
       // Lo mismo que el ON DUPLICATE KEY de abajo (MySQL asigna de izquierda a derecha).
       await query(
