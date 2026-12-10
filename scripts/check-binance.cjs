@@ -25,7 +25,7 @@ const stubs = {
 };
 const m = { exports: {} };
 new Function("require", "module", "exports", js)((id) => stubs[id] ?? require(id), m, m.exports);
-const { cruzar, mismoPagador, horaCorrida } = m.exports;
+const { cruzar, mismoPagador, horaCorrida, copiasDePagos } = m.exports;
 
 // Mismo pago leido en dos archivos (pares reales de dic-2026) y pagadores distintos.
 for (const [a, b] of [["Jose_G_Linarex", "Jose_G_Linarez"], ["Darttecnopunda", "Dartttecnopunda"], ["espeenza0512", "espeeanza0512"],
@@ -43,6 +43,19 @@ assert.ok(horaCorrida(t("13:38:44"), t("09:39:20")));
 assert.ok(!horaCorrida(t("13:38:44"), t("13:38:00")));
 assert.ok(!horaCorrida(t("13:38:44"), t("12:45:00")));
 assert.ok(!horaCorrida(Date.parse("2026-12-03T03:38:44Z"), t("13:38:44")));
+
+// Copias ya guardadas: no salen como otro pago (pares reales de dic-2026).
+{
+  const p = (id, fecha, monto, pagador, conf = false) => ({ id: `e${id}`, fecha, monto, moneda: "USDT", tipo: "", pagador, fechaUtcConfirmada: conf });
+  const pagos = [
+    p(1563, "2026-12-04T15:21:39Z", 3758.95, "MEGAPIXEL CA"), p(1812, "2026-12-04T14:22:04Z", 3758.95, "MEGAPIXEL CA"),
+    p(787, "2026-11-10T15:58:45Z", 9250, "Jose_G_Linarex"), p(1042, "2026-11-10T15:58:45Z", 9250, "Jose_G_Linarez"),
+    p(1203, "2026-11-23T11:57:34Z", 1000, "Oriontech_vzla"), p(1204, "2026-11-23T11:56:55Z", 1000, "Oriontech_vzla"),
+    p(10, "2026-12-04T15:00:00Z", 500, "Otro"), p(11, "2026-12-04T15:00:30Z", 500, "Distinto"),
+  ];
+  const copias = copiasDePagos(pagos, new Set(["e1812", "e1203", "e1204"]));
+  assert.deepStrictEqual([...copias].sort(), ["e1042", "e1563"]);
+}
 
 const base = (id, fecha, monto, extra = {}) => ({
   id, orderId: String(id), monto, moneda: "USDT", fecha, fechaEstimada: false, soloDia: false, horaTelefono: false,
