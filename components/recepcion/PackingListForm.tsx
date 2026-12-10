@@ -28,6 +28,8 @@ import {
   SEDES_PACKING_LIST,
   SUCURSALES,
   separarPrecintos,
+  nombrePackingList,
+  numeroDePackingList,
   sucursalPackingList,
   FACTURA_ESPECIAL_SIN_NUMERO,
 } from "@/lib/recepcion/flujo";
@@ -39,7 +41,6 @@ import {
   lineasSinRenglon,
   normalizarSku,
   type DiferenciaSku,
-  type EnOtraOc,
   type LineaOc,
 } from "@/lib/recepcion/skuOc";
 import {
@@ -151,10 +152,6 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
   const [alertaSkus, setAlertaSkus] = useState(false);
   // SKU de la OC elegido para cada renglon distinto (por su posicion).
   const [elecciones, setElecciones] = useState<Record<number, string>>({});
-  // En que otras OC de la sucursal estan los SKU que no estan en la elegida
-  // (por codigo). null = no se busco todavia.
-  const [otrasOcs, setOtrasOcs] = useState<Record<string, EnOtraOc[]> | null>(null);
-  const [buscandoOtras, setBuscandoOtras] = useState(false);
   const [observaciones, setObservaciones] = useState("");
   const [renglones, setRenglones] = useState<Renglon[]>([vacio()]);
   const [archivos, setArchivos] = useState<File[]>([]);
@@ -191,7 +188,8 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
         const r = j.recepcion;
         setCids(Number(r.cids));
         setProveedor(r.proveedor || "");
-        setReferencia(r.referencia || "");
+        // Se guarda "n.o de packing list - contenedor": en el campo va solo el numero.
+        setReferencia(numeroDePackingList(r.referencia || "", (j.contenedores || []).map((c: any) => c.numero || "")));
         setContenedores(
           (j.contenedores || []).length
             ? j.contenedores.map((c: any) => ({
@@ -455,30 +453,6 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
     setAlertaSkus(true);
   };
 
-  // Con la alerta abierta: los SKU sin propuesta se buscan en las otras OC de
-  // la sucursal, para decir donde estan (otra orden, ya recibida, etc.).
-  const codigosSinPropuesta = diferencias
-    .filter((d) => !d.propuesta && d.codigo)
-    .map((d) => d.codigo)
-    .sort()
-    .join("\n");
-  useEffect(() => {
-    if (!alertaSkus || ocOdoo === "" || !codigosSinPropuesta) return;
-    let vivo = true;
-    setBuscandoOtras(true);
-    const codigos = encodeURIComponent(JSON.stringify(codigosSinPropuesta.split("\n")));
-    fetch(`/api/recepcion/odoo/ocs/${ocOdoo}/otras?cids=${cids}&codigos=${codigos}`)
-      .then((r) => r.json().then((j) => (r.ok ? j.otras || {} : {})))
-      .catch(() => ({}))
-      .then((otras) => {
-        if (!vivo) return;
-        setOtrasOcs(otras);
-        setBuscandoOtras(false);
-      });
-    return () => {
-      vivo = false;
-    };
-  }, [alertaSkus, ocOdoo, cids, codigosSinPropuesta]);
 
   // Despues de leer el archivo o de elegir la OC, cuando ya estan los
   // productos de la OC: si hay SKU distintos, la alerta.
@@ -611,6 +585,8 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
   }
 
   const ocElegida = ocsOdoo?.find((o) => o.id === ocOdoo) || null;
+  // Nombre con el que queda: "n.o de packing list - contenedor" (lo arma tambien el servidor).
+  const nombreFinal = nombrePackingList(referencia, contLimpios.map((c) => c.numero));
   const nombreOc = ocElegida?.nombre || (ocOdoo !== "" ? `#${ocOdoo}` : "");
   const sinRenglon = lineasOc ? lineasSinRenglon(limpios.map((r) => ({ codigo: r.codigo, producto: r.producto })), lineasOc) : [];
   const ultimo = PASOS.length - 1;
@@ -877,6 +853,11 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
                   onChange={(e) => setReferencia(e.target.value.slice(0, 100))}
                   className={cn(inputClases, "font-mono")}
                 />
+                {referencia.trim() && contLimpios.length > 0 && (
+                  <p className="mt-1.5 text-xs text-slate-500">
+                    {t("nombre_pl_queda")} <span className="font-mono font-semibold text-slate-700">{nombreFinal}</span>
+                  </p>
+                )}
               </div>
               <div>
                 <label className={labelClases}>{t("proveedor")} *</label>
@@ -1121,7 +1102,7 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
                 {fecha ? new Date(`${fecha}T12:00:00`).toLocaleDateString("es-VE") : t("resumen_sin_fecha")}
               </FilaResumen>
               <FilaResumen etiqueta={t("referencia")} onCambiar={() => ir(1)} cambiar={t("resumen_cambiar")} falta={!referencia.trim()}>
-                <span className="font-mono">{referencia.trim() || t("resumen_falta")}</span>
+                <span className="font-mono">{referencia.trim() ? nombreFinal : t("resumen_falta")}</span>
                 <span className="block text-xs text-slate-500">{proveedor.trim() || t("resumen_falta")}</span>
               </FilaResumen>
               <FilaResumen etiqueta={t("archivo_pl")} onCambiar={() => ir(1)} cambiar={t("resumen_cambiar")}>
@@ -1252,41 +1233,6 @@ export default function PackingListForm({ base, id }: { base: string; id?: strin
                   <p className="truncate text-slate-600" title={d.producto}>
                     {d.producto}
                   </p>
-                  {!d.propuesta && d.codigo && (
-                    <div className="mt-1 text-[11px] leading-snug">
-                      {buscandoOtras && !otrasOcs?.[d.codigo] ? (
-                        <span className="inline-flex items-center gap-1 text-slate-400">
-                          <Loader2 className="w-3 h-3 animate-spin" /> {t("sku_otra_oc_buscando")}
-                        </span>
-                      ) : otrasOcs?.[d.codigo]?.length ? (
-                        // Una sola linea: la orden mas relevante (la que espera
-                        // mercancia, si no la mas nueva) y cuantas mas hay.
-                        (() => {
-                          const [o, ...resto] = otrasOcs[d.codigo];
-                          return (
-                            <p
-                              className="text-amber-800"
-                              title={resto.length ? resto.map((x) => x.oc).join(", ") : undefined}
-                            >
-                              {t("sku_otra_oc", { oc: o.oc, codigo: o.codigo })}{" "}
-                              <span className="font-semibold">
-                                {!o.confirmada
-                                  ? t("sku_otra_oc_borrador")
-                                  : o.pendiente > 0
-                                    ? t("sku_otra_oc_pendiente", { n: o.pendiente.toLocaleString("es-VE") })
-                                    : t("sku_otra_oc_recibida")}
-                              </span>
-                              {resto.length > 0 && (
-                                <span className="text-slate-500"> {t("sku_otra_oc_mas", { count: resto.length })}</span>
-                              )}
-                            </p>
-                          );
-                        })()
-                      ) : (
-                        otrasOcs && <p className="text-slate-500">{t("sku_otra_oc_ninguna")}</p>
-                      )}
-                    </div>
-                  )}
                 </div>
                 <select
                   value={elecciones[d.indice] || ""}

@@ -10,7 +10,7 @@ const fuente = fs.readFileSync(path.join(__dirname, "..", "lib/recepcion/skuOc.t
 const js = ts.transpileModule(fuente, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 const m = { exports: {} };
 new Function("require", "module", "exports", js)(require, m, m.exports);
-const { buscarEnOtrasOcs, diferenciasSku, lineasSinRenglon, mensajeDiferencias, normalizarSku } = m.exports;
+const { diferenciasSku, lineasSinRenglon, mensajeDiferencias, normalizarSku } = m.exports;
 
 const oc = [
   { product_id: 1, codigo: "PEL10USGYID10", producto: "ANKER POWER BANK 10K", pedido: 100, pendiente: 100 },
@@ -90,29 +90,5 @@ assert.deepStrictEqual(
 assert.strictEqual(normalizarSku(" ab c "), "ABC");
 assert.match(mensajeDiferencias([{ indice: 0, codigo: "ZZ-999", producto: "x", propuesta: null, motivo: "no_esta" }], "P00123"), /P00123.*ZZ-999/);
 
-// Otras OC: el packing list de P-00127 traia productos de P-00126 (dic-2026).
-{
-  const otra = (oc_id, oc, product_id, codigo, pedido, pendiente, estado = "purchase") => ({
-    product_id, codigo, producto: codigo, pedido, pendiente, oc_id, oc, estado,
-  });
-  const lineas = [
-    otra(755, "P-00126 (00973)", 82436, "C11CL65301", 540, 0),
-    otra(755, "P-00126 (00973)", 82170, "PAC200PLUSGYBL010", 22, 0),
-    otra(755, "P-00126 (00973)", 82721, "PAPEX300USGYBL010", 156, 0),
-    otra(501, "P-00050", 82164, "P-APEX300USGYBL010", 25, 0),
-    otra(793, "P-00190", 82721, "PAPEX300USGYBL010", 76, 76),
-    otra(800, "P-00200", 82721, "PAPEX300USGYBL010", 5, 5, "draft"),
-    otra(801, "P-00201", 1, "C11", 1, 1),
-  ];
-  const r = buscarEnOtrasOcs(["EPS-C11CL65301", "P-AC200PL-US-GY-BL-010", "P-APEX300-US-GY-BL-010", "NADA123"], lineas);
-  assert.deepStrictEqual(r["EPS-C11CL65301"].map((o) => o.oc), ["P-00126 (00973)"]);
-  assert.strictEqual(r["P-AC200PL-US-GY-BL-010"][0].codigo, "PAC200PLUSGYBL010");
-  // Primero las que esperan mercancia (la mas nueva primero), despues las demas.
-  assert.deepStrictEqual(r["P-APEX300-US-GY-BL-010"].map((o) => o.oc), ["P-00200", "P-00190", "P-00126 (00973)", "P-00050"]);
-  // Con tope.
-  assert.strictEqual(buscarEnOtrasOcs(["P-APEX300-US-GY-BL-010"], lineas, 2)["P-APEX300-US-GY-BL-010"].length, 2);
-  assert.strictEqual(r["P-APEX300-US-GY-BL-010"][0].confirmada, false);
-  assert.strictEqual(r["NADA123"], undefined);
-}
 
 console.log("check-sku-oc: ok");
