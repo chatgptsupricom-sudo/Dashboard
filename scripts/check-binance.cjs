@@ -25,7 +25,7 @@ const stubs = {
 };
 const m = { exports: {} };
 new Function("require", "module", "exports", js)((id) => stubs[id] ?? require(id), m, m.exports);
-const { cruzar, mismoPagador } = m.exports;
+const { cruzar, mismoPagador, horaCorrida } = m.exports;
 
 // Mismo pago leido en dos archivos (pares reales de dic-2026) y pagadores distintos.
 for (const [a, b] of [["Jose_G_Linarex", "Jose_G_Linarez"], ["Darttecnopunda", "Dartttecnopunda"], ["espeenza0512", "espeeanza0512"],
@@ -35,6 +35,14 @@ for (const [a, b] of [["Jose_G_Linarex", "Jose_G_Linarez"], ["Darttecnopunda", "
 for (const [a, b] of [["Oriontech_vzla", "Jose_G_Linarez"], ["Ana", "Ena"], ["", "Ana"], ["User-dfee4061", "User-abcd4061"]]) {
   assert.ok(!mismoPagador(a, b), `${a} / ${b}`);
 }
+
+// La misma hora en otra zona (L-Y soluciones, dic-2026) y lo que no lo es.
+const t = (h) => Date.parse(`2026-12-02T${h}Z`);
+assert.ok(horaCorrida(t("13:38:44"), t("12:38:44")));
+assert.ok(horaCorrida(t("13:38:44"), t("09:39:20")));
+assert.ok(!horaCorrida(t("13:38:44"), t("13:38:00")));
+assert.ok(!horaCorrida(t("13:38:44"), t("12:45:00")));
+assert.ok(!horaCorrida(Date.parse("2026-12-03T03:38:44Z"), t("13:38:44")));
 
 const base = (id, fecha, monto, extra = {}) => ({
   id, orderId: String(id), monto, moneda: "USDT", fecha, fechaEstimada: false, soloDia: false, horaTelefono: false,
