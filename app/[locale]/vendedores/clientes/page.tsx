@@ -18,7 +18,7 @@ import "react-datepicker/dist/react-datepicker.css";
 
 export default function MisClientesPage() {
   const { isPresentationMode } = usePresentationMode();
-  const [clientes, setClientes] = useState([]);
+  const [clientes, setClientes] = useState<any[]>([]);
   const [busqueda, setBusqueda] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [cargando, setCargando] = useState(true);
@@ -134,7 +134,7 @@ export default function MisClientesPage() {
         };
         if (rowNumber > 1) {
           if (colNumber === 7 || colNumber === 8) {
-            cell.numFormat = "#,##0.00;(#,##0.00);0.00";
+            cell.numFmt = "#,##0.00;(#,##0.00);0.00";
             cell.alignment = { horizontal: "right" };
           }
         }

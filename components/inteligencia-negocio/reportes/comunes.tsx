@@ -236,7 +236,7 @@ export function TablaReporte<T extends Record<string, any>>({
   };
 
   const enPantalla = columnas.filter((c) => !c.soloExcel);
-  const totales = pie?.(visibles) ?? {};
+  const totales: Partial<Record<string, ReactNode>> = pie?.(visibles) ?? {};
   const hayPie = columnas.some((c) => c.sumar) || Object.keys(totales).length > 0;
 
   const hojaExcel = () => [

@@ -80,7 +80,7 @@ export async function GET(request: NextRequest) {
     // que no había forma de cambiarle el rol a alguien que ya lo tenía (el
     // modal simplemente no lo dejaba elegir). Se les adjunta su rol/cids
     // actual para poder editarlos, no solo asignar de cero.
-    const availableUsers = odooUsers
+    const availableUsers = odooUsers!
       .filter((ou) => ou.login)
       .map((ou) => {
         const email = ou.login.toLowerCase().trim();
@@ -98,7 +98,7 @@ export async function GET(request: NextRequest) {
       });
 
     // 5. CRUZAR DATOS PARA LA TABLA PRINCIPAL
-    const formattedUsers = odooUsers.map((u, index) => {
+    const formattedUsers = odooUsers!.map((u, index) => {
       const odooEmailClean = u.login ? u.login.toLowerCase().trim() : "";
 
       return {
@@ -194,7 +194,7 @@ export async function POST(request: NextRequest) {
       [["id", "=", userId]],
       ["name"],
     ]);
-    const userName = odooUsers.length > 0 ? odooUsers[0].name : "Usuario";
+    const userName = odooUsers!.length > 0 ? odooUsers![0].name : "Usuario";
 
     // Mapeo de ciudades a IDs de CIDS (compania: 9 Valencia, 10 Caracas, 7
     // Panama — ver sql/insert_role_rma.sql). Se calcula una sola vez y se

@@ -49,7 +49,7 @@ export async function GET(request: Request) {
         { fields: ["partner_id"] },
       );
 
-      partnerIds = [...new Set(facturas.map((f) => f.partner_id?.[0]).filter(Boolean))];
+      partnerIds = [...new Set(facturas!.map((f) => f.partner_id?.[0]).filter(Boolean))];
     }
 
     const domain: any[] = [

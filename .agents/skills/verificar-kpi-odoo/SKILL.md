@@ -22,7 +22,7 @@ explican la diferencia. No cambiar código hasta tener la causa.
 - **Cliente interno** Supricom (`partner_id.name ilike supricom`) fuera de los KPIs.
 - **Sedes** (`company_id`): 9 = Valencia, 10 = Caracas, 7 = Panamá. Las tres llevan contabilidad en USD (`amount_company_currency_signed`, `account.partial.reconcile.amount` ya están en USD).
 - `amount_residual` es el saldo de HOY: para un corte pasado hay que reconstruir (saldo hoy + conciliado después del corte).
-- Leads: `leads.fecha_venta` es fecha de cierre (incluye PERDIDO), ver AGENTS.md.
+- Leads: `leads.fecha_venta` es fecha de cierre (incluye PERDIDO), ver CLAUDE.md.
 
 ## 3. Consultar Odoo (solo lectura)
 

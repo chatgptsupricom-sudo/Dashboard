@@ -1,125 +1,18 @@
-// "use client";
-// import { motion } from "framer-motion";
-// import { Calendar, Clock, MessageSquare, User } from "lucide-react";
-// import { useState } from "react";
-
-// export default function KanbanCard({
-//   act,
-//   onUpdateObservation,
-//   onStatusChange,
-// }) {
-//   const [isNoteOpen, setIsNoteOpen] = useState(false);
-
-//   // Función para formatear fechas a algo limpio (ej: 19 Jun, 2026)
-//   const formatDate = (dateString: string) => {
-//     if (!dateString) return "N/A";
-//     return new Date(dateString).toLocaleDateString("es-ES", {
-//       day: "numeric",
-//       month: "short",
-//       year: "numeric",
-//     });
-//   };
-
-//   return (
-//     <motion.div
-//       layoutId={act.id} // Para animaciones suaves
-//       draggable
-//       onDragStart={(e: any) => e.dataTransfer.setData("id", act.id)}
-//       className={`p-4 bg-white rounded-2xl shadow-sm border border-slate-200 transition-all group
-//         ${act.status === "culminated" ? "cursor-not-allowed opacity-90" : "cursor-grab active:cursor-grabbing hover:border-blue-400"}`}
-//     >
-//       <div className="p-4 bg-white rounded-2xl shadow-sm border border-slate-200 hover:border-blue-400 transition-all group">
-//         <div className="flex justify-between items-start mb-3">
-//           <p className="text-sm font-bold text-slate-800 leading-snug">
-//             {act.title}
-//           </p>
-//           <button
-//             onClick={() => setIsNoteOpen(!isNoteOpen)}
-//             className={`p-1.5 rounded-lg hover:bg-slate-100 ${act.observacion ? "text-blue-500 bg-blue-50" : "text-slate-300"}`}
-//           >
-//             <MessageSquare size={16} />
-//           </button>
-//         </div>
-
-//         {/* Etiquetas de Trazabilidad Detalladas */}
-//         <div className="space-y-2">
-//           <div className="flex items-center gap-2 bg-slate-50 px-2 py-1.5 rounded-lg border border-slate-100">
-//             <User size={12} className="text-slate-400" />
-//             <div className="flex flex-col">
-//               <span className="text-[8px] font-black text-slate-400 uppercase tracking-wider">
-//                 Actividad de:
-//               </span>
-//               {/* Cambiamos act.user_email por el nuevo campo user_name_display */}
-//               <span className="text-[10px] font-bold text-slate-700">
-//                 {act.user_name_display || "Usuario no asignado"}
-//               </span>
-//             </div>
-//           </div>
-
-//           <div className="flex items-center gap-2 bg-slate-50 px-2 py-1.5 rounded-lg border border-slate-100">
-//             <User size={12} className="text-blue-400" />
-//             <div className="flex flex-col">
-//               <span className="text-[8px] font-black text-blue-400 uppercase tracking-wider">
-//                 Asignado por:
-//               </span>
-//               <span className="text-[10px] font-bold text-slate-700">
-//                 {act.assigned_by || "No especificado"}
-//               </span>
-//             </div>
-//           </div>
-//           <div className="grid grid-cols-2 gap-2 mt-2">
-//             <div className="flex items-center gap-1 bg-slate-50 px-2 py-1.5 rounded-lg border border-slate-100">
-//               <Calendar size={10} className="text-slate-400" />
-//               <div className="flex flex-col">
-//                 <span className="text-[8px] font-black text-slate-400 uppercase">
-//                   Creada:
-//                 </span>
-//                 <span className="text-[10px] font-bold text-slate-700">
-//                   {formatDate(act.created_at)}
-//                 </span>
-//               </div>
-//             </div>
-
-//             <div className="flex items-center gap-1 bg-amber-50 px-2 py-1.5 rounded-lg border border-amber-100">
-//               <Clock size={10} className="text-amber-600" />
-//               <div className="flex flex-col">
-//                 <span className="text-[8px] font-black text-amber-600 uppercase">
-//                   Culminación:
-//                 </span>
-//                 <span className="text-[10px] font-bold text-amber-700">
-//                   {formatDate(act.due_date)}
-//                 </span>
-//               </div>
-//             </div>
-//           </div>
-//         </div>
-
-//         {/* Campo de observación */}
-//         {isNoteOpen && (
-//           <textarea
-//             autoFocus
-//             defaultValue={act.observacion || ""}
-//             onBlur={(e) => onUpdateObservation(act.id, e.target.value)}
-//             placeholder="Escribir observación..."
-//             className="w-full mt-3 p-2 text-xs text-slate-600 bg-slate-50 rounded-lg border border-slate-200 focus:ring-1 focus:ring-blue-500 outline-none"
-//             rows={3}
-//           />
-//         )}
-//       </div>
-//     </motion.div>
-//   );
-// }
 "use client";
 import { motion } from "framer-motion";
 import { Calendar, Clock, Edit2, MessageSquare, User } from "lucide-react";
 import { useState } from "react";
 
-export default function KanbanCard({
-  act,
-  onUpdateObservation, // <--- AÑADIDO AQUÍ
-  onStatusChange,
-  onEdit,
-}) {
+interface KanbanCardProps {
+  act: any;
+  onStatusChange: (id: string, status: string) => void | Promise<void>;
+  /** Sin él, la nota se escribe pero no se guarda (no todas las vistas la guardan). */
+  onUpdateObservation?: (id: string, observacion: string) => void | Promise<void>;
+  /** Sin él no sale el lápiz. */
+  onEdit?: (act: any) => void;
+}
+
+export default function KanbanCard({ act, onUpdateObservation, onStatusChange, onEdit }: KanbanCardProps) {
   const [isNoteOpen, setIsNoteOpen] = useState(false);
   const isUrgent =
     act.status !== "culminated" &&
@@ -179,12 +72,14 @@ export default function KanbanCard({
 
           <div className="flex gap-1">
             {/* 3. Conectado a la prop onEdit */}
-            <button
-              onClick={() => onEdit(act)}
-              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-blue-600 transition-colors"
-            >
-              <Edit2 size={16} />
-            </button>
+            {onEdit && (
+              <button
+                onClick={() => onEdit(act)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-400 hover:text-blue-600 transition-colors"
+              >
+                <Edit2 size={16} />
+              </button>
+            )}
 
             <button
               onClick={() => setIsNoteOpen(!isNoteOpen)}
@@ -255,7 +150,7 @@ export default function KanbanCard({
           <textarea
             autoFocus
             defaultValue={act.observacion || ""}
-            onBlur={(e) => onUpdateObservation(act.id, e.target.value)}
+            onBlur={(e) => onUpdateObservation?.(act.id, e.target.value)}
             placeholder="Escribir observación..."
             className="w-full mt-3 p-2 text-xs text-slate-600 bg-slate-50 rounded-lg border border-slate-200 focus:ring-1 focus:ring-blue-500 outline-none"
             rows={3}

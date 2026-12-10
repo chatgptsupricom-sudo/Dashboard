@@ -69,7 +69,7 @@ export async function GET(request: NextRequest) {
         ? (searchParams.get("company_id") ? parseInt(searchParams.get("company_id")!) : null)
         : parseInt(payload.cids as any);
 
-    const sellerExcludeRules = sellerExclusions[sellerExcludeCompanyId] || [];
+    const sellerExcludeRules = (sellerExcludeCompanyId !== null && sellerExclusions[sellerExcludeCompanyId]) || [];
     let excludedMoveIds: number[] = [];
 
     if (sellerExcludeRules.length > 0) {
@@ -87,7 +87,7 @@ export async function GET(request: NextRequest) {
       excludedMoveIds = (excludedSellerInvoices || [])
         .filter((inv: any) => {
           const name = (inv.invoice_user_id?.[1] || "").toLowerCase();
-          return sellerExcludeRules.some((rule) => name.includes(rule));
+          return sellerExcludeRules.some((rule: string) => name.includes(rule));
         })
         .map((inv: any) => inv.id);
     }

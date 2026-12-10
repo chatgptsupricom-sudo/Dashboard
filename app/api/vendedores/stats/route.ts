@@ -366,9 +366,9 @@ export async function GET(request: Request) {
     };
 
     // 1. Obtener usuario y empresa
-    const [user] = await callOdooRPC<any[]>("res.users", "read", [[uid]], {
+    const [user] = (await callOdooRPC<any[]>("res.users", "read", [[uid]], {
       fields: ["name", "company_id"],
-    });
+    }))!;
     const userName = user.name;
     const userCompanyId = user.company_id[0];
 
@@ -440,7 +440,7 @@ export async function GET(request: Request) {
       .sort((a, b) => b[1].total - a[1].total);
 
     // 5. Top Productos
-    const misFacturas = facturas.filter(
+    const misFacturas = facturas!.filter(
       (f) => f.invoice_user_id && Number(f.invoice_user_id[0]) === uid,
     );
     const misFacturasIds = misFacturas.map((f) => f.id);
@@ -549,7 +549,7 @@ export async function GET(request: Request) {
         fields: ["amount_untaxed", "invoice_date", "invoice_user_id", "move_type"],
       },
     );
-    const misFacturasC = facturasCrecimiento.filter(
+    const misFacturasC = facturasCrecimiento!.filter(
       (f) => f.invoice_user_id && Number(f.invoice_user_id[0]) === uid,
     );
 

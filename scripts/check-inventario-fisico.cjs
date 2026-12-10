@@ -453,7 +453,7 @@ t.CORREOS_EN_DESARROLLO.push(...enDesarrollo);
 // adentro que suelta el candado corre antes de guardar la promesa, que queda
 // puesta para siempre y el teléfono ya no envía nada (dic-2026).
 {
-  const cola = fs.readFileSync(path.join(__dirname, "..", "lib/inventario-fisico/cola.ts"), "utf8");
+  const cola = fs.readFileSync(path.join(__dirname, "..", "lib/inventario-fisico/cola.ts"), "utf8").replace(/\r\n/g, "\n");
   const envio = cola.match(/export function enviarCola[\s\S]*?\n}\n/);
   assert.ok(envio, "no encontré enviarCola");
   assert.ok(!/finally\s*{\s*enCurso = null/.test(envio[0]), "enviarCola no puede soltar el candado en un finally dentro del async");
