@@ -1161,6 +1161,59 @@ export async function ordenesRegistradasEnOdoo(orderIds: string[]): Promise<Set<
   return registradas;
 }
 
+export type RegistroOdoo = { modelo: "account.payment" | "account.move"; id: number; nombre: string; cliente: string; companyId: number };
+
+/**
+ * Pagos del estado de cuenta sin comprobante que igual ya estan registrados en
+ * Odoo: CxC registro el cobro con el ID de orden en el Memo pero nunca subio el
+ * comprobante. El pago no trae ID de orden, asi que se busca un cobro (o asiento)
+ * del mismo monto cuyo ID de orden da la hora del pago (+-2 min, o corrida horas
+ * enteras: estado leido en hora de Panama). Un error de Odoo se lanza.
+ */
+export async function registrosOdooDePagos(pagos: PagoBinance[]): Promise<Map<string, RegistroOdoo>> {
+  const salida = new Map<string, RegistroOdoo>();
+  if (!pagos.length) return salida;
+  const tiempos = pagos.map((p) => Date.parse(p.fecha));
+  const dia = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const montos = [...new Set(pagos.map((p) => Math.round(p.monto * 100) / 100))];
+  const base = [
+    ["state", "!=", "cancel"],
+    ["ref", "!=", false],
+    ["date", ">=", dia(Math.min(...tiempos) - DIA_MS)],
+    ["date", "<=", dia(Math.max(...tiempos) + 10 * DIA_MS)],
+  ];
+  const contexto = { allowed_company_ids: SEDES_ODOO };
+  const [cobros, asientos] = await Promise.all([
+    callOdooRPCEstricto<any[]>("account.payment", "search_read", [[...base, ["payment_type", "=", "inbound"], ["amount", "in", montos]]], {
+      fields: ["ref", "amount", "name", "partner_id", "company_id"],
+      context: contexto,
+    }),
+    callOdooRPCEstricto<any[]>("account.move", "search_read", [[...base, ["move_type", "=", "entry"], ["amount_total", "in", montos]]], {
+      fields: ["ref", "amount_total", "name", "partner_id", "company_id"],
+      context: contexto,
+    }),
+  ]);
+  const registros = [
+    ...(cobros || []).map((r) => ({ r, modelo: "account.payment" as const, monto: Number(r.amount) })),
+    ...(asientos || []).map((r) => ({ r, modelo: "account.move" as const, monto: Number(r.amount_total) })),
+  ].flatMap(({ r, modelo, monto }) => {
+    const orden = /\d{15,19}/.exec(String(r.ref || ""))?.[0];
+    const hora = orden ? fechaDeOrden(orden) : null;
+    return hora === null
+      ? []
+      : [{ hora, monto, reg: { modelo, id: r.id, nombre: r.name, cliente: r.partner_id?.[1] || "", companyId: r.company_id?.[0] } }];
+  });
+  pagos.forEach((p, i) => {
+    const r = registros.find(
+      (x) =>
+        Math.abs(x.monto - p.monto) < 0.005 &&
+        (Math.abs(x.hora - tiempos[i]) <= MARGEN_REPETIDO_MS || horaCorrida(x.hora, tiempos[i])),
+    );
+    if (r) salida.set(p.id, r.reg);
+  });
+  return salida;
+}
+
 /**
  * Marca en cada comprobante si ya esta registrado en Odoo. Si Odoo falla, la
  * conciliacion se ve igual con el estado en null (la columna dice "sin dato").
