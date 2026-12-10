@@ -16,14 +16,14 @@
  */
 
 /**
- * Nombre de cada ubicación en el papel. Son los depósitos reales de Valencia:
- * el material vive en la Oficina C7 y se traslada al Almacén C4, desde donde
- * se despacha al cliente. En pantalla `office` es "Oficina" y `warehouse`
- * "Almacén". Si cambian las siglas, se cambian acá y en ningún otro lado.
+ * Nombre de cada ubicación en el papel. Las dos están en el galpón C7 de
+ * Valencia: el almacén y la oficina del galpón (C4 es el portón de Seguridad,
+ * no guarda material POP). En pantalla `office` es "Oficina" y `warehouse`
+ * "Almacén". Si cambian los nombres, se cambian acá y en ningún otro lado.
  */
 export const NOMBRE_UBICACION: Record<string, string> = {
-  office: "Oficina C7",
-  warehouse: "Almacén C4",
+  office: "Oficina del galpón C7",
+  warehouse: "Almacén C7",
 };
 
 export interface ItemNota {
@@ -62,7 +62,7 @@ export interface DatosNota {
   condicion?: string | null;
   observaciones?: string | null;
   items: ItemNota[];
-  /** `office` (C7) o `warehouse` (C4): de dónde sale el material. */
+  /** `office` (oficina) o `warehouse` (almacén): de dónde sale el material. */
   origen: string;
 }
 
@@ -86,13 +86,6 @@ const hoyTexto = (): string => {
 };
 
 /**
- * Frase del movimiento.
- *
- * El caso normal es C7 → C4: el material sale del almacén principal y se
- * traslada al otro, desde donde se despacha al cliente. Si la salida ya es
- * desde C4, no hay traslado que documentar.
- */
-/**
  * Ubicaciones de las que sale el material: las de cada línea si ya salió (lo
  * que dicen los movimientos), si no la que se eligió al emitir la nota.
  */
@@ -108,8 +101,7 @@ const nombreUbicacion = (loc: string): string => escapar(NOMBRE_UBICACION[loc] |
 function fraseMovimiento(datos: DatosNota): string {
   const locs = origenes(datos);
   if (!esACliente(datos)) {
-    // Sin cliente no hay traslado a C4 que documentar: el material se entrega
-    // en mano desde donde está.
+    // Sin cliente: el material se entrega en mano desde donde está.
     const tipo = escapar((NOMBRE_TIPO_SALIDA[datos.tipoSalida || ""] || "Salida").toLowerCase());
     const quien = datos.entregadoA
       ? ` a <strong>${escapar(datos.entregadoA)}</strong>`
@@ -126,29 +118,15 @@ function fraseMovimiento(datos: DatosNota): string {
     ? `, atendido por el vendedor <strong>${vendedor}</strong>`
     : "";
 
-  if (locs.length > 1) {
-    // Salió de las dos: la columna "Sale de" dice de cuál salió cada producto.
-    return `Se autoriza la salida del material detallado a continuación desde
-      <strong>${NOMBRE_UBICACION.office}</strong> y <strong>${NOMBRE_UBICACION.warehouse}</strong>
-      (columna «Sale de»). Lo que sale de <strong>${NOMBRE_UBICACION.office}</strong> se traslada
-      hasta <strong>${NOMBRE_UBICACION.warehouse}</strong>, desde donde se despacha al cliente
-      <strong>${cliente}</strong>${atendido}.`;
-  }
-  if (locs[0] === "warehouse") {
-    return `Se autoriza la salida del material detallado a continuación desde
-      <strong>${NOMBRE_UBICACION.warehouse}</strong>, para su despacho al cliente
-      <strong>${cliente}</strong>${atendido}.`;
-  }
-  return `Se autoriza la salida del material detallado a continuación desde
-    <strong>${NOMBRE_UBICACION.office}</strong> y su traslado hasta
-    <strong>${NOMBRE_UBICACION.warehouse}</strong>, desde donde se despacha al cliente
-    <strong>${cliente}</strong>${atendido}.`;
+  // Salió de las dos: la columna «Sale de» dice de cuál salió cada producto.
+  const desde = locs.map((l) => `<strong>${nombreUbicacion(l)}</strong>`).join(" y ");
+  const columna = locs.length > 1 ? " (columna «Sale de»)" : "";
+  return `Se autoriza la salida del material detallado a continuación desde ${desde}${columna},
+    para su despacho al cliente <strong>${cliente}</strong>${atendido}.`;
 }
 
 /**
- * Líneas de firma. A cliente: quien autoriza y la recepción en C4, que es
- * adonde se traslada; si además se anotó quién lo recibe, su propia línea. Sin
- * cliente: quien entrega y la persona que se lo lleva.
+ * Líneas de firma: quien autoriza (o entrega) y quien recibe el material.
  */
 function firmas(datos: DatosNota, aCliente: boolean): string {
   const autoriza = escapar(datos.autorizadoPor || "");
@@ -156,8 +134,7 @@ function firmas(datos: DatosNota, aCliente: boolean): string {
   const lineas = aCliente
     ? [
         `Autoriza · ${autoriza} (firma)`,
-        `Recepción ${escapar(NOMBRE_UBICACION.warehouse)} (nombre, C.I. y firma)`,
-        ...(recibe ? [`Recibe · ${recibe} (C.I. y firma)`] : []),
+        recibe ? `Recibe · ${recibe} (C.I. y firma)` : "Recibe (nombre, C.I. y firma)",
       ]
     : [
         `Entrega · ${autoriza} (firma)`,
