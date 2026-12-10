@@ -4,10 +4,10 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Aviso, BotonExcel, FilaVacia } from "@/components/administracion/comunes";
-import ConciliacionBinance from "@/components/administracion/ConciliacionBinance";
+import ConciliacionBinance, { imprimirComprobantes } from "@/components/administracion/ConciliacionBinance";
 import type { Comprobante, PagoBinance, RegistroOdoo } from "@/lib/administracion/binance";
 import { ETIQUETA_ESTADO } from "@/lib/administracion/binanceEstados";
-import { Bitcoin, ChevronLeft, ChevronRight, Loader2, Search, Upload, ClipboardList, FileQuestion } from "lucide-react";
+import { Bitcoin, Printer, ChevronLeft, ChevronRight, Loader2, Search, Upload, ClipboardList, FileQuestion } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -258,6 +258,21 @@ export default function BinanceCxCPage() {
               {porMoneda(lista)}
               {registrados > 0 && <span className="text-gray-400"> · {registrados} ya registrados en Odoo</span>}
             </p>
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+            <button
+              onClick={() =>
+                imprimirComprobantes(
+                  filtrados,
+                  `Conciliación Binance · ${dia ? dias.find((d) => d.valor === dia)?.label : todas ? "Todas las semanas" : `Semana ${etiquetaSemana}`}`,
+                  "Sin cliente",
+                )
+              }
+              disabled={cargando || filtrados.length === 0}
+              title="Una hoja carta por comprobante, con el cliente, la imagen, sus datos y la firma de Administración"
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border bg-white px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              <Printer className="h-4 w-4" /> Imprimir ({filtrados.length})
+            </button>
             <div className="relative w-full sm:w-72">
               <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
               <input
@@ -267,6 +282,7 @@ export default function BinanceCxCPage() {
                 aria-label="Buscar"
                 className="border rounded-lg pl-9 pr-3 py-2 text-sm bg-white w-full"
               />
+            </div>
             </div>
           </div>
 
