@@ -212,6 +212,8 @@ export type SolicitudNC = {
   moneda: string | null;
   monto: number | null;
   total_factura: number | null;
+  /** Correo del vendedor del cliente, se llena al avisar que la nota quedó hecha. */
+  vendedor_email?: string | null;
   motivo: string;
   creado_por: string | null;
   creado_email: string | null;

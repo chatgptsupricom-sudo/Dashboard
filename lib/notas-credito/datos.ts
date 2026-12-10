@@ -112,8 +112,8 @@ export async function ensureTablas(): Promise<void> {
 }
 
 /**
- * Columnas de las solicitudes que pide el cliente en el portal, para las
- * tablas creadas antes de que existieran (sql/notas_credito_flujo.sql).
+ * Columnas agregadas después de crear la tabla (las del portal del cliente y
+ * el correo del vendedor), para las tablas creadas antes de que existieran (sql/notas_credito_flujo.sql).
  */
 async function columnasDelPortal(): Promise<void> {
   const r = await query(`SHOW COLUMNS FROM nc_solicitudes`);
@@ -124,6 +124,8 @@ async function columnasDelPortal(): Promise<void> {
       ["contacto_telefono", "VARCHAR(40) NULL"],
       ["contacto_email", "VARCHAR(190) NULL"],
       ["tracking_token", "CHAR(64) NULL"],
+      // Vendedor del cliente, en copia del aviso "procesada" (lib/notas-credito/vendedor.ts).
+      ["vendedor_email", "VARCHAR(190) NULL"],
     ] as [string, string][]
   ).filter(([c]) => !hay.has(c));
   for (const [col, tipo] of faltan) {
