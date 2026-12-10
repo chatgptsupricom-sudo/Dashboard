@@ -463,15 +463,30 @@ export function horaCorrida(aMs: number, bMs: number) {
  * enteras, las dos sin hora UTC confirmada). No se borran: solo no se muestran
  * como otro pago. Si un comprobante tomó una copia, las demás sobran; si
  * ninguno, queda una (la de hora confirmada, si no la de id menor).
+ *
+ * `horaComprobante`: hora real (del ID de orden) del comprobante que tomó cada
+ * pago. Otra lectura del mismo pagador y monto a 13 h o menos que da esa hora
+ * (o la corrida horas enteras) es copia aunque la tomada esté leída con otros
+ * minutos (dic-2026: Ronald Exicopy 1013,1 tomado a mano a las 15:36:31, el
+ * comprobante dice 15:43:49 y la otra copia 14:43:49; 8 casos).
  */
-export function copiasDePagos(pagos: PagoBinance[], usados: Set<string>) {
+export function copiasDePagos(pagos: PagoBinance[], usados: Set<string>, horaComprobante = new Map<string, number>()) {
   const copias = new Set<string>();
   const t = (p: PagoBinance) => Date.parse(p.fecha);
   const gemelos = (a: PagoBinance, b: PagoBinance) =>
     a.moneda === b.moneda &&
     Math.abs(a.monto - b.monto) < 0.005 &&
     mismoPagador(a.pagador, b.pagador) &&
-    (Math.abs(t(a) - t(b)) <= MARGEN_REPETIDO_MS || horaCorrida(t(a), t(b)));
+    (Math.abs(t(a) - t(b)) <= MARGEN_REPETIDO_MS || horaCorrida(t(a), t(b)) || deSuComprobante(a, b) || deSuComprobante(b, a));
+  // b fue tomado por un comprobante cuya hora real es la de a.
+  const deSuComprobante = (a: PagoBinance, b: PagoBinance) => {
+    const h = horaComprobante.get(b.id);
+    return (
+      h !== undefined &&
+      Math.abs(t(a) - t(b)) <= MARGEN_OTRA_ZONA_MS &&
+      (Math.abs(t(a) - h) <= MARGEN_REPETIDO_MS || horaCorrida(t(a), h))
+    );
+  };
   const numero = (p: PagoBinance) => Number(p.id.replace(/\D/g, "")) || 0;
   const mejor = (a: PagoBinance, b: PagoBinance) =>
     usados.has(a.id) !== usados.has(b.id)
@@ -718,7 +733,16 @@ export async function conciliacionSemana(
     const t = Date.parse(p.fecha);
     return t >= rango.desde && t <= rango.hasta;
   };
-  const copias = origen === "estado" ? copiasDePagos(pagos, usados) : new Set<string>();
+  const copias = origen === "estado" ? copiasDePagos(
+          pagos,
+          usados,
+          new Map(
+            comprobantes
+              .filter((c) => c.binance && !c.fechaEstimada && !c.soloDia && !c.horaTelefono)
+              .map((c) => [c.binance!.id, Date.parse(c.fecha)]),
+          ),
+        )
+      : new Set<string>();
   const sinComprobante = pagos.filter((p) => !usados.has(p.id) && !copias.has(p.id) && enSemana(p));
   const deLaSemana = pagos.filter((p) => enSemana(p) && !copias.has(p.id));
   const visibles = comprobantes.filter(deLaSede).map((c) => ({

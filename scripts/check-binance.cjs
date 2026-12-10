@@ -55,6 +55,9 @@ assert.ok(!horaCorrida(Date.parse("2026-12-03T03:38:44Z"), t("13:38:44")));
   ];
   const copias = copiasDePagos(pagos, new Set(["e1812", "e1203", "e1204"]));
   assert.deepStrictEqual([...copias].sort(), ["e1042", "e1563"]);
+  // Tomada a mano con los minutos mal leídos: la otra copia da la hora del comprobante corrida 1 h.
+  const ronald = [p(1567, "2026-12-04T15:36:31Z", 1013.1, "Ronald Exicopy"), p(1808, "2026-12-04T14:43:49Z", 1013.1, "Ronald Exicopy"), p(20, "2026-12-04T14:40:00Z", 1013.1, "Ronald Exicopy")];
+  assert.deepStrictEqual([...copiasDePagos(ronald, new Set(["e1567"]), new Map([["e1567", Date.parse("2026-12-04T15:43:49Z")]]))], ["e1808"]);
 }
 
 const base = (id, fecha, monto, extra = {}) => ({
