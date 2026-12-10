@@ -3,9 +3,9 @@
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Aviso, FilaVacia } from "@/components/administracion/comunes";
+import { Aviso, BotonExcel, FilaVacia } from "@/components/administracion/comunes";
 import ConciliacionBinance from "@/components/administracion/ConciliacionBinance";
-import type { Comprobante, PagoBinance } from "@/lib/administracion/binance";
+import type { Comprobante, PagoBinance, RegistroOdoo } from "@/lib/administracion/binance";
 import { ETIQUETA_ESTADO } from "@/lib/administracion/binanceEstados";
 import { Bitcoin, ChevronLeft, ChevronRight, Loader2, Search, Upload, ClipboardList, FileQuestion } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -50,6 +50,12 @@ function diasDeSemana(lunes: string) {
   });
 }
 
+// Pago sin comprobante con su cobro de Odoo: null = no está registrado, undefined = Odoo no respondió.
+type PagoSin = PagoBinance & { odoo?: RegistroOdoo | null };
+const SEDE: Record<number, string> = { 9: "Valencia", 10: "Caracas", 7: "Panamá" };
+const textoOdoo = (p: PagoSin) =>
+  p.odoo === undefined ? "Sin dato" : p.odoo ? `Registrado: ${p.odoo.nombre}${p.odoo.cliente ? ` · ${p.odoo.cliente}` : ""}${SEDE[p.odoo.companyId] ? ` (${SEDE[p.odoo.companyId]})` : ""}` : "No registrado";
+
 const cifra = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 8 });
 
 // Id del movimiento del estado de cuenta ("e12" -> 12); los de la API no tienen recorte.
@@ -87,7 +93,8 @@ export default function BinanceCxCPage() {
   // Conciliados de la semana que ya estan como pago en Odoo (no se muestran).
   const [registrados, setRegistrados] = useState(0);
   // Pagos del estado de cuenta de la sede que ningun comprobante tomo.
-  const [sinComprobante, setSinComprobante] = useState<PagoBinance[]>([]);
+  const [sinComprobante, setSinComprobante] = useState<PagoSin[]>([]);
+  const [buscarSin, setBuscarSin] = useState("");
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -133,7 +140,13 @@ export default function BinanceCxCPage() {
         [c.cliente, c.orderId, c.binance?.pagador || "", String(c.monto)].some((v) => v.toLowerCase().includes(texto)),
       )
     : lista;
-  const pagosSin = sinComprobante;
+  const textoSin = buscarSin.trim().toLowerCase();
+  const pagosSin = textoSin
+    ? sinComprobante.filter((p) =>
+        [p.pagador, String(p.monto), cifra(p.monto), fechaHora(p.fecha), textoOdoo(p)].some((v) => v.toLowerCase().includes(textoSin)),
+      )
+    : sinComprobante;
+  const registradosSin = pagosSin.filter((p) => p.odoo).length;
   const etiquetaSemana = todas ? "todas" : opciones.find((o) => o.value === semana)?.label;
 
   // Las semanas van de la mas nueva a la mas vieja: "anterior" es el indice siguiente.
@@ -323,10 +336,43 @@ export default function BinanceCxCPage() {
         </TabsContent>
 
         <TabsContent value="sin" className="mt-0 space-y-3 min-w-0">
-          <p className="text-sm text-gray-600">
-            Pagos del estado de cuenta de Binance (uno para las tres sedes) que todavía no tienen comprobante · {pagosSin.length} ·{" "}
-            {porMoneda(pagosSin)}
-          </p>
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-sm text-gray-600">
+              Pagos del estado de cuenta de Binance (uno para las tres sedes) que todavía no tienen comprobante · {pagosSin.length} ·{" "}
+              {porMoneda(pagosSin)}
+              {registradosSin > 0 && <span className="text-gray-400"> · {registradosSin} ya registrados en Odoo</span>}
+            </p>
+            <div className="flex items-center gap-2">
+              <div className="relative w-full sm:w-72">
+                <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input
+                  value={buscarSin}
+                  onChange={(e) => setBuscarSin(e.target.value)}
+                  placeholder="Buscar pagador, monto o pago de Odoo"
+                  aria-label="Buscar pagos sin comprobante"
+                  className="border rounded-lg pl-9 pr-3 py-2 text-sm bg-white w-full"
+                />
+              </div>
+              <BotonExcel
+                archivo={`binance-sin-comprobante-${semana}`}
+                hojas={() => [
+                  {
+                    nombre: "Sin comprobante",
+                    filas: pagosSin.map((p) => ({
+                      Fecha: fechaHora(p.fecha),
+                      Pagador: p.pagador,
+                      Monto: p.monto,
+                      Moneda: p.moneda,
+                      Odoo: p.odoo === undefined ? "Sin dato" : p.odoo ? "Registrado" : "No registrado",
+                      "Pago en Odoo": p.odoo?.nombre || "",
+                      "Cliente en Odoo": p.odoo?.cliente || "",
+                      Sede: p.odoo ? SEDE[p.odoo.companyId] || "" : "",
+                    })),
+                  },
+                ]}
+              />
+            </div>
+          </div>
           <Card>
             <CardContent className="p-0 overflow-x-auto">
               {cargando ? (
@@ -341,12 +387,16 @@ export default function BinanceCxCPage() {
                       <TableHead>Pagador</TableHead>
                       <TableHead className="text-right">Monto</TableHead>
                       <TableHead>Moneda</TableHead>
+                      <TableHead>Odoo</TableHead>
                       <TableHead>Línea del estado de cuenta</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {pagosSin.length === 0 && (
-                      <FilaVacia columnas={5} texto="Todos los pagos del estado de cuenta tienen comprobante (o no hay estado de cuenta cargado)." />
+                      <FilaVacia
+                        columnas={6}
+                        texto={textoSin ? "Ningún pago coincide con la búsqueda." : "Todos los pagos del estado de cuenta tienen comprobante (o no hay estado de cuenta cargado)."}
+                      />
                     )}
                     {pagosSin.map((p) => (
                       <TableRow key={p.id}>
@@ -354,6 +404,22 @@ export default function BinanceCxCPage() {
                         <TableCell>{p.pagador || "—"}</TableCell>
                         <TableCell className="text-right whitespace-nowrap">{cifra(p.monto)}</TableCell>
                         <TableCell>{p.moneda}</TableCell>
+                        <TableCell>
+                          {p.odoo ? (
+                            <div className="space-y-0.5">
+                              <Badge variant="outline" className="border-0 bg-amber-100 text-amber-800">
+                                Registrado en Odoo, sin comprobante
+                              </Badge>
+                              <div className="text-xs text-gray-500">
+                                {p.odoo.nombre}
+                                {p.odoo.cliente ? ` · ${p.odoo.cliente}` : ""}
+                                {SEDE[p.odoo.companyId] ? ` (${SEDE[p.odoo.companyId]})` : ""}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-gray-400">{p.odoo === null ? "No registrado" : "Sin dato"}</span>
+                          )}
+                        </TableCell>
                         <TableCell>
                           <Linea pago={p} />
                         </TableCell>

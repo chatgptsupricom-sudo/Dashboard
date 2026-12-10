@@ -26,6 +26,7 @@ import {
   movimientosBorrables,
   NOMBRE_SEDE,
   ordenesRegistradasEnOdoo,
+  registrosOdooDePagos,
   conRegistroOdoo,
   esRolCxC,
   esLado,
@@ -76,6 +77,11 @@ export async function GET(request: NextRequest) {
         console.error("[binance] pagos en Odoo:", e?.message);
         return NextResponse.json({ error: "No se pudo consultar en Odoo qué pagos ya están registrados" }, { status: 502 });
       }
+      // Si Odoo falla aquí, los sin comprobante salen igual con odoo: undefined ("sin dato").
+      const enOdoo = await registrosOdooDePagos(sinComprobante).catch((e: any) => {
+        console.error("[binance] sin comprobante en Odoo:", e?.message);
+        return null;
+      });
       return NextResponse.json({
         success: true,
         semana,
@@ -84,7 +90,8 @@ export async function GET(request: NextRequest) {
         // Lineas del estado de cuenta que ningun comprobante tomo: lo que falta
         // pedirle al cliente. La cuenta de Binance es una para las tres sedes y el
         // estado de cuenta lo sube cualquiera (hoy Caracas): no se filtra por sede.
-        sinComprobante,
+        // odoo: el cobro de Odoo de ese pago (registrado sin comprobante), null = no está, undefined = Odoo no respondió.
+        sinComprobante: sinComprobante.map((p) => ({ ...p, odoo: enOdoo ? (enOdoo.get(p.id) ?? null) : undefined })),
       });
     }
     const [datos, borrables] = await Promise.all([
