@@ -91,7 +91,10 @@ export async function GET(request: NextRequest) {
         // pedirle al cliente. La cuenta de Binance es una para las tres sedes y el
         // estado de cuenta lo sube cualquiera (hoy Caracas): no se filtra por sede.
         // odoo: el cobro de Odoo de ese pago (registrado sin comprobante), null = no está, undefined = Odoo no respondió.
-        sinComprobante: sinComprobante.map((p) => ({ ...p, odoo: enOdoo ? (enOdoo.get(p.id) ?? null) : undefined })),
+        // Dos lecturas del mismo pago (una con la hora corrida) dan el mismo cobro de Odoo: va una.
+        sinComprobante: sinComprobante
+          .map((p) => ({ ...p, odoo: enOdoo ? (enOdoo.get(p.id) ?? null) : undefined }))
+          .filter((p, i, todos) => !p.odoo || todos.findIndex((q) => q.odoo?.modelo === p.odoo!.modelo && q.odoo?.id === p.odoo!.id) === i),
       });
     }
     const [datos, borrables] = await Promise.all([
