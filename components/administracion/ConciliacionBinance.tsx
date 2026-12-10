@@ -200,6 +200,56 @@ const fechaComprobante = (c: Comprobante) =>
         : "Sin fecha"
     : fechaHora(c.fecha);
 
+/**
+ * Imprime comprobantes de Binance: uno por hoja carta, con el cliente arriba, la
+ * imagen, sus datos y la firma de Administración. Se imprime desde un iframe
+ * oculto: su `load` espera a que bajen todas las imagenes. `alTerminar` corre al
+ * cerrar el dialogo de impresion.
+ */
+export function imprimirComprobantes(lista: Comprobante[], encabezado: string, sinCliente: string, alTerminar?: () => void) {
+  const esc = (s: string) =>
+    s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
+  const tarjetas = lista
+    .map((c) => {
+      const imagen = /\.pdf$/i.test(c.archivoNombre || "")
+        ? `<div class="pdf">Comprobante en PDF<br>(ver en el panel)</div>`
+        : `<img class="comprobante" src="/api/administracion/binance/imagen?id=${c.id}" alt="">`;
+      return `<div class="tarjeta">
+        <div class="semana">${esc(encabezado)}</div>
+        <div class="cliente">${esc(c.cliente || sinCliente)}</div>
+        ${imagen}
+        <div class="datos">${esc(fechaComprobante(c))}<br>${esc(cifra(c.monto))} ${esc(c.moneda)} · ${esc(c.orderId)}</div>
+        <img class="firma" src="/api/administracion/binance/firma" alt="">
+        <div class="pie-firma">Firma de Administración</div>
+      </div>`;
+    })
+    .join("");
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Comprobantes</title><style>
+    /* margin 0: sin margen el navegador no imprime su encabezado y pie (titulo, fecha, URL); el margen va en la tarjeta. */
+    @page { size: letter; margin: 0; }
+    body { font-family: Arial, sans-serif; margin: 0; color: #111; }
+    .tarjeta { break-after: page; box-sizing: border-box; height: 270mm; padding: 14mm 15mm 12mm; text-align: center; display: flex; flex-direction: column; align-items: center; }
+    .tarjeta:last-child { break-after: auto; }
+    .semana { font-size: 10px; color: #666; align-self: flex-end; }
+    .cliente { font-weight: bold; font-size: 20px; margin: 2mm 0 5mm; }
+    .comprobante { max-width: 100%; max-height: 170mm; object-fit: contain; border: 1px solid #ddd; }
+    .pdf { height: 170mm; display: flex; align-items: center; justify-content: center; color: #666; font-size: 14px; }
+    .datos { font-size: 12px; color: #444; margin-top: 4mm; line-height: 1.5; }
+    .firma { height: 32mm; margin-top: auto; }
+    .pie-firma { border-top: 1px solid #333; padding-top: 1.5mm; width: 70mm; font-size: 12px; }
+  </style></head><body>${tarjetas}</body></html>`;
+  const marco = document.createElement("iframe");
+  marco.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
+  marco.onload = () => {
+    if (alTerminar) marco.contentWindow?.addEventListener("afterprint", () => setTimeout(alTerminar, 0), { once: true });
+    marco.contentWindow?.focus();
+    marco.contentWindow?.print();
+    setTimeout(() => marco.remove(), 60_000);
+  };
+  marco.srcdoc = html;
+  document.body.appendChild(marco);
+}
+
 // Lo que muestra cada tarjeta al hacerle clic.
 type Lista = "comprobantes" | "conciliados" | "problema" | "sinComprobante";
 const tituloLista = (lista: Lista, salida: boolean) =>
@@ -510,49 +560,14 @@ export default function ConciliacionBinance({
    * su `load` espera a que bajen todas las imagenes.
    */
   const imprimirConciliados = () => {
-    const esc = (s: string) =>
-      s.replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]!);
     const semanaTexto = semana === TODAS ? "todas" : opciones.find((o) => o.value === semana)?.label || semana;
-    const tarjetas = aImprimir
-      .map((c) => {
-        const imagen = /\.pdf$/i.test(c.archivoNombre || "")
-          ? `<div class="pdf">Comprobante en PDF<br>(ver en el panel)</div>`
-          : `<img class="comprobante" src="/api/administracion/binance/imagen?id=${c.id}" alt="">`;
-        return `<div class="tarjeta">
-          <div class="semana">Conciliación Binance${salida ? " · Salidas" : ""} · Semana ${esc(semanaTexto)}</div>
-          <div class="cliente">${esc(c.cliente || (salida ? "Sin beneficiario" : "Sin cliente"))}</div>
-          ${imagen}
-          <div class="datos">${esc(fechaComprobante(c))}<br>${esc(cifra(c.monto))} ${esc(c.moneda)} · ${esc(c.orderId)}</div>
-          <img class="firma" src="/api/administracion/binance/firma" alt="">
-          <div class="pie-firma">Firma de Administración</div>
-        </div>`;
-      })
-      .join("");
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Conciliados</title><style>
-      /* margin 0: sin margen el navegador no imprime su encabezado y pie (titulo, fecha, URL); el margen va en la tarjeta. */
-      @page { size: letter; margin: 0; }
-      body { font-family: Arial, sans-serif; margin: 0; color: #111; }
-      .tarjeta { break-after: page; box-sizing: border-box; height: 270mm; padding: 14mm 15mm 12mm; text-align: center; display: flex; flex-direction: column; align-items: center; }
-      .tarjeta:last-child { break-after: auto; }
-      .semana { font-size: 10px; color: #666; align-self: flex-end; }
-      .cliente { font-weight: bold; font-size: 20px; margin: 2mm 0 5mm; }
-      .comprobante { max-width: 100%; max-height: 170mm; object-fit: contain; border: 1px solid #ddd; }
-      .pdf { height: 170mm; display: flex; align-items: center; justify-content: center; color: #666; font-size: 14px; }
-      .datos { font-size: 12px; color: #444; margin-top: 4mm; line-height: 1.5; }
-      .firma { height: 32mm; margin-top: auto; }
-      .pie-firma { border-top: 1px solid #333; padding-top: 1.5mm; width: 70mm; font-size: 12px; }
-    </style></head><body>${tarjetas}</body></html>`;
     const ids = aImprimir.map((c) => c.id);
-    const marco = document.createElement("iframe");
-    marco.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden";
-    marco.onload = () => {
-      marco.contentWindow?.addEventListener("afterprint", () => setTimeout(() => anotarImpresos(ids), 0), { once: true });
-      marco.contentWindow?.focus();
-      marco.contentWindow?.print();
-      setTimeout(() => marco.remove(), 60_000);
-    };
-    marco.srcdoc = html;
-    document.body.appendChild(marco);
+    imprimirComprobantes(
+      aImprimir,
+      `Conciliación Binance${salida ? " · Salidas" : ""} · Semana ${semanaTexto}`,
+      salida ? "Sin beneficiario" : "Sin cliente",
+      () => anotarImpresos(ids),
+    );
   };
   // Pagos para amarrar a mano un comprobante: solo los de su monto y moneda, y
   // solo si ese monto se repite en el estado de cuenta (si es unico, el cruce ya
