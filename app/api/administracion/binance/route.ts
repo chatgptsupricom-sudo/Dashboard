@@ -25,7 +25,7 @@ import {
   leerEstadoExcel,
   movimientosBorrables,
   NOMBRE_SEDE,
-  ordenesRegistradasEnOdoo,
+  registradasEnOdoo,
   registrosOdooDePagos,
   conRegistroOdoo,
   esRolCxC,
@@ -72,7 +72,7 @@ export async function GET(request: NextRequest) {
       const conciliados = comprobantes.filter((c) => c.estado === "conciliado" || c.estado === "manual");
       let registradas: Set<string>;
       try {
-        registradas = await ordenesRegistradasEnOdoo(conciliados.map((c) => c.orderId));
+        registradas = await registradasEnOdoo(conciliados);
       } catch (e: any) {
         console.error("[binance] pagos en Odoo:", e?.message);
         return NextResponse.json({ error: "No se pudo consultar en Odoo qué pagos ya están registrados" }, { status: 502 });
