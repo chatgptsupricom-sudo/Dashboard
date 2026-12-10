@@ -95,6 +95,7 @@ export default function BinanceCxCPage() {
   // Pagos del estado de cuenta de la sede que ningun comprobante tomo.
   const [sinComprobante, setSinComprobante] = useState<PagoSin[]>([]);
   const [buscarSin, setBuscarSin] = useState("");
+  const [filtroOdoo, setFiltroOdoo] = useState<"todos" | "registrado" | "no">("todos");
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -141,11 +142,13 @@ export default function BinanceCxCPage() {
       )
     : lista;
   const textoSin = buscarSin.trim().toLowerCase();
+  const porOdoo =
+    filtroOdoo === "todos" ? sinComprobante : sinComprobante.filter((p) => (filtroOdoo === "registrado" ? !!p.odoo : p.odoo === null));
   const pagosSin = textoSin
-    ? sinComprobante.filter((p) =>
+    ? porOdoo.filter((p) =>
         [p.pagador, String(p.monto), cifra(p.monto), fechaHora(p.fecha), textoOdoo(p)].some((v) => v.toLowerCase().includes(textoSin)),
       )
-    : sinComprobante;
+    : porOdoo;
   const registradosSin = pagosSin.filter((p) => p.odoo).length;
   const etiquetaSemana = todas ? "todas" : opciones.find((o) => o.value === semana)?.label;
 
@@ -343,6 +346,16 @@ export default function BinanceCxCPage() {
               {registradosSin > 0 && <span className="text-gray-400"> · {registradosSin} ya registrados en Odoo</span>}
             </p>
             <div className="flex items-center gap-2">
+              <select
+                value={filtroOdoo}
+                onChange={(e) => setFiltroOdoo(e.target.value as typeof filtroOdoo)}
+                className="border rounded-lg px-2 py-2 text-sm bg-white"
+                aria-label="Filtrar por Odoo"
+              >
+                <option value="todos">Todos ({sinComprobante.length})</option>
+                <option value="registrado">Registrado en Odoo ({sinComprobante.filter((p) => p.odoo).length})</option>
+                <option value="no">No registrado ({sinComprobante.filter((p) => p.odoo === null).length})</option>
+              </select>
               <div className="relative w-full sm:w-72">
                 <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input
@@ -395,7 +408,7 @@ export default function BinanceCxCPage() {
                     {pagosSin.length === 0 && (
                       <FilaVacia
                         columnas={6}
-                        texto={textoSin ? "Ningún pago coincide con la búsqueda." : "Todos los pagos del estado de cuenta tienen comprobante (o no hay estado de cuenta cargado)."}
+                        texto={textoSin || filtroOdoo !== "todos" ? "Ningún pago coincide con el filtro." : "Todos los pagos del estado de cuenta tienen comprobante (o no hay estado de cuenta cargado)."}
                       />
                     )}
                     {pagosSin.map((p) => (
@@ -417,7 +430,7 @@ export default function BinanceCxCPage() {
                               </div>
                             </div>
                           ) : (
-                            <span className="text-xs text-gray-400">{p.odoo === null ? "No registrado" : "Sin dato"}</span>
+                            <span className="text-xs text-gray-400">{p.odoo === null ? "No registrado en Odoo" : "Sin dato"}</span>
                           )}
                         </TableCell>
                         <TableCell>
