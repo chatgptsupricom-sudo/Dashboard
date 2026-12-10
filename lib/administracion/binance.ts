@@ -1161,6 +1161,103 @@ export async function ordenesRegistradasEnOdoo(orderIds: string[]): Promise<Set<
   return registradas;
 }
 
+/** Linea de un asiento a la cuenta Criptos (Operaciones varias), para `cruzarCambios`. */
+export type LineaCambio = { id: number; fecha: string; monto: number; texto: string; asiento: string };
+
+/** Numeros que dice un texto, en las dos lecturas del punto ("4.500" = 4500 o 4,5; "4580.00" = 4580). */
+function numerosDe(texto: string) {
+  return (texto.match(/\d[\d.,]*/g) || []).flatMap((t) => {
+    const limpio = t.replace(/[.,]+$/, "");
+    return [Number(limpio.replace(/,/g, "")), Number(limpio.replace(/[.,]/g, ""))].filter(Number.isFinite);
+  });
+}
+
+/**
+ * Comprobantes que son un cambio de divisas: un cambista manda USDT por Binance
+ * y Administracion registra lo pagado en bolivares con asientos a Criptos, uno
+ * por pago, sin el ID de orden (dic-2026, JOSE LINAREZ: «CAMBIO DE 9100» en
+ * 4.500 + 4.600; «CAMBIO DE LINARES 4000»). El asiento es del mismo nombre que el
+ * cliente (en la etiqueta o el contacto) y de hasta 20 dias antes o 3 despues;
+ * va si su etiqueta dice el monto del comprobante (todas las piezas que lo dicen)
+ * o si es una sola linea del mismo monto. Cada linea se usa una vez. Devuelve
+ * orderId -> nombres de los asientos.
+ */
+export function cruzarCambios(
+  comprobantes: { orderId: string; monto: number; fecha: string; cliente: string }[],
+  lineas: LineaCambio[],
+) {
+  const salida = new Map<string, string[]>();
+  const usadas = new Set<number>();
+  const igual = (a: number, b: number) => Math.abs(a - b) < 0.005;
+  for (const c of [...comprobantes].sort((a, b) => a.fecha.localeCompare(b.fecha))) {
+    const t = Date.parse(c.fecha);
+    const candidatas = lineas.filter((l) => {
+      const d = Date.parse(l.fecha + "T12:00:00Z");
+      return (
+        !usadas.has(l.id) &&
+        d >= t - 20 * DIA_MS &&
+        d <= t + 3 * DIA_MS &&
+        normalNombre(c.cliente) !== "" &&
+        normalNombre(l.texto) !== "" &&
+        nombreParecido(c.cliente.replace(/^\d{1,2}-\d{4}\//, ""), l.texto)
+      );
+    });
+    const dicen = candidatas.filter((l) => l.monto <= c.monto + 0.005 && numerosDe(l.texto).some((n) => igual(n, c.monto)));
+    const elegidas = dicen.length ? dicen : candidatas.filter((l) => igual(l.monto, c.monto)).slice(0, 1);
+    if (!elegidas.length) continue;
+    elegidas.forEach((l) => usadas.add(l.id));
+    salida.set(c.orderId, [...new Set(elegidas.map((l) => l.asiento))]);
+  }
+  return salida;
+}
+
+/**
+ * Asientos a Criptos de Operaciones varias en las tres sedes, para `cruzarCambios`.
+ * Sin los que traen un ID de orden en la Referencia (esos son cobros registrados
+ * como asiento y ya los ve `ordenesRegistradasEnOdoo`). Un error de Odoo se lanza.
+ */
+export async function cambiosEnOdoo(comprobantes: { orderId: string; monto: number; fecha: string; cliente: string }[]) {
+  if (!comprobantes.length) return new Map<string, string[]>();
+  const tiempos = comprobantes.map((c) => Date.parse(c.fecha)).filter(Number.isFinite);
+  if (!tiempos.length) return new Map<string, string[]>();
+  const dia = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const filas = await callOdooRPCEstricto<any[]>(
+    "account.move.line",
+    "search_read",
+    [[
+      ["parent_state", "=", "posted"],
+      ["journal_id.type", "=", "general"],
+      ["account_id.name", "ilike", "cripto"],
+      ["debit", ">", 0],
+      ["date", ">=", dia(Math.min(...tiempos) - 21 * DIA_MS)],
+      ["date", "<=", dia(Math.max(...tiempos) + 4 * DIA_MS)],
+    ]],
+    { fields: ["date", "debit", "name", "ref", "partner_id", "move_id"], context: { allowed_company_ids: SEDES_ODOO } },
+  );
+  const lineas: LineaCambio[] = (filas || [])
+    .filter((f) => !/\d{15,}/.test(String(f.ref || "")))
+    .map((f) => ({
+      id: f.id,
+      fecha: f.date,
+      monto: Number(f.debit),
+      texto: `${f.name || ""} ${f.partner_id?.[1] || ""}`.trim(),
+      asiento: String(f.move_id?.[1] || "").replace(/\s*\(.*$/, ""),
+    }));
+  return cruzarCambios(comprobantes, lineas);
+}
+
+/**
+ * IDs de orden ya registrados en Odoo: por el ID en el Memo o la Referencia
+ * (`ordenesRegistradasEnOdoo`) o, los que no, como cambio de divisas en asientos
+ * a Criptos (`cambiosEnOdoo`). Un error de Odoo se lanza.
+ */
+export async function registradasEnOdoo(comprobantes: { orderId: string; monto: number; fecha: string; cliente: string }[]) {
+  const registradas = await ordenesRegistradasEnOdoo(comprobantes.map((c) => c.orderId));
+  const cambios = await cambiosEnOdoo(comprobantes.filter((c) => !registradas.has(c.orderId)));
+  cambios.forEach((_, id) => registradas.add(id));
+  return registradas;
+}
+
 export type RegistroOdoo = { modelo: "account.payment" | "account.move"; id: number; nombre: string; cliente: string; companyId: number };
 
 /**
@@ -1218,11 +1315,11 @@ export async function registrosOdooDePagos(pagos: PagoBinance[]): Promise<Map<st
  * Marca en cada comprobante si ya esta registrado en Odoo. Si Odoo falla, la
  * conciliacion se ve igual con el estado en null (la columna dice "sin dato").
  */
-export async function conRegistroOdoo<T extends { orderId: string }>(
+export async function conRegistroOdoo<T extends { orderId: string; monto: number; fecha: string; cliente: string }>(
   comprobantes: T[],
 ): Promise<(T & { registradoOdoo: boolean | null })[]> {
   try {
-    const registradas = await ordenesRegistradasEnOdoo(comprobantes.map((c) => c.orderId));
+    const registradas = await registradasEnOdoo(comprobantes);
     return comprobantes.map((c) => ({ ...c, registradoOdoo: registradas.has(c.orderId) }));
   } catch (e: any) {
     console.error("[binance] pagos en Odoo:", e?.message);
