@@ -565,10 +565,12 @@ function TarjetaDetalle({ children, ...props }: { titulo: string; valor: ReactNo
   );
 }
 
-function EnlaceFactura({ id, numero }: { id: number; numero: string }) {
+function EnlaceFactura({ id, numero, model = "account.move" }: { id: number; numero: string; model?: string }) {
   const base = (process.env.NEXT_PUBLIC_ODOO_URL || "https://supricom2.odoo.com").replace(/\/$/, "");
-  return <a className="text-blue-700 underline" href={`${base}/web#id=${id}&model=account.move&view_type=form`} target="_blank" rel="noreferrer">{numero}</a>;
+  return <a className="text-blue-700 underline" href={`${base}/web#id=${id}&model=${model}&view_type=form`} target="_blank" rel="noreferrer">{numero}</a>;
 }
+
+const MODELO_COMPROBANTE: Record<Comprobante["tipo"], string> = { iva: "account.wh.iva", islr: "account.wh.islr.doc", itbms: "fel_pa.withholding" };
 
 function DetalleImpuestos({ filas }: { filas: DatosFiscal["detalleImpuestos"] }) {
   const [busca, setBusca] = useState("");
@@ -647,7 +649,7 @@ function TablaComprobantes({
               <TableRow key={`${c.tipo}-${c.id}`}>
                 <TableCell className="px-2 sm:px-4">
                   <div className="text-xs font-medium">{TIPO[c.tipo]}</div>
-                  <div className="font-mono text-[11px] text-gray-500">{c.numero || "sin número"}</div>
+                  <div className="font-mono text-[11px]"><EnlaceFactura id={c.id} numero={c.numero || "sin número"} model={MODELO_COMPROBANTE[c.tipo]} /></div>
                   {conDias && <div className="text-xs text-muted-foreground">Período: {c.fecha?.slice(0, 7) || "Sin fecha"}</div>}
                   {todasLasSedes && <div className="text-[11px] text-gray-400">{NOMBRE_SEDE[c.sede] || c.sede}</div>}
                 </TableCell>
