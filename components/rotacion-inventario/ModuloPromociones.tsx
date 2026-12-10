@@ -176,6 +176,8 @@ export default function ModuloPromociones() {
     { clave: "disponible", titulo: "Disponibles", tipo: "numero", sumar: true },
     { clave: "costo", titulo: "Costo unit.", tipo: "dinero" },
     { clave: "valorCosto", titulo: "Valor a costo", tipo: "dinero", sumar: true },
+    { clave: "precioNormal", titulo: "Precio normal", tipo: "dinero", soloExcel: true },
+    { clave: "descuento", titulo: "Descuento", tipo: "porcentaje" },
     { clave: "precio", titulo: "Precio promo", tipo: "dinero" },
     { clave: "precioSinImpuesto", titulo: "Precio promo sin impuesto", tipo: "dinero", soloExcel: true },
     { clave: "margenPromo", titulo: "Margen promo", tipo: "porcentaje" },

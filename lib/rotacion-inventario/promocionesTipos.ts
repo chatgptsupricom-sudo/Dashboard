@@ -117,19 +117,47 @@ export function aNumero(v: unknown): number | null {
 // Lectura de la tabla del archivo (Excel/CSV)
 // ---------------------------------------------------------------------------
 
+/** Precio de un producto en una sede cuando el archivo trae el descuento por sede. */
+export interface PrecioSede {
+  /** Cambio contra el precio normal, en fracción: −0,097 = 9,7 % más barato; positivo = sube. */
+  descuento: number;
+  /** Precio normal × (1 + descuento); null si el archivo no trae el precio normal. */
+  precio: number | null;
+}
+
 export interface RenglonArchivo {
   codigo: string;
   descripcion: string;
-  /** Precio promocional del archivo; null si no trae. */
+  /** Precio promocional del archivo; null si no trae (o si va por sede, ver porSede). */
   precio: number | null;
+  /** Precio normal (PVP) cuando el archivo trae el descuento aparte. */
+  precioNormal?: number | null;
+  /**
+   * Descuento de cada sede, por id de sede ("9", "10", "7"; "0" = todas), de
+   * columnas como «DESC VAL %» / «DESC CCS %». Si viene, el producto entra
+   * solo en las sedes donde tiene descuento.
+   */
+  porSede?: Record<string, PrecioSede> | null;
 }
 
 const RE_SKU = /^(sku|c[oó]d(igo|\.)?(\s+(de\s+)?(producto|art[ií]culo|item))?|cod|ref(\.|erencia)?|part\s*(number|no\.?|#)|n[uú]mero\s+de\s+parte|p\/?n|modelo|model|item(\s+code)?)$/i;
 const RE_DESC = /(descrip|producto|nombre|art[ií]culo|detalle|description|product)/i;
 const RE_PRECIO_PROMO = /(promo|oferta|especial|liquid|remate|offer)/i;
 const RE_PRECIO = /(precio|price|pvp|p\.?\s*v\.?\s*p|usd|\$)/i;
+/** «DESC VAL %», «Descuento CCS», «Dcto»… (no «Descripción»). */
+const RE_DESCUENTO = /(^|[^a-z])(desc(uento)?|dcto|dto|rebaja|discount)([^a-z]|$)/i;
+
+/** La sede que nombra el título de una columna: 9 Valencia, 10 Caracas, 7 Panamá; 0 = ninguna (vale para todas). */
+export function sedeDeTitulo(titulo: string): number {
+  const t = ` ${titulo.toLowerCase()} `;
+  if (/[^a-z](val|vlc|valencia)[^a-z]/.test(t)) return 9;
+  if (/[^a-z](ccs|car|caracas)[^a-z]/.test(t)) return 10;
+  if (/[^a-z](pa|pan|pty|panam[aá])[^a-z]/.test(t)) return 7;
+  return 0;
+}
 
 const celda = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
+const r4 = (n: number) => Math.round(n * 10000) / 10000;
 
 /** Prioridad de la columna de SKU: SKU > código > part number > modelo > item. */
 function puntajeSku(titulo: string): number {
@@ -142,9 +170,24 @@ function puntajeSku(titulo: string): number {
   return 1;
 }
 
+/** −0,097 · "-9,7%" · 9.7 → fracción con su signo (−0,097 · −0,097 · 0,097); null si está vacío o es 0. */
+export function aFraccion(v: unknown): number | null {
+  const n = aNumero(v);
+  if (n === null || n === 0) return null;
+  const f = /%/.test(String(v)) || Math.abs(n) > 1 ? n / 100 : n;
+  return Math.abs(f) < 1 ? Math.round(f * 1e6) / 1e6 : null;
+}
+
 /**
  * Busca el encabezado en las primeras filas de la hoja y saca los renglones.
  * null = no encontró una columna de SKU (la pantalla le pasa la hoja a la IA).
+ *
+ * Si hay columnas de descuento («DESC VAL %», «DESC CCS %»), el precio de la
+ * hoja es el normal y cada sede tiene el suyo: precio × (1 + descuento). En
+ * cada columna manda el signo que más se repite: si casi todos son negativos
+ * (−0,097), un positivo sube el precio; si casi todos son positivos («10 %»),
+ * se restan. Un producto sin descuento en ninguna sede no entra. Un
+ * descuento sin sede al lado de una columna de precio promo no se usa.
  */
 export function renglonesDeHoja(filas: unknown[][]): RenglonArchivo[] | null {
   for (let i = 0; i < Math.min(filas.length, 40); i++) {
@@ -159,13 +202,58 @@ export function renglonesDeHoja(filas: unknown[][]): RenglonArchivo[] | null {
       }
     });
     if (colSku < 0) continue;
-    const colDesc = titulos.findIndex((t, j) => j !== colSku && RE_DESC.test(t) && !RE_PRECIO.test(t));
+    const colDesc = titulos.findIndex((t, j) => j !== colSku && RE_DESC.test(t) && !RE_PRECIO.test(t) && !RE_DESCUENTO.test(t));
+    const descuentos = titulos
+      .map((t, j) => ({ j, sede: sedeDeTitulo(t), ok: j !== colSku && j !== colDesc && RE_DESCUENTO.test(t) }))
+      .filter((d) => d.ok);
     const precios = titulos
       .map((t, j) => ({ t, j }))
-      .filter(({ t, j }) => j !== colSku && j !== colDesc && (RE_PRECIO.test(t) || RE_PRECIO_PROMO.test(t)) && !/%/.test(t));
+      .filter(
+        ({ t, j }) =>
+          j !== colSku && j !== colDesc && !descuentos.some((d) => d.j === j) && (RE_PRECIO.test(t) || RE_PRECIO_PROMO.test(t)) && !/%/.test(t),
+      );
+    const datos = filas.slice(i + 1);
+    // Un «Descuento %» suelto al lado de un «Precio promo» es informativo: manda
+    // el precio promo. El descuento se usa si dice de qué sede es o si no hay precio promo.
+    const hayPrecioPromo = precios.some((p) => RE_PRECIO_PROMO.test(p.t));
+    const usarDescuentos = descuentos.length > 0 && (descuentos.some((d) => d.sede !== 0) || !hayPrecioPromo);
+
+    if (usarDescuentos) {
+      // Con descuentos, el precio es el normal: el primero que no sea de promo.
+      const colNormal = (precios.find((p) => !RE_PRECIO_PROMO.test(p.t)) ?? precios[0])?.j ?? -1;
+      const signo = new Map(
+        descuentos.map((d) => {
+          let negativos = 0;
+          let positivos = 0;
+          for (const fila of datos) {
+            const f = aFraccion(fila?.[d.j]);
+            if (f !== null) f < 0 ? negativos++ : positivos++;
+          }
+          return [d.j, negativos >= positivos ? 1 : -1] as const;
+        }),
+      );
+      const renglones: RenglonArchivo[] = [];
+      for (const fila of datos) {
+        const codigo = celda(fila?.[colSku]);
+        if (!codigo || codigo.length > 80 || /^total/i.test(codigo)) continue;
+        const normal = colNormal >= 0 ? aNumero(fila?.[colNormal]) : null;
+        const precioNormal = normal !== null && normal > 0 ? r2(normal) : null;
+        const porSede: Record<string, PrecioSede> = {};
+        for (const d of descuentos) {
+          const f = aFraccion(fila?.[d.j]);
+          if (f === null || porSede[d.sede]) continue;
+          const cambio = f * (signo.get(d.j) ?? 1);
+          porSede[d.sede] = { descuento: r4(cambio), precio: precioNormal !== null ? r2(precioNormal * (1 + cambio)) : null };
+        }
+        if (!Object.keys(porSede).length) continue;
+        renglones.push({ codigo, descripcion: colDesc >= 0 ? celda(fila?.[colDesc]).slice(0, 300) : "", precio: null, precioNormal, porSede });
+      }
+      return renglones;
+    }
+
     const colPrecio = (precios.find((p) => RE_PRECIO_PROMO.test(p.t)) ?? precios[precios.length - 1])?.j ?? -1;
     const renglones: RenglonArchivo[] = [];
-    for (const fila of filas.slice(i + 1)) {
+    for (const fila of datos) {
       const codigo = celda(fila?.[colSku]);
       if (!codigo || codigo.length > 80 || /^total/i.test(codigo)) continue;
       const precio = colPrecio >= 0 ? aNumero(fila?.[colPrecio]) : null;
@@ -180,17 +268,30 @@ export function renglonesDeHoja(filas: unknown[][]): RenglonArchivo[] | null {
   return null;
 }
 
-/** Un renglón por SKU (el mismo repetido se queda con el precio más bajo). */
+/** Lo que vale un renglón en una sede; null = ese producto no está en la promo de esa sede. */
+export function renglonEnSede(r: RenglonArchivo, sede: number): { precio: number | null; descuento: number | null } | null {
+  if (!r.porSede || !Object.keys(r.porSede).length) return { precio: r.precio, descuento: null };
+  const ps = r.porSede[String(sede)] ?? r.porSede["0"];
+  return ps ? { precio: ps.precio, descuento: ps.descuento } : null;
+}
+
+/** Un renglón por SKU (el mismo repetido se queda con el precio más bajo, también en cada sede). */
 export function unirRenglones(renglones: RenglonArchivo[]): RenglonArchivo[] {
   const porSku = new Map<string, RenglonArchivo>();
   for (const r of renglones) {
     const k = normalizarSku(r.codigo);
     if (!k) continue;
     const previo = porSku.get(k);
-    if (!previo) porSku.set(k, { ...r, codigo: r.codigo.trim() });
+    if (!previo) porSku.set(k, { ...r, codigo: r.codigo.trim(), porSede: r.porSede ? { ...r.porSede } : r.porSede });
     else {
       if (!previo.descripcion && r.descripcion) previo.descripcion = r.descripcion;
       if (r.precio !== null && (previo.precio === null || r.precio < previo.precio)) previo.precio = r.precio;
+      if (previo.precioNormal == null && r.precioNormal != null) previo.precioNormal = r.precioNormal;
+      for (const [sede, ps] of Object.entries(r.porSede ?? {})) {
+        previo.porSede ??= {};
+        const ya = previo.porSede[sede];
+        if (!ya || (ps.precio !== null && (ya.precio === null || ps.precio < ya.precio))) previo.porSede[sede] = ps;
+      }
     }
   }
   return [...porSku.values()].slice(0, MAX_RENGLONES_PROMO);
@@ -295,6 +396,10 @@ export interface LineaPromo extends MetricasPromo {
   marca: string;
   categoria: string;
   precio: number | null;
+  /** Precio normal (PVP) si el archivo traía el descuento aparte. */
+  precioNormal: number | null;
+  /** Descuento contra el precio normal, en % (−9,7 = 9,7 % más barato); null si el archivo no lo traía. */
+  descuento: number | null;
   existencia: number;
   disponible: number;
   costo: number;

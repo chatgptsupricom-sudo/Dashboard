@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
  * Productos en promoción (lib/rotacion-inventario/promociones.ts).
  * GET ?sede=9|10|7|todas — las promociones de la sede con la rotación de cada
  * producto. POST {sedes, nombre, desde, hasta, conImpuesto, archivo,
- * renglones: [{codigo, descripcion, precio}]} — carga una promoción (una por
+ * renglones: [{codigo, descripcion, precio, precioNormal?, porSede?}]} — carga una promoción (una por
  * sede); solo SuperAdmin y Oscar de Compras.
  */
 export async function GET(request: NextRequest) {

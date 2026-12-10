@@ -9,8 +9,10 @@ import {
   estadoPromo,
   metricasPromo,
   normalizarSku,
+  renglonEnSede,
   renglonesDeHoja,
   unirRenglones,
+  type PrecioSede,
   type LineaPromo,
   type Promocion,
   type RenglonArchivo,
@@ -82,9 +84,18 @@ export function asegurarTablasPromo(): Promise<void> {
         marca VARCHAR(255) NULL,
         categoria VARCHAR(255) NULL,
         precio DECIMAL(14,2) NULL,
+        precio_normal DECIMAL(14,2) NULL,
+        descuento DECIMAL(8,4) NULL,
         INDEX idx_promo (promocion_id),
         INDEX idx_producto (product_id)
       )`);
+      // Precio normal y descuento (archivos con «DESC VAL %» / «DESC CCS %»), dic-2026.
+      const [cols]: any = await db.query(`SHOW COLUMNS FROM rotacion_promocion_lineas LIKE 'descuento'`);
+      if (!cols.length) {
+        await db.query(
+          `ALTER TABLE rotacion_promocion_lineas ADD COLUMN precio_normal DECIMAL(14,2) NULL AFTER precio, ADD COLUMN descuento DECIMAL(8,4) NULL AFTER precio_normal`,
+        );
+      }
     })();
     tablas.catch(() => {
       tablas = null;
@@ -161,6 +172,10 @@ export interface Lectura {
   /** Lo que la IA vio en el archivo (vacío si no lo dice o si fue un Excel). */
   sugerido: { nombre: string; desde: string; hasta: string };
   leidoCon: "excel" | "ia";
+  /** Sedes con columna de descuento en el archivo (vacío = el archivo no trae descuento por sede). */
+  sedesArchivo: number[];
+  /** Cosas raras del archivo para revisar antes de guardar. */
+  avisos: string[];
 }
 
 const INSTRUCCIONES =
@@ -253,7 +268,23 @@ export async function leerArchivoPromo(nombre: string, mime: string, datos: Buff
   if (!unidos.length) throw new ErrorPromocion("No encontré productos con SKU en el archivo.");
   if (!sugerido.nombre) sugerido.nombre = nombre.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim().slice(0, 255);
   const productos = await productosPorSku(unidos.map((r) => r.codigo));
-  return { renglones: unidos.map((r) => ({ ...r, producto: productos.get(r.codigo) ?? null })), sugerido, leidoCon };
+  const sedesArchivo = [...new Set(unidos.flatMap((r) => Object.keys(r.porSede ?? {}).map(Number)))].sort((a, b) => a - b);
+  const avisos: string[] = [];
+  const suben = unidos.filter((r) => Object.values(r.porSede ?? {}).some((ps) => ps.descuento > 0));
+  if (suben.length) {
+    avisos.push(
+      `${suben.length === 1 ? "Un producto tiene" : `${suben.length} productos tienen`} el descuento en positivo, o sea que el precio sube: ` +
+        suben
+          .slice(0, 10)
+          .map((r) => r.codigo)
+          .join(", ") +
+        (suben.length > 10 ? "…" : "") +
+        ". Revísalo en el archivo.",
+    );
+  }
+  const sinPrecio = unidos.filter((r) => r.porSede && r.precioNormal == null).length;
+  if (sinPrecio) avisos.push(`${sinPrecio} con descuento pero sin precio normal: no se les puede calcular el precio ni el margen.`);
+  return { renglones: unidos.map((r) => ({ ...r, producto: productos.get(r.codigo) ?? null })), sugerido, leidoCon, sedesArchivo, avisos };
 }
 
 // ---------------------------------------------------------------------------
@@ -278,6 +309,18 @@ function validarFechas(desde: unknown, hasta: unknown) {
   return { desde: String(desde), hasta: h };
 }
 
+/** El descuento por sede que manda la pantalla, validado (sedes 9/10/7 o 0 = todas, |descuento| < 1). */
+function limpiarPorSede(v: unknown): Record<string, PrecioSede> | null {
+  if (!v || typeof v !== "object") return null;
+  const r: Record<string, PrecioSede> = {};
+  for (const [sede, ps] of Object.entries(v as Record<string, any>)) {
+    const descuento = Number(ps?.descuento);
+    if (!["0", "7", "9", "10"].includes(sede) || !Number.isFinite(descuento) || !descuento || Math.abs(descuento) >= 1) continue;
+    r[sede] = { descuento: Math.round(descuento * 10000) / 10000, precio: Number(ps?.precio) > 0 ? r2(Number(ps.precio)) : null };
+  }
+  return Object.keys(r).length ? r : null;
+}
+
 export async function crearPromocion(p: NuevaPromocion, usuario: string): Promise<number[]> {
   const nombre = String(p.nombre ?? "").trim().slice(0, 255);
   if (!nombre) throw new ErrorPromocion("Ponle un nombre a la promoción.");
@@ -288,6 +331,8 @@ export async function crearPromocion(p: NuevaPromocion, usuario: string): Promis
       codigo: String(r?.codigo ?? "").trim().slice(0, 80),
       descripcion: String(r?.descripcion ?? "").trim().slice(0, 300),
       precio: Number(r?.precio) > 0 ? r2(Number(r.precio)) : null,
+      precioNormal: Number(r?.precioNormal) > 0 ? r2(Number(r.precioNormal)) : null,
+      porSede: limpiarPorSede(r?.porSede),
     })),
   );
   if (!renglones.length) throw new ErrorPromocion("La promoción no tiene productos.");
@@ -295,11 +340,23 @@ export async function crearPromocion(p: NuevaPromocion, usuario: string): Promis
   const productos = await productosPorSku(renglones.map((r) => r.codigo));
   await asegurarTablasPromo();
 
+  // Con descuento por sede, cada sede lleva solo sus productos y a su precio.
+  const porSedeElegida = p.sedes
+    .map((sede) => ({
+      sede,
+      lineas: renglones.flatMap((r) => {
+        const v = renglonEnSede(r, sede);
+        return v ? [{ ...r, precio: v.precio, descuento: v.descuento }] : [];
+      }),
+    }))
+    .filter((x) => x.lineas.length);
+  if (!porSedeElegida.length) throw new ErrorPromocion("Ningún producto del archivo tiene descuento en la sede elegida.");
+
   const ids: number[] = [];
   const conexion = await db.getConnection();
   try {
     await conexion.beginTransaction();
-    for (const sede of p.sedes) {
+    for (const { sede, lineas } of porSedeElegida) {
       const [res]: any = await conexion.query(
         `INSERT INTO rotacion_promociones (company_id, nombre, desde, hasta, con_impuesto, archivo, creado_por)
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -307,7 +364,7 @@ export async function crearPromocion(p: NuevaPromocion, usuario: string): Promis
       );
       const id = Number(res.insertId);
       ids.push(id);
-      const valores = renglones.map((r) => {
+      const valores = lineas.map((r) => {
         const prod = productos.get(r.codigo) ?? null;
         return [
           id,
@@ -318,11 +375,13 @@ export async function crearPromocion(p: NuevaPromocion, usuario: string): Promis
           prod?.marca.slice(0, 255) ?? null,
           prod?.categoria.slice(0, 255) ?? null,
           r.precio,
+          r.precioNormal ?? null,
+          r.descuento,
         ];
       });
       for (let i = 0; i < valores.length; i += 500) {
         await conexion.query(
-          `INSERT INTO rotacion_promocion_lineas (promocion_id, codigo, descripcion, product_id, nombre, marca, categoria, precio) VALUES ?`,
+          `INSERT INTO rotacion_promocion_lineas (promocion_id, codigo, descripcion, product_id, nombre, marca, categoria, precio, precio_normal, descuento) VALUES ?`,
           [valores.slice(i, i + 500)],
         );
       }
@@ -430,6 +489,8 @@ export async function promocionesDeSedes(sedes: number[]): Promise<{ hoy: string
       const disponible = ficha?.disponible ?? 0;
       const costo = ficha?.costo ?? r2(sede?.costo.get(productoId) ?? 0);
       const precio = l.precio === null ? null : Number(l.precio);
+      const precioNormal = l.precio_normal == null ? null : Number(l.precio_normal);
+      const descuento = l.descuento == null ? null : Math.round(Number(l.descuento) * 1000) / 10;
       const m = metricasPromo({
         desde,
         hasta,
@@ -457,6 +518,8 @@ export async function promocionesDeSedes(sedes: number[]): Promise<{ hoy: string
         marca: ficha?.marca || l.marca || SIN_MARCA,
         categoria: ficha?.categoria || l.categoria || "Sin categoría",
         precio,
+        precioNormal,
+        descuento,
         existencia: ficha?.existencia ?? 0,
         disponible,
         costo,

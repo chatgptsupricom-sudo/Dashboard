@@ -154,6 +154,15 @@ CREATE TABLE IF NOT EXISTS supricom_panel.rotacion_promocion_lineas (
   marca VARCHAR(255) NULL,
   categoria VARCHAR(255) NULL,
   precio DECIMAL(14,2) NULL,
+  precio_normal DECIMAL(14,2) NULL,
+  descuento DECIMAL(8,4) NULL,
   INDEX idx_promo (promocion_id),
   INDEX idx_producto (product_id)
 );
+
+-- Si la tabla ya existía (dic-2026), el panel agrega solo estas dos columnas.
+-- A mano: verificar con SHOW COLUMNS FROM supricom_panel.rotacion_promocion_lineas LIKE 'descuento';
+-- y si no sale:
+-- ALTER TABLE supricom_panel.rotacion_promocion_lineas
+--   ADD COLUMN precio_normal DECIMAL(14,2) NULL AFTER precio,
+--   ADD COLUMN descuento DECIMAL(8,4) NULL AFTER precio_normal;
