@@ -8,11 +8,15 @@ import { Input } from "@/components/ui/input";
 import { Aviso } from "@/components/administracion/comunes";
 import { num, pedir, usd } from "@/components/rotacion-inventario/comunes";
 import { HORIZONTE_DIAS, nombreSede } from "@/lib/rotacion-inventario/tipos";
+import { renglonEnSede, type PrecioSede } from "@/lib/rotacion-inventario/promocionesTipos";
 
 interface Renglon {
   codigo: string;
   descripcion: string;
   precio: number | null;
+  /** Con descuento por sede: el precio normal (PVP) y lo de cada sede. */
+  precioNormal?: number | null;
+  porSede?: Record<string, PrecioSede> | null;
   producto: { productoId: number; codigo: string; nombre: string; marca: string } | null;
 }
 
@@ -20,7 +24,11 @@ interface Lectura {
   renglones: Renglon[];
   sugerido: { nombre: string; desde: string; hasta: string };
   leidoCon: "excel" | "ia";
+  sedesArchivo: number[];
+  avisos: string[];
 }
+
+const pct = (f: number) => `${f > 0 ? "+" : ""}${(f * 100).toLocaleString("es-VE", { maximumFractionDigits: 1 })} %`;
 
 /**
  * Cargar una promoción: se sube el Excel/CSV o el PDF/foto, el panel lee cada
@@ -64,6 +72,9 @@ export default function CargarPromocion({
       const l = j as Lectura;
       setLectura(l);
       setRenglones(l.renglones);
+      // Archivo de una sola sede: se elige esa (si la persona la tiene).
+      const sedesConDescuento = (l.sedesArchivo ?? []).filter((x) => x !== 0 && sedesPermitidas.includes(x));
+      if (sedesConDescuento.length === 1 && !(l.sedesArchivo ?? []).includes(0)) setSede(String(sedesConDescuento[0]));
       setNombre(l.sugerido.nombre);
       if (l.sugerido.desde) setDesde(l.sugerido.desde);
       if (l.sugerido.hasta) setHasta(l.sugerido.hasta);
@@ -87,7 +98,7 @@ export default function CargarPromocion({
           hasta: hasta || null,
           conImpuesto,
           archivo,
-          renglones: renglones.map(({ codigo, descripcion, precio }) => ({ codigo, descripcion, precio })),
+          renglones: renglones.map(({ codigo, descripcion, precio, precioNormal, porSede }) => ({ codigo, descripcion, precio, precioNormal, porSede })),
         }),
       });
       cerrar(true);
@@ -97,8 +108,16 @@ export default function CargarPromocion({
     }
   };
 
-  const encontrados = renglones.filter((r) => r.producto).length;
-  const conPrecio = renglones.filter((r) => r.precio !== null).length;
+  // Archivo con descuento por sede («DESC VAL %», «DESC CCS %»): cada sede lleva solo sus productos.
+  const sedesArchivo = lectura?.sedesArchivo ?? [];
+  const porSedeArchivo = sedesArchivo.length > 0;
+  const columnasSede = sedesArchivo.filter((s) => s !== 0);
+  const sedesDestino = sede === "todas" ? sedesPermitidas : [Number(sede)];
+  const enDestino = (r: Renglon) => sedesDestino.some((s) => renglonEnSede(r, s) !== null);
+  const productosPorSede = sedesDestino.map((s) => ({ sede: s, n: renglones.filter((r) => renglonEnSede(r, s) !== null).length }));
+  const aGuardar = renglones.filter(enDestino).length;
+  const encontrados = renglones.filter((r) => r.producto && enDestino(r)).length;
+  const conPrecio = renglones.filter((r) => (porSedeArchivo ? r.precioNormal != null : r.precio !== null)).length;
 
   return (
     <Dialog open onOpenChange={(o) => !o && !guardando && cerrar(false)}>
@@ -183,6 +202,17 @@ export default function CargarPromocion({
               </label>
             </div>
 
+            {porSedeArchivo && (
+              <Aviso tono="azul">
+                El archivo trae el descuento por sede: cada producto entra solo en las sedes donde tiene descuento, a su precio normal
+                con ese descuento.{" "}
+                {productosPorSede.map((x) => `${nombreSede(x.sede)}: ${num(x.n)} productos`).join(" · ")}.
+              </Aviso>
+            )}
+            {lectura.avisos?.map((a) => (
+              <Aviso key={a}>{a}</Aviso>
+            ))}
+
             <div className="flex flex-wrap items-center gap-3 text-sm">
               <span className="inline-flex items-center gap-1.5 text-emerald-700">
                 <CheckCircle2 className="h-4 w-4" /> {num(encontrados)} en Odoo
@@ -208,7 +238,19 @@ export default function CargarPromocion({
                     <th className="text-left px-3 py-2 font-medium">SKU</th>
                     <th className="text-left px-3 py-2 font-medium">En el archivo</th>
                     <th className="text-left px-3 py-2 font-medium">Producto en Odoo</th>
-                    <th className="text-right px-3 py-2 font-medium">Precio promo</th>
+                    {porSedeArchivo ? (
+                      <>
+                        <th className="text-right px-3 py-2 font-medium">Precio normal</th>
+                        {columnasSede.map((s) => (
+                          <th key={s} className="text-right px-3 py-2 font-medium">
+                            {nombreSede(s)}
+                          </th>
+                        ))}
+                        {sedesArchivo.includes(0) && <th className="text-right px-3 py-2 font-medium">Todas las sedes</th>}
+                      </>
+                    ) : (
+                      <th className="text-right px-3 py-2 font-medium">Precio promo</th>
+                    )}
                     <th className="px-2 py-2" />
                   </tr>
                 </thead>
@@ -231,6 +273,26 @@ export default function CargarPromocion({
                           <span className="text-red-700">No está en Odoo</span>
                         )}
                       </td>
+                      {porSedeArchivo ? (
+                        <>
+                          <td className="px-3 py-1.5 text-right text-xs tabular-nums">{r.precioNormal != null ? usd(r.precioNormal, 2) : "—"}</td>
+                          {[...columnasSede, ...(sedesArchivo.includes(0) ? [0] : [])].map((s) => {
+                            const ps = r.porSede?.[String(s)];
+                            return (
+                              <td key={s} className="px-3 py-1.5 text-right text-xs tabular-nums whitespace-nowrap">
+                                {ps ? (
+                                  <span>
+                                    <span className={ps.descuento > 0 ? "text-red-700 font-medium" : "text-emerald-700"}>{pct(ps.descuento)}</span>
+                                    <span className="block text-[10px] text-slate-500">{ps.precio != null ? usd(ps.precio, 2) : "sin precio"}</span>
+                                  </span>
+                                ) : (
+                                  <span className="text-slate-300">—</span>
+                                )}
+                              </td>
+                            );
+                          })}
+                        </>
+                      ) : (
                       <td className="px-3 py-1.5 text-right">
                         <input
                           type="number"
@@ -246,6 +308,7 @@ export default function CargarPromocion({
                           aria-label={`Precio promo de ${r.codigo}`}
                         />
                       </td>
+                      )}
                       <td className="px-2 py-1.5">
                         <button
                           onClick={() => setRenglones((rs) => rs.filter((_, j) => j !== i))}
@@ -263,7 +326,10 @@ export default function CargarPromocion({
             {conPrecio > 0 && (
               <p className="text-[11px] text-slate-500">
                 Con el precio se calcula el margen sobre el costo de la sede
-                {conImpuesto ? " (se le quita el IVA de Venezuela o el ITBMS de Panamá)" : ""}. Ej.: {usd(renglones.find((r) => r.precio)?.precio ?? 0, 2)}.
+                {conImpuesto ? " (se le quita el IVA de Venezuela o el ITBMS de Panamá)" : ""}.
+                {porSedeArchivo
+                  ? " El precio normal es el del archivo: si ya trae el IVA, marca la casilla de arriba."
+                  : ` Ej.: ${usd(renglones.find((r) => r.precio)?.precio ?? 0, 2)}.`}
               </p>
             )}
 
@@ -273,7 +339,7 @@ export default function CargarPromocion({
               </Button>
               <Button onClick={guardar} disabled={guardando || !encontrados || !nombre.trim() || !desde}>
                 {guardando && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                Guardar promoción ({num(renglones.length)} productos)
+                Guardar promoción ({num(aGuardar)} productos)
               </Button>
             </div>
           </div>

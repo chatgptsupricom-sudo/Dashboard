@@ -137,7 +137,7 @@ new Function("require", "module", "exports", jsPromo)(
   mp,
   mp.exports,
 );
-const { estadoPromo, finPromo, normalizarSku, aNumero, renglonesDeHoja, unirRenglones, metricasPromo, resumirPromo } = mp.exports;
+const { estadoPromo, finPromo, normalizarSku, aNumero, renglonesDeHoja, unirRenglones, metricasPromo, resumirPromo, sedeDeTitulo, aFraccion, renglonEnSede } = mp.exports;
 
 // Vigencia
 assert.strictEqual(finPromo("2026-12-01", null), "2027-02-28"); // sin «hasta»: 90 días
@@ -214,5 +214,44 @@ assert.strictEqual(terminada.colorPromo, "amarillo");
 assert.strictEqual(metricasPromo({ ...basePromo, companyId: 7, precio: 10.7, disponible: 5 }).precioSinImpuesto, 10);
 const rp = resumirPromo([{ colorPromo: "verde", disponible: 2, valorCosto: 20 }, { colorPromo: "verde", disponible: 1, valorCosto: 5 }]);
 assert.deepStrictEqual(rp.verde, { referencias: 2, unidades: 3, valor: 25 });
+
+// Lista con descuento por sede (el Excel «LISTA DE PRECIOS VAL Y CCS», dic-2026):
+// el PVP es el precio normal y cada sede entra solo con su descuento.
+assert.strictEqual(sedeDeTitulo("DESC VAL %"), 9);
+assert.strictEqual(sedeDeTitulo("DESC CCS %"), 10);
+assert.strictEqual(sedeDeTitulo("Descuento Panamá"), 7);
+assert.strictEqual(sedeDeTitulo("DESCRIPCION DEL PRODUCTO"), 0);
+assert.strictEqual(aFraccion(-0.09709161041465768), -0.097092);
+assert.strictEqual(aFraccion("-9,7%"), -0.097);
+assert.strictEqual(aFraccion(""), null);
+assert.strictEqual(aFraccion(0), null);
+const listaSedes = [
+  ["CODIGO", "DESCRIPCION DEL PRODUCTO", "PVP ", "DESC VAL %", "DESC CCS %"],
+  ["R570271_6511P432", "DELL POWEREDGE R570", 14044.74, "", -0.09709161041465768],
+  ["SCT3770DR", "EPSON SURECOLOR T3770DR", 5987.03, -0.02649918699186996, ""],
+  ["SBOL10KRT", "SMARTBITT UPS ONLINE 10KVA", 3287.95, -0.17698372966207765, -0.17698372966207765],
+  ["DS-D5AC12T5-8S2", "HIKVISION MODULO OPS", 390.845, 0.015181818181818253, -0.12169662921348308],
+  ["SIN-DESC", "PRODUCTO SIN DESCUENTO", 10, "", ""],
+];
+const ls = renglonesDeHoja(listaSedes);
+assert.strictEqual(ls.length, 4); // el que no tiene descuento en ninguna sede no entra
+assert.strictEqual(ls[0].descripcion, "DELL POWEREDGE R570");
+assert.strictEqual(ls[0].precioNormal, 14044.74);
+assert.deepStrictEqual(Object.keys(ls[0].porSede), ["10"]);
+assert.strictEqual(ls[0].porSede["10"].precio, 12681.11);
+assert.strictEqual(renglonEnSede(ls[0], 9), null); // no está en la promo de Valencia
+assert.deepStrictEqual(renglonEnSede(ls[1], 9), { precio: 5828.38, descuento: -0.0265 });
+assert.strictEqual(ls[2].porSede["9"].precio, ls[2].porSede["10"].precio);
+assert.strictEqual(ls[3].porSede["9"].descuento, 0.0152); // positivo: el precio sube
+assert.strictEqual(ls[3].porSede["9"].precio, 396.78);
+// Descuentos escritos en positivo («10 %»): se restan
+const enPositivo = renglonesDeHoja([["SKU", "Precio", "Descuento Valencia"], ["A1", 100, "10%"], ["A2", 50, "5%"]]);
+assert.strictEqual(enPositivo[0].porSede["9"].precio, 90);
+assert.strictEqual(enPositivo[1].porSede["9"].descuento, -0.05);
+// Descuento sin sede y sin precio promo: vale para todas las sedes
+const general = renglonesDeHoja([["SKU", "PVP", "Descuento"], ["B1", 200, -0.25]]);
+assert.deepStrictEqual(renglonEnSede(general[0], 7), { precio: 150, descuento: -0.25 });
+// Sin columna de descuento sigue igual: el precio promo de siempre, en todas las sedes
+assert.deepStrictEqual(renglonEnSede(unidos[0], 10), { precio: unidos[0].precio, descuento: null });
 
 console.log("OK rotación de inventario");
