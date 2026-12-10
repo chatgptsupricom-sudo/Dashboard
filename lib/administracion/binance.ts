@@ -458,6 +458,36 @@ export function horaCorrida(aMs: number, bMs: number) {
 }
 
 /**
+ * Copias del mismo pago guardadas antes de que la subida las juntara (dic-2026:
+ * 36 pares, misma hora con el nombre algo distinto o la hora corrida horas
+ * enteras, las dos sin hora UTC confirmada). No se borran: solo no se muestran
+ * como otro pago. Si un comprobante tomó una copia, las demás sobran; si
+ * ninguno, queda una (la de hora confirmada, si no la de id menor).
+ */
+export function copiasDePagos(pagos: PagoBinance[], usados: Set<string>) {
+  const copias = new Set<string>();
+  const t = (p: PagoBinance) => Date.parse(p.fecha);
+  const gemelos = (a: PagoBinance, b: PagoBinance) =>
+    a.moneda === b.moneda &&
+    Math.abs(a.monto - b.monto) < 0.005 &&
+    mismoPagador(a.pagador, b.pagador) &&
+    (Math.abs(t(a) - t(b)) <= MARGEN_REPETIDO_MS || horaCorrida(t(a), t(b)));
+  const numero = (p: PagoBinance) => Number(p.id.replace(/\D/g, "")) || 0;
+  const mejor = (a: PagoBinance, b: PagoBinance) =>
+    usados.has(a.id) !== usados.has(b.id)
+      ? usados.has(a.id)
+      : !!a.fechaUtcConfirmada !== !!b.fechaUtcConfirmada
+        ? !!a.fechaUtcConfirmada
+        : numero(a) < numero(b);
+  for (const p of pagos) {
+    // Dos copias tomadas por comprobantes distintos son dos pagos.
+    if (usados.has(p.id)) continue;
+    if (pagos.some((q) => q !== p && gemelos(p, q) && mejor(q, p))) copias.add(p.id);
+  }
+  return copias;
+}
+
+/**
  * El mismo pagador leido dos veces por la IA: igual sin signos ni mayusculas, o
  * a una o dos letras de distancia ("Jose_G_Linarex" / "Jose_G_Linarez",
  * "Darttecnopunda" / "Dartttecnopunda"). Nombres cortos: una letra; de 4 o menos, iguales.
@@ -688,8 +718,9 @@ export async function conciliacionSemana(
     const t = Date.parse(p.fecha);
     return t >= rango.desde && t <= rango.hasta;
   };
-  const sinComprobante = pagos.filter((p) => !usados.has(p.id) && enSemana(p));
-  const deLaSemana = pagos.filter(enSemana);
+  const copias = origen === "estado" ? copiasDePagos(pagos, usados) : new Set<string>();
+  const sinComprobante = pagos.filter((p) => !usados.has(p.id) && !copias.has(p.id) && enSemana(p));
+  const deLaSemana = pagos.filter((p) => enSemana(p) && !copias.has(p.id));
   const visibles = comprobantes.filter(deLaSede).map((c) => ({
     ...c,
     montoRepetido: deLaSemana.filter((p) => mismoMonto(p, c)).length > 1,
