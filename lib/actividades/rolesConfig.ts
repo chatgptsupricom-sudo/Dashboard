@@ -15,7 +15,6 @@ export const ROLE_HIERARCHY: Record<string, { canView: string[] | "all" }> = {
     canView: [
       "gerenteVentas",
       "vendedor",
-      "brandManagement",
       "gerente de marca",
       "marketing y electrodomesticos",
       "audit",
@@ -29,7 +28,6 @@ export const ROLE_HIERARCHY: Record<string, { canView: string[] | "all" }> = {
   },
   // Los roles operativos base: por defecto solo ven su propia información
   marketing: { canView: ["marketing"] },
-  brandManagement: { canView: ["brandManagement"] },
   "gerente de marca": { canView: ["gerente de marca"] },
   "marketing y electrodomesticos": { canView: ["marketing y electrodomesticos"] },
   adminleads: { canView: ["adminleads"] },

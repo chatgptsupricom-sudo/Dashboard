@@ -72,7 +72,6 @@ export default function UserManagement() {
   const roleStyles: Record<string, string> = {
     superAdmin: "bg-red-50 text-red-600 border-red-100",
     marketingManagement: "bg-blue-50 text-blue-600 border-blue-100",
-    brandManagement: "bg-orange-50 text-orange-600 border-orange-100",
     marketing: "bg-teal-50 text-teal-600 border-teal-100",
     programmers: "bg-indigo-50 text-indigo-600 border-indigo-100",
     audit: "bg-purple-50 text-purple-600 border-purple-100",
@@ -88,7 +87,6 @@ export default function UserManagement() {
   const roleMap: Record<string, string> = {
     superAdmin: tRoles("superAdmin"),
     marketingManagement: tRoles("marketingManagement"),
-    brandManagement: tRoles("brandManagement"),
     marketing: tRoles("marketing"),
     programmers: tRoles("programmers"),
     audit: tRoles("audit"),
