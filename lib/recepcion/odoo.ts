@@ -5,14 +5,7 @@ import { SUCURSALES, esFacturaEspecial, type EstadoOdoo } from "@/lib/recepcion/
 import { cargarRecepcion } from "@/lib/recepcion/servidor";
 import { asegurarColumnasOdoo } from "@/lib/recepcion/columnasOdoo";
 import { errorSiCongelaRecepcion } from "@/lib/inventario-fisico/congelamiento";
-import {
-  buscarEnOtrasOcs,
-  diferenciasSku,
-  mensajeDiferencias,
-  type EnOtraOc,
-  type LineaOc,
-  type LineaOtraOc,
-} from "@/lib/recepcion/skuOc";
+import { diferenciasSku, mensajeDiferencias, type LineaOc } from "@/lib/recepcion/skuOc";
 
 export { asegurarColumnasOdoo };
 
@@ -196,51 +189,6 @@ export async function lineasDeLaOc(cids: number, poId: number): Promise<LineaOc[
       pendiente: r3(Math.max(0, a.pedido - a.recibido)),
     };
   });
-}
-
-/**
- * En que otras OC de la sucursal (no anuladas) estan los SKU que no estan en
- * la OC elegida: la alerta del formulario lo dice ("esta en la P-00126, ya
- * recibida"), porque un packing list a veces trae mercancia de otra orden.
- */
-export async function skusEnOtrasOcs(cids: number, poId: number, codigos: string[]): Promise<Record<string, EnOtraOc[]>> {
-  if (!codigos.length) return {};
-  const lineas = await odoo<any[]>(
-    "purchase.order.line",
-    "search_read",
-    [
-      [
-        ["order_id.company_id", "=", cids],
-        ["order_id", "!=", poId],
-        ["order_id.state", "!=", "cancel"],
-        ["display_type", "=", false],
-        ["product_id.default_code", "!=", false],
-      ],
-    ],
-    { fields: ["order_id", "product_id", "product_qty", "qty_received", "state"], limit: 20000, context: { active_test: false } },
-  );
-  const pids = [...new Set((lineas || []).map((l) => m2o(l.product_id)).filter(Boolean))];
-  const productos = pids.length
-    ? await odoo<any[]>("product.product", "read", [pids, ["default_code", "display_name"]], { context: { active_test: false } })
-    : [];
-  const porId = new Map<number, any>((productos || []).map((p) => [p.id, p]));
-  const otras: LineaOtraOc[] = [];
-  for (const l of lineas || []) {
-    const p = porId.get(m2o(l.product_id));
-    if (!p?.default_code) continue;
-    const pedido = Number(l.product_qty) || 0;
-    otras.push({
-      product_id: p.id,
-      codigo: String(p.default_code).trim(),
-      producto: sinCodigo(String(p.display_name || "")),
-      pedido: r3(pedido),
-      pendiente: r3(Math.max(0, pedido - (Number(l.qty_received) || 0))),
-      oc_id: m2o(l.order_id),
-      oc: Array.isArray(l.order_id) ? String(l.order_id[1]) : `#${m2o(l.order_id)}`,
-      estado: String(l.state || ""),
-    });
-  }
-  return buscarEnOtrasOcs(codigos, otras);
 }
 
 /**

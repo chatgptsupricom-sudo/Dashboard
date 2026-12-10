@@ -1,6 +1,6 @@
 import { asegurarColumnasOdoo } from "@/lib/recepcion/columnasOdoo";
 import { query } from "@/lib/db";
-import { FACTURA_ESPECIAL_SIN_NUMERO, SUCURSALES, limpiarPrecintos } from "@/lib/recepcion/flujo";
+import { FACTURA_ESPECIAL_SIN_NUMERO, SUCURSALES, limpiarPrecintos, nombrePackingList } from "@/lib/recepcion/flujo";
 
 /**
  * Validacion de un packing list (cabecera + renglones), compartida por el
@@ -123,6 +123,11 @@ export function validarCabeceraEItems(body: any):
   if (contenedores.length > MAX.contenedores) {
     return { error: `Maximo ${MAX.contenedores} contenedores` };
   }
+  // Nombre: "n.o de packing list - contenedor" (flujo.ts).
+  const nombre = nombrePackingList(referencia, contenedores.map((c) => c.numero || ""));
+  if (nombre.length > MAX.referencia) {
+    return { error: `El nombre del packing list (numero - contenedor) pasa de ${MAX.referencia} caracteres` };
+  }
 
   const crudos = Array.isArray(body?.items) ? body.items : [];
   if (crudos.length === 0) return { error: "El packing list no tiene renglones" };
@@ -182,7 +187,7 @@ export function validarCabeceraEItems(body: any):
     cab: {
       cids,
       proveedor,
-      referencia,
+      referencia: nombre,
       // Las columnas de cabecera `contenedor`/`precinto_esperado` son de
       // cuando habia uno solo: se llenan con el primero para lo que las lea,
       // pero la fuente de verdad es recepcion_packing_contenedores.
