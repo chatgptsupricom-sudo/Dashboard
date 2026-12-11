@@ -26,41 +26,36 @@ import { aplicarLimites, limitar, respuesta429 } from "@/lib/servicio-tecnico/li
  *
  * Mientras la sección se desarrolla (`CORREOS_EN_DESARROLLO` de tipos.ts)
  * entran solo esos correos, con cualquier rol, y los demás reciben 403; la
- * sede se respeta igual (SuperAdmin o sin sede del inventario = las tres; si
- * no, la de su `cids`), así se prueba como lo verá cada gerente.
+ * sede se respeta igual (la de su `cids`), así se prueba como lo verá cada
+ * gerente.
  */
 
 export type Sesion = {
   payload: any;
   por: string;
   rol: string;
-  /** Sedes (company_id) cuyas jornadas ve y maneja. */
+  /**
+   * La sede de su `cids` (Valencia 9, Caracas 10, Panamá 7): nadie elige
+   * sede, tampoco el SuperAdmin; el inventario es del almacén de su sede.
+   * Vacío = su usuario no tiene sede del inventario.
+   */
   sedes: number[];
-  /** Elige sede en la pantalla (SuperAdmin). */
-  eligeSede: boolean;
 };
 
 function rolDe(payload: any): string {
   return String(payload?.role || "").toLowerCase().trim();
 }
 
-function deSede(payload: any): boolean {
-  return rolDe(payload) === "superadmin" || !!sedeInventario(payload?.cids);
-}
-
-/** Las sedes que ve: el SuperAdmin todas; los demás la de su `cids`. */
-function sedesDe(payload: any, desarrollo: boolean): { sedes: number[]; eligeSede: boolean } {
-  const todas = [...ORDEN_SEDES_INVENTARIO] as number[];
-  if (rolDe(payload) === "superadmin") return { sedes: todas, eligeSede: true };
+function sedesDe(payload: any): number[] {
   const propia = sedeInventario(payload?.cids);
-  if (propia) return { sedes: [propia.company_id], eligeSede: false };
-  // Solo llega aquí quien desarrolla la sección con un usuario sin sede.
-  return desarrollo ? { sedes: todas, eligeSede: true } : { sedes: [], eligeSede: false };
+  return propia ? [propia.company_id] : [];
 }
 
-function sesionDe(payload: any, desarrollo: boolean): Sesion {
-  return { payload, por: quien(payload), rol: rolDe(payload), ...sedesDe(payload, desarrollo) };
+function sesionDe(payload: any): Sesion {
+  return { payload, por: quien(payload), rol: rolDe(payload), sedes: sedesDe(payload) };
 }
+
+const SIN_SEDE = "El inventario físico es del almacén de tu sede (Valencia, Caracas o Panamá) y tu usuario no tiene una de esas sedes";
 
 function quien(payload: any): string {
   const nombre = String(payload?.name || "").trim();
@@ -75,18 +70,19 @@ async function exigir(request: NextRequest, roles: string[]): Promise<{ sesion?:
     if (!esDesarrolladorInventario(auth.payload?.email)) {
       return { error: NextResponse.json({ error: "Permisos insuficientes" }, { status: 403 }) };
     }
+    if (!sedeInventario(auth.payload?.cids)) {
+      return { error: NextResponse.json({ error: SIN_SEDE }, { status: 403 }) };
+    }
     await asegurarTablas();
-    return { sesion: sesionDe(auth.payload, true) };
+    return { sesion: sesionDe(auth.payload) };
   }
   const auth = await requireRoles(request, roles);
   if (auth.error) return { error: auth.error };
-  if (!deSede(auth.payload)) {
-    return {
-      error: NextResponse.json({ error: "El inventario físico es de Valencia, Caracas y Panamá: tu usuario no tiene sede" }, { status: 403 }),
-    };
+  if (!sedeInventario(auth.payload?.cids)) {
+    return { error: NextResponse.json({ error: SIN_SEDE }, { status: 403 }) };
   }
   await asegurarTablas();
-  return { sesion: sesionDe(auth.payload, false) };
+  return { sesion: sesionDe(auth.payload) };
 }
 
 export const requireSupervisor = (request: NextRequest) => exigir(request, ROLES_ADMIN_INVENTARIO);
@@ -105,14 +101,9 @@ export async function jornadaDeSesion(sesion: Sesion, id: number): Promise<Jorna
   return j;
 }
 
-/**
- * La sede pedida (`?sede=` o `{sede}`): quien elige puede pedir cualquiera
- * de las suyas; los demás siempre trabajan en la suya.
- */
-export function sedePedida(sesion: Sesion, pedida: unknown): number {
-  const n = Number(pedida);
-  if (sesion.eligeSede && sesion.sedes.includes(n)) return n;
-  if (!sesion.sedes.length) throw new ErrorInventario("Tu usuario no tiene sede del inventario", 403);
+/** La sede de la sesión (la de su `cids`). No se elige: la URL no la cambia. */
+export function sedeDeSesion(sesion: Sesion): number {
+  if (!sesion.sedes.length) throw new ErrorInventario(SIN_SEDE, 403);
   return sesion.sedes[0];
 }
 

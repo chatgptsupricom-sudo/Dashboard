@@ -117,8 +117,8 @@ function salasMercancia(sesion) {
 
 // Sala del inventario fisico (lib/inventario-fisico/datos.ts, `avisar`):
 // el aviso solo dice "algo cambio" y cada pantalla vuelve a pedir lo suyo
-// con su sesion. superadmin escucha `inventario_todas`; quien dirige
-// (Gerente de Operaciones) y Almacen escuchan solo los de su sede.
+// con su sesion. Cada uno (superadmin, quien dirige y Almacen) escucha
+// solo la sala de la sede de su cids: nadie elige sede.
 // Mientras la seccion se desarrolla solo escuchan estos correos: copia de
 // CORREOS_EN_DESARROLLO de lib/inventario-fisico/tipos.ts (las dos listas
 // iguales, lo revisa scripts/check-inventario-fisico.cjs).
@@ -135,12 +135,12 @@ function salasInventario(sesion) {
   if (CORREOS_INVENTARIO_EN_DESARROLLO.length) {
     const correo = String(sesion?.email || "").toLowerCase().trim();
     if (!correo || !CORREOS_INVENTARIO_EN_DESARROLLO.includes(correo)) return [];
-    // Quien desarrolla escucha como lo haria su rol: asi se prueba la sede.
-    return rol === "superadmin" || !sedeValida ? ["inventario_todas"] : [`inventario_${cids}`];
+    // Quien desarrolla escucha la de su sede, como la escucharia su rol.
+    return sedeValida ? [`inventario_${cids}`] : [];
   }
-  if (rol === "superadmin") return ["inventario_todas"];
-  if (rol !== "gerente de operaciones" && rol !== "almacen") return [];
+  // Cada uno, tambien el superadmin, escucha solo la sede de su cids.
   if (!sedeValida) return [];
+  if (rol !== "superadmin" && rol !== "gerente de operaciones" && rol !== "almacen") return [];
   return [`inventario_${cids}`];
 }
 

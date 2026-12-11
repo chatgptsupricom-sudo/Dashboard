@@ -445,7 +445,10 @@ if (enDesarrollo.length) {
 // Abierta (lista vacía): por rol y sede.
 t.CORREOS_EN_DESARROLLO.length = 0;
 assert.strictEqual(t.seccionEnDesarrollo(), false);
-assert.strictEqual(t.puedeEntrarInventario("superadmin", null, ""), true, "el SuperAdmin entra sin sede");
+assert.strictEqual(t.puedeEntrarInventario("superadmin", 9, ""), true, "el SuperAdmin entra con su sede");
+assert.strictEqual(t.puedeEntrarInventario("superadmin", 7, ""), true);
+assert.strictEqual(t.puedeEntrarInventario("superadmin", null, ""), false, "sin sede no hay almacén que contar, tampoco el SuperAdmin");
+assert.strictEqual(t.puedeEntrarInventario("superadmin", 1, ""), false);
 assert.strictEqual(t.puedeEntrarInventario("Gerente de Operaciones", 9, ""), true, "mayúsculas no importan");
 assert.strictEqual(t.puedeEntrarInventario("gerente de operaciones", "9", ""), true);
 assert.strictEqual(t.puedeEntrarInventario("gerente de operaciones", 10, ""), true, "el de Caracas también (dic-2026)");

@@ -362,8 +362,8 @@ async function companyDeJornada(id: number): Promise<number | null> {
 
 /**
  * Aviso en vivo (Socket.io): "algo cambió en la jornada". Quien lo recibe
- * vuelve a pedir sus datos. Va a la sala de la sede de la jornada (y a la de
- * quien ve todas): el gerente de Caracas no recibe los de Valencia. Las
+ * vuelve a pedir sus datos. Va solo a la sala de la sede de la jornada: el
+ * gerente de Caracas no recibe los de Valencia. Las
  * salas las arma server.js desde el JWT.
  */
 export function avisar(aviso: AvisoInventario): void {
@@ -372,9 +372,7 @@ export function avisar(aviso: AvisoInventario): void {
   void (async () => {
     try {
       const c = await companyDeJornada(aviso.jornada_id);
-      const salas = ["inventario_todas"];
-      if (c) salas.push(`inventario_${c}`);
-      io.to(salas).emit(EVENTO_INVENTARIO, aviso);
+      if (c) io.to(`inventario_${c}`).emit(EVENTO_INVENTARIO, aviso);
     } catch (e: any) {
       console.error("[inventario] no se pudo emitir el aviso:", e?.message);
     }
