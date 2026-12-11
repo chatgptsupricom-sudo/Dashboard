@@ -678,3 +678,22 @@ console.log("ajustePermitido ok");
   assert.ok(!aTasaUno({ monto: 100 }));
   console.log("aTasaUno ok");
 }
+
+// Copias del mismo movimiento en dos estados de cuenta (Banesco 4182: octubre trae el 02/11 con ceros y saldo,
+// noviembre sin ceros y sin saldo).
+{
+  const { sinCopiasEntreArchivos } = m.exports;
+  const oct = { estado_id: 5, fecha: "2026-11-02", referencia: "00000000118", descripcion: "DOMICILIACEDI CEPRO ALARM C   ", monto: "-63013.76", saldo: "14748851.12" };
+  const nov = { estado_id: 90, fecha: "2026-11-02", referencia: "118", descripcion: "DOMICILIACEDI CEPRO ALARM C", monto: -63013.76, saldo: null };
+  let r = sinCopiasEntreArchivos([nov, oct]);
+  assert.deepStrictEqual(r, [oct], "queda la copia con saldo");
+  r = sinCopiasEntreArchivos([nov, oct], (f) => f === nov);
+  assert.deepStrictEqual(r, [nov], "queda la ya conciliada");
+  // Dos iguales en un mismo archivo son dos movimientos; la otra copia de uno solo se va.
+  const nov2 = { ...nov };
+  r = sinCopiasEntreArchivos([nov, nov2, oct]);
+  assert.strictEqual(r.length, 2);
+  // Otro monto u otra referencia no es copia.
+  assert.strictEqual(sinCopiasEntreArchivos([nov, { ...oct, referencia: "00000000120" }]).length, 2);
+  console.log("ok copias entre archivos");
+}
