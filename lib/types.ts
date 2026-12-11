@@ -168,6 +168,8 @@ export const rolePermissions: RolePermissions = {
       "dashboard",
       "metodo_retiro", // Método de retiro de sus pedidos (sucursal, ruta o transporte externo)
       "rma_seller", // Casos de RMA de sus clientes, del ticket a la entrega (solo lectura)
+      "rma_por_llegar_seller", // Equipos de sus clientes por llegar a RMA; aviso a los 3 días hábiles
+      "buscar_factura_seller", // Buscar factura de RMA en la sede de su cids
       "clientes",
       "leads",
       "cierres",
