@@ -128,6 +128,20 @@ export const CORREOS_EN_DESARROLLO: string[] = ["lino@supricom.com.ve"];
 
 export const seccionEnDesarrollo = (): boolean => CORREOS_EN_DESARROLLO.length > 0;
 
+/**
+ * Los únicos que eligen la sede del inventario (pedido del usuario,
+ * 11-dic-2026: lino@ hace la inducción en las tres sedes). Todos los demás,
+ * también el SuperAdmin, trabajan en la sede de su `cids`. Copia en
+ * `CORREOS_INVENTARIO_ELIGEN_SEDE` de server.js (el chequeo revisa que sean
+ * iguales).
+ */
+export const CORREOS_ELIGEN_SEDE: string[] = ["lino@supricom.com.ve"];
+
+export function eligeSedeInventario(email: unknown): boolean {
+  const correo = String(email || "").toLowerCase().trim();
+  return !!correo && CORREOS_ELIGEN_SEDE.some((c) => c.toLowerCase().trim() === correo);
+}
+
 export function esDesarrolladorInventario(email: unknown): boolean {
   const correo = String(email || "").toLowerCase().trim();
   return !!correo && CORREOS_EN_DESARROLLO.some((c) => c.toLowerCase().trim() === correo);
@@ -141,6 +155,7 @@ export function esDesarrolladorInventario(email: unknown): boolean {
  */
 export function puedeEntrarInventario(rol: unknown, cids: unknown, email: unknown): boolean {
   if (seccionEnDesarrollo()) return esDesarrolladorInventario(email);
+  if (eligeSedeInventario(email)) return true;
   const r = String(rol || "").toLowerCase().trim();
   // El inventario es del almacén de la sede de su `cids`: sin sede, nadie
   // (tampoco el SuperAdmin) tiene un almacén que contar.

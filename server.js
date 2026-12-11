@@ -128,16 +128,24 @@ const CORREOS_INVENTARIO_EN_DESARROLLO = ["lino@supricom.com.ve"];
 // Valencia, Caracas y Panama, cada una con su jornada y su sala.
 const SEDES_INVENTARIO_FISICO = [9, 10, 7];
 
+// Quien elige la sede del inventario (la induccion en las tres sedes): copia
+// de CORREOS_ELIGEN_SEDE de lib/inventario-fisico/tipos.ts (las dos listas
+// iguales, lo revisa scripts/check-inventario-fisico.cjs). Escucha las tres.
+const CORREOS_INVENTARIO_ELIGEN_SEDE = ["lino@supricom.com.ve"];
+
 function salasInventario(sesion) {
   const rol = String(sesion?.role || "").toLowerCase().trim();
   const cids = Number(sesion?.cids);
   const sedeValida = SEDES_INVENTARIO_FISICO.includes(cids);
+  const correo = String(sesion?.email || "").toLowerCase().trim();
+  const elige = !!correo && CORREOS_INVENTARIO_ELIGEN_SEDE.includes(correo);
   if (CORREOS_INVENTARIO_EN_DESARROLLO.length) {
-    const correo = String(sesion?.email || "").toLowerCase().trim();
     if (!correo || !CORREOS_INVENTARIO_EN_DESARROLLO.includes(correo)) return [];
+    if (elige) return SEDES_INVENTARIO_FISICO.map((c) => `inventario_${c}`);
     // Quien desarrolla escucha la de su sede, como la escucharia su rol.
     return sedeValida ? [`inventario_${cids}`] : [];
   }
+  if (elige) return SEDES_INVENTARIO_FISICO.map((c) => `inventario_${c}`);
   // Cada uno, tambien el superadmin, escucha solo la sede de su cids.
   if (!sedeValida) return [];
   if (rol !== "superadmin" && rol !== "gerente de operaciones" && rol !== "almacen") return [];

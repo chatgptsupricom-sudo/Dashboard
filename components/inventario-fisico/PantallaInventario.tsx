@@ -10,7 +10,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
 import { Aviso, Pestanas } from "@/components/administracion/comunes";
 import type { Jornada, NotaUnidad } from "@/lib/inventario-fisico/datos";
-import { ESTADOS_CONGELAN, nombreAlmacen, sedeInventario, zonaSede } from "@/lib/inventario-fisico/tipos";
+import { ESTADOS_CONGELAN, ETIQUETA_ESTADO, nombreAlmacen, sedeInventario, zonaSede } from "@/lib/inventario-fisico/tipos";
 import {
   Cargando,
   DialogoMotivo,
@@ -40,9 +40,11 @@ import { TabResultado } from "@/components/inventario-fisico/Resultado";
  * grupo con los teléfonos (pestaña «Chat»).
  */
 
-/** `sede` = la de su `cids`: nadie la elige, el inventario es del almacén de su sede. */
-type Datos = { sede: number; jornada: JornadaUI | null; historial: Jornada[]; yo: string };
+type SedeElegible = { company_id: number; abierta: { id: number; estado: Jornada["estado"]; es_prueba: boolean } | null };
+/** `sede` = la de su `cids`; `sedes` solo para quien elige sede (la inducción). */
+type Datos = { sede: number; sedes: SedeElegible[] | null; jornada: JornadaUI | null; historial: Jornada[]; yo: string };
 
+const CLAVE_SEDE = "inventario-fisico-sede";
 type Tab = "resultado" | "registro" | "grupos" | "unidades" | "chequeo" | "corte" | "monitor" | "chat" | "historial";
 
 const ETIQUETA_TAB: Record<Tab, string> = {
@@ -77,6 +79,21 @@ export default function PantallaInventario() {
   const [chat, setChat] = useState<ResumenChat | null>(null);
   const [tab, setTab] = useState<Tab | null>(null);
   const [verPasada, setVerPasada] = useState<Jornada | null>(null);
+  // Solo quien hace la inducción elige sede (`CORREOS_ELIGEN_SEDE`); a los demás
+  // el servidor les ignora `sede` y les da la de su `cids`.
+  const [sedeElegida, setSedeElegida] = useState<number | null>(() => {
+    if (typeof window === "undefined") return null;
+    const n = Number(window.localStorage.getItem(CLAVE_SEDE));
+    return sedeInventario(n) ? n : null;
+  });
+  const elegirSede = (c: number) => {
+    window.localStorage.setItem(CLAVE_SEDE, String(c));
+    setVerPasada(null);
+    setTab(null);
+    setDatos(null);
+    setSedeElegida(c);
+  };
+
   const cargarRegistro = useCallback(async (id: number) => {
     setRegistro(await pedir<DatosRegistro>(`/api/inventario-fisico/registro?jornada=${id}`));
   }, []);
@@ -89,7 +106,7 @@ export default function PantallaInventario() {
 
   const cargar = useCallback(async () => {
     try {
-      const d = await pedir<Datos>("/api/inventario-fisico");
+      const d = await pedir<Datos>(`/api/inventario-fisico${sedeElegida ? `?sede=${sedeElegida}` : ""}`);
       if (d.jornada) {
         await Promise.all([cargarRegistro(d.jornada.id), cargarUnidades(d.jornada.id), cargarChat(d.jornada.id).catch(() => undefined)]);
       } else {
@@ -102,7 +119,7 @@ export default function PantallaInventario() {
     } catch (e: any) {
       setError(e?.message || "No se pudo cargar el inventario");
     }
-  }, [cargarRegistro, cargarUnidades, cargarChat]);
+  }, [cargarRegistro, cargarUnidades, cargarChat, sedeElegida]);
 
   useEffect(() => {
     void cargar();
@@ -174,7 +191,7 @@ export default function PantallaInventario() {
   if (!j) {
     return (
       <div className="space-y-6">
-        <Titulo datos={datos} />
+        <Titulo datos={datos} onSede={elegirSede} />
         {error && <Aviso tono="rojo">{error}</Aviso>}
         <NuevaJornada sede={datos.sede} historial={datos.historial} onCreada={cargar} />
         <ListaHistorial historial={datos.historial} onVer={setVerPasada} />
@@ -189,7 +206,7 @@ export default function PantallaInventario() {
 
   return (
     <div className="space-y-4">
-      <Titulo datos={datos} />
+      <Titulo datos={datos} onSede={elegirSede} />
       {error && <Aviso tono="rojo">{error} (se muestra lo último)</Aviso>}
       <CabeceraJornada jornada={j} onCambio={cargar} />
       {j.estado === "preparacion" && reg && <PasosPreparacion registro={registro!} onIr={setTab} actual={actual} />}
@@ -226,7 +243,7 @@ export default function PantallaInventario() {
   );
 }
 
-function Titulo({ datos }: { datos: Datos }) {
+function Titulo({ datos, onSede }: { datos: Datos; onSede: (c: number) => void }) {
   const sede = sedeInventario(datos.sede);
   return (
     <div className="space-y-3">
@@ -239,6 +256,30 @@ function Titulo({ datos }: { datos: Datos }) {
           RMA…) no se cuentan.
         </p>
       </div>
+      {datos.sedes && datos.sedes.length > 1 && (
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Sede">
+          {datos.sedes.map((s) => {
+            const activa = s.company_id === datos.sede;
+            return (
+              <button
+                key={s.company_id}
+                type="button"
+                role="tab"
+                aria-selected={activa}
+                onClick={() => !activa && onSede(s.company_id)}
+                className={`rounded-lg border px-3 py-2 text-left text-sm transition ${
+                  activa ? "border-blue-600 bg-blue-50 text-blue-900" : "border-gray-200 bg-white hover:bg-gray-50"
+                }`}
+              >
+                <span className="block font-semibold">{sedeInventario(s.company_id)?.nombre}</span>
+                <span className="block text-xs text-gray-600">
+                  {s.abierta ? `${ETIQUETA_ESTADO[s.abierta.estado]}${s.abierta.es_prueba ? " · práctica" : ""}` : "Sin jornada abierta"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -545,7 +586,7 @@ function NuevaJornada({ sede, historial, onCreada }: { sede: number; historial: 
     try {
       await pedir("/api/inventario-fisico", {
         method: "POST",
-        json: { accion: "crear", nombre, es_prueba: tipo === "practica", notas, ...(copiarDe ? { copiar_de: Number(copiarDe) } : {}) },
+        json: { accion: "crear", sede, nombre, es_prueba: tipo === "practica", notas, ...(copiarDe ? { copiar_de: Number(copiarDe) } : {}) },
       });
       toast({ title: "Jornada creada" });
       await onCreada();
