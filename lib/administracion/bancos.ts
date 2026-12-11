@@ -1492,10 +1492,12 @@ async function ajustarMontoEnOdoo(
     const pendiente = Array.isArray(p.outstanding_account_id) ? p.outstanding_account_id[0] : 0;
     const ap = await aplicadas(p.move_id[0], (l) => l.account_id?.[0] === pendiente);
     if ("error" in ap) return { error: `${p.name} ${ap.error}` };
-    // Aplicado a facturas por mas que el banco (PREGIO/2026/00071 de Caracas: 561,50 + 0,10 a dos facturas): al volver
-    // a aplicarlo Odoo lo regresa al monto de antes. Hay que quitar lo aplicado de mas en Odoo primero.
+    // Aplicado a varias facturas por mas que el banco (PREGIO/2026/00071 de Caracas: 561,50 + 0,10 a dos facturas): al
+    // volver a aplicarlo Odoo lo regresa al monto de antes. Hay que quitar lo aplicado de mas en Odoo primero.
+    // Con una sola factura si funciona (PBANES/2026/01641 de Valencia, dic-2026): queda aplicado el monto del banco
+    // y la factura con la diferencia por cobrar.
     const aplicado = Math.round(ap.pares.reduce((t, x) => t + Math.abs(x.monto), 0) * 100) / 100;
-    if (aplicado > nuevo + 0.005) {
+    if (ap.pares.length > 1 && aplicado > nuevo + 0.005) {
       return {
         error:
           `${p.name} está aplicado por ${cifra(aplicado)} a ${ap.pares.map((x) => x.nombre).join(", ")} y el banco es ${cifra(nuevo)}: ` +
