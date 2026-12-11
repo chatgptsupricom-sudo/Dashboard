@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS supricom_panel.seleccion_candidatos (
   telefono VARCHAR(40) NOT NULL DEFAULT '',
   correo VARCHAR(160) NOT NULL DEFAULT '',
   fuente VARCHAR(60) NOT NULL DEFAULT '',
+  filtrado VARCHAR(20) NULL,                -- paso 1 (dic-2026)
   sondeo VARCHAR(20) NULL,
   entrevista_rrhh_fecha DATE NULL,
   entrevista_rrhh VARCHAR(20) NULL,
@@ -36,6 +37,7 @@ CREATE TABLE IF NOT EXISTS supricom_panel.seleccion_candidatos (
   entrevista_tecnica_fecha DATE NULL,
   entrevista_tecnica VARCHAR(20) NULL,
   entrevista_tecnica_concepto TEXT NULL,
+  motivo_no_elegible TEXT NULL,             -- dic-2026
   referencias VARCHAR(20) NULL,
   referencias_nota TEXT NULL,
   terna VARCHAR(5) NULL,
@@ -62,3 +64,8 @@ CREATE TABLE IF NOT EXISTS supricom_panel.seleccion_eventos (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 SHOW TABLES FROM supricom_panel LIKE 'seleccion_%';
+
+-- Dic-2026, los cinco pasos (el panel las agrega solo; a mano en phpMyAdmin,
+-- verificando antes con SHOW COLUMNS FROM supricom_panel.seleccion_candidatos):
+-- ALTER TABLE supricom_panel.seleccion_candidatos ADD COLUMN filtrado VARCHAR(20) NULL AFTER fuente;
+-- ALTER TABLE supricom_panel.seleccion_candidatos ADD COLUMN motivo_no_elegible TEXT NULL AFTER entrevista_tecnica_concepto;

@@ -108,7 +108,7 @@ export const ESTADOS_CON_MOTIVO = ["pausada", "cancelada"];
 
 /**
  * Candidato tal como lo ve el gerente que pidió el cargo: sin contacto, desde
- * que pasó las evaluaciones (le toca su entrevista técnica) en adelante.
+ * que pasó la entrevista formal de RRHH (le toca su entrevista técnica) en adelante.
  */
 export type CandidatoGerente = {
   id: number;

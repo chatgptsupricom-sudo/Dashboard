@@ -4,8 +4,10 @@ import { BotonExcel } from "@/components/administracion/comunes";
 import { RecorridoGuiado, useRecorrido, type PasoRecorrido } from "@/components/ui/recorrido-guiado";
 import {
   CAMPOS_CANDIDATO,
-  ESTATUS_FINAL,
+  PASO_POR_CLAVE,
+  REGISTROS,
   SEDES_SELECCION,
+  esNoElegible,
   estadoRequisicion,
   hoyCaracas,
   indicadores,
@@ -13,6 +15,7 @@ import {
   situacion,
   slaCandidato,
   type Candidato,
+  type Registro,
   type Requisicion,
 } from "@/lib/seleccion/tipos";
 import { diasEntre } from "@/lib/seleccion/tipos";
@@ -21,9 +24,10 @@ import { CircleHelp, ClipboardList, Loader2, UserPlus, X } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FormCandidato, FormRequisicion } from "./Formularios";
+import { FormCandidato, FormRequisicion, MotivoNoElegible } from "./Formularios";
 import { Indicadores } from "./Indicadores";
 import { Matriz, type Grupo } from "./Matriz";
+import { TONO } from "./comunes";
 
 type Vista = "matriz" | "indicadores";
 type FiltroEstado = "todas" | "activas" | "cubierta" | "cancelada";
@@ -51,7 +55,8 @@ function pasosSeleccion(setVista: (v: Vista) => void): PasoRecorrido[] {
       selector: '[data-tour="sel-filtros"]',
       antes: matriz,
       titulo: "Filtrar",
-      texto: "Por sede, estado de la requisición, año y estatus del candidato; el buscador mira requisición, cargo y nombre del candidato.",
+      texto:
+        "Por sede, estado de la requisición y año; el buscador mira requisición, cargo y nombre del candidato. Abajo, los registros: Elegibles, No elegibles, Contratables, Contratados y Banco de elegibles, con cuántos hay en cada uno.",
     },
     {
       selector: '[data-tour="sel-requisicion"]',
@@ -69,22 +74,22 @@ function pasosSeleccion(setVista: (v: Vista) => void): PasoRecorrido[] {
     {
       selector: '[data-tour="sel-matriz"]',
       antes: matriz,
-      titulo: "Avanzar por fases",
+      titulo: "Los cinco pasos",
       texto:
-        "Cambia cada fase en la misma fila (sondeo, entrevista RRHH, evaluaciones, entrevista técnica, referencias, terna, oferta, exámenes); se guarda sola y queda en el historial. Desde que pasa las evaluaciones el gerente ve al candidato y anota su entrevista técnica.",
+        "1. Filtrado inicial (al bajar la data), 2. Preselección de conducta (prueba psicotécnica), 3. Sondeo (llamada de RRHH), 4. Entrevista formal de RRHH y 5. Entrevista técnica de área. En cada paso: Elegible sigue al próximo; No elegible pide el motivo y lo pasa al registro de No elegibles. Se guarda solo y queda en el historial. Desde que pasa el paso 4 el gerente lo ve y anota la entrevista técnica.",
     },
     {
       selector: '[data-tour="sel-matriz"]',
       antes: matriz,
       titulo: "Cerrar",
       texto:
-        "Contratado pide la fecha de ingreso. Cuando los contratados llegan a las vacantes la requisición queda «Cubierta» sola y al gerente le llega el aviso. Los que no pasan: descalificado o banco de elegibles.",
+        "Quien pasa los cinco pasos queda Contratable: ahí se anotan referencias, terna, oferta y exámenes médicos. Contratado pide la fecha de ingreso. Cuando los contratados llegan a las vacantes la requisición queda «Cubierta» sola y al gerente le llega el aviso. Los que sirven para otra vacante: banco de elegibles.",
     },
     {
       selector: '[data-tour="sel-vistas"]',
       titulo: "Indicadores de tiempo",
       texto:
-        "Tiempo promedio de cobertura, % dentro de la meta, el embudo por fase, qué fuente trae mejores candidatos y cuánto esperan las solicitudes por la aprobación.",
+        "Tiempo promedio de cobertura, % dentro de la meta, el embudo por paso, en qué paso quedan fuera los No elegibles, qué fuente trae mejores candidatos y cuánto esperan las solicitudes por la aprobación.",
       antes: () => setVista("indicadores"),
     },
     {
@@ -104,12 +109,13 @@ export default function PantallaSeleccion() {
   const [error, setError] = useState<string | null>(null);
 
   const [vista, setVista] = useState<Vista>("matriz");
-  const recorrido = useRecorrido("tour-seleccion-v1", !cargando, { cadaVez: true });
+  const recorrido = useRecorrido("tour-seleccion-v2", !cargando, { cadaVez: true });
   const pasosTour = useMemo(() => pasosSeleccion(setVista), []);
   const [sede, setSede] = useState("todas");
   const [estado, setEstado] = useState<FiltroEstado>("activas");
   const [anio, setAnio] = useState("todos");
-  const [estatus, setEstatus] = useState("todos");
+  const [registro, setRegistro] = useState<Registro | "todos">("todos");
+  const [porMotivo, setPorMotivo] = useState<{ c: Candidato; cambios: Partial<Candidato>; paso: string } | null>(null);
   const [busqueda, setBusqueda] = useState("");
 
   const [formReq, setFormReq] = useState<{ abierto: boolean; req: Requisicion | null }>({ abierto: false, req: null });
@@ -140,6 +146,13 @@ export default function PantallaSeleccion() {
 
   /** Cambio en línea desde la matriz: se pinta ya y se deshace si el servidor lo rechaza. */
   const cambiar = async (c: Candidato, cambios: Partial<Candidato>) => {
+    // Marcar un paso como No elegible pide el motivo antes de guardar.
+    const paso = Object.keys(cambios).find((k) => esNoElegible(k, (cambios as any)[k]));
+    if (paso && !("motivo_no_elegible" in cambios)) {
+      const p = PASO_POR_CLAVE.get(paso)!;
+      setPorMotivo({ c, cambios, paso: `el paso ${p.numero}: ${p.etiqueta}` });
+      return;
+    }
     setCandidatos((cs) => cs.map((x) => (x.id === c.id ? { ...x, ...cambios } : x)));
     try {
       const r = await fetch(`/api/rrhh/seleccion/candidatos/${c.id}`, {
@@ -179,16 +192,16 @@ export default function PantallaSeleccion() {
     const q = busqueda.trim().toLowerCase();
     return reqsFiltradas.flatMap((r) => {
       let cs = candidatos.filter((c) => c.requisicion_id === r.id);
-      if (estatus !== "todos") cs = cs.filter((c) => c.estatus === estatus);
+      if (registro !== "todos") cs = cs.filter((c) => situacion(c).registro === registro);
       if (q) {
         const reqCoincide = [r.codigo, r.cargo, r.unidad_solicitante].some((t) => t.toLowerCase().includes(q));
         if (!reqCoincide) cs = cs.filter((c) => [c.nombre, c.correo, c.telefono].some((t) => t.toLowerCase().includes(q)));
         if (!reqCoincide && !cs.length) return [];
       }
-      if (estatus !== "todos" && !cs.length) return [];
+      if (registro !== "todos" && !cs.length) return [];
       return [{ requisicion: r, estado: estadoRequisicion(r, candidatos, hoy), candidatos: cs }];
     });
-  }, [reqsFiltradas, candidatos, busqueda, estatus, hoy]);
+  }, [reqsFiltradas, candidatos, busqueda, registro, hoy]);
 
   const datosIndicadores = useMemo(() => indicadores(reqsFiltradas, candidatos, hoy), [reqsFiltradas, candidatos, hoy]);
 
@@ -219,8 +232,11 @@ export default function PantallaSeleccion() {
           const v = c[campo.clave];
           fila[campo.etiqueta] = campo.opciones ? (opcion(campo, v as string)?.etiqueta ?? "") : (v ?? "");
         }
+        const s = situacion(c);
         fila["Días totales (SLA)"] = slaCandidato(c, r) ?? "";
-        fila["Situación"] = situacion(c).texto;
+        fila["Registro"] = REGISTROS.find((x) => x.valor === s.registro)?.etiqueta ?? "";
+        fila["Situación"] = s.texto;
+        fila["Quedó fuera en"] = s.donde ?? "";
         return fila;
       });
     });
@@ -251,7 +267,11 @@ export default function PantallaSeleccion() {
       { nombre: "Matriz", filas },
       { nombre: "Requisiciones", filas: reqs },
       { nombre: "Por fuente", filas: fuentes },
-      { nombre: "Embudo", filas: datosIndicadores.embudo.map((e) => ({ Fase: e.etiqueta, Candidatos: e.cantidad })) },
+      { nombre: "Embudo", filas: datosIndicadores.embudo.map((e) => ({ Paso: e.etiqueta, Candidatos: e.cantidad })) },
+      {
+        nombre: "No elegibles por paso",
+        filas: datosIndicadores.noElegiblesPorPaso.map((n) => ({ "Quedó fuera en": n.donde, Candidatos: n.cantidad })),
+      },
     ];
   };
 
@@ -338,14 +358,6 @@ export default function PantallaSeleccion() {
         </select>
         {vista === "matriz" && (
           <>
-            <select className={selCls} value={estatus} onChange={(e) => setEstatus(e.target.value)} aria-label="Estatus del candidato">
-              <option value="todos">Todos los candidatos</option>
-              {ESTATUS_FINAL.map((o) => (
-                <option key={o.valor} value={o.valor}>
-                  {o.etiqueta}
-                </option>
-              ))}
-            </select>
             <input
               value={busqueda}
               onChange={(e) => setBusqueda(e.target.value)}
@@ -355,6 +367,31 @@ export default function PantallaSeleccion() {
           </>
         )}
       </div>
+
+      {vista === "matriz" && !cargando && requisiciones.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2" aria-label="Registros de candidatos">
+          <button
+            onClick={() => setRegistro("todos")}
+            className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+              registro === "todos" ? "border-slate-800 bg-slate-800 text-white" : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+            }`}
+          >
+            Todos · {datosIndicadores.candidatos}
+          </button>
+          {REGISTROS.map((r) => (
+            <button
+              key={r.valor}
+              title={r.ayuda}
+              onClick={() => setRegistro(r.valor)}
+              className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                registro === r.valor ? `${TONO[r.tono]} ring-2 ring-offset-1 ring-slate-300` : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
+              }`}
+            >
+              {r.etiqueta} · {datosIndicadores.porRegistro[r.valor]}
+            </button>
+          ))}
+        </div>
+      )}
 
       {error && (
         <div className="flex items-start justify-between gap-3 rounded-xl bg-red-50 p-3 text-sm text-red-700">
@@ -414,6 +451,15 @@ export default function PantallaSeleccion() {
         onGuardado={() => {
           setFormReq({ abierto: false, req: null });
           cargar();
+        }}
+      />
+      <MotivoNoElegible
+        pendiente={porMotivo ? { nombre: porMotivo.c.nombre, paso: porMotivo.paso, motivo: porMotivo.c.motivo_no_elegible } : null}
+        onCancelar={() => setPorMotivo(null)}
+        onConfirmar={(motivo) => {
+          const p = porMotivo!;
+          setPorMotivo(null);
+          cambiar(p.c, { ...p.cambios, motivo_no_elegible: motivo });
         }}
       />
       <FormCandidato
