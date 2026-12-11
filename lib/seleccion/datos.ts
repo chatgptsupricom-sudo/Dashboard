@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { borrarCVsDe, cvsPorCandidato, enlazarCV } from "@/lib/seleccion/cv";
 import {
   CAMPOS_CANDIDATO,
   ESTADOS_REQUISICION,
@@ -135,8 +136,9 @@ const aRequisicion = (r: any): Requisicion => ({
   created_at: iso(r.created_at),
 });
 
-const aCandidato = (c: any): Candidato => ({
+const aCandidato = (c: any, cvId: number | null = null): Candidato => ({
   ...c,
+  cv_id: cvId,
   evaluacion_puntaje: c.evaluacion_puntaje || "",
   entrevista_tecnica_concepto: c.entrevista_tecnica_concepto || "",
   motivo_no_elegible: c.motivo_no_elegible || "",
@@ -149,7 +151,11 @@ export async function listarMatriz(): Promise<{ requisiciones: Requisicion[]; ca
   await ensureTablas();
   const [reqs] = await db.execute(`SELECT ${COLS_REQ} FROM seleccion_requisiciones ORDER BY fecha_recepcion DESC, id DESC`);
   const [cands] = await db.execute(`SELECT ${COLS_CAND} FROM seleccion_candidatos ORDER BY requisicion_id, id`);
-  return { requisiciones: (reqs as any[]).map(aRequisicion), candidatos: (cands as any[]).map(aCandidato) };
+  const cvs = await cvsPorCandidato();
+  return {
+    requisiciones: (reqs as any[]).map(aRequisicion),
+    candidatos: (cands as any[]).map((c) => aCandidato(c, cvs.get(Number(c.id)) ?? null)),
+  };
 }
 
 /* ------------------------------------------------------------ requisiciones */
@@ -316,6 +322,9 @@ export async function crearCandidato(b: any, por: string): Promise<number> {
     valores.nombre,
     por,
   ]);
+  // Cargado desde «Cargar CV»: el PDF queda con el candidato.
+  const cvId = Number(b?.cv_id);
+  if (Number.isInteger(cvId) && cvId > 0) await enlazarCV(cvId, id);
   return id;
 }
 
@@ -357,13 +366,14 @@ export async function editarCandidato(id: number, b: any, por: string): Promise<
     }
   }
   const [nuevas] = await db.execute(`SELECT ${COLS_CAND} FROM seleccion_candidatos WHERE id = ?`, [id]);
-  return aCandidato((nuevas as any[])[0]);
+  return aCandidato((nuevas as any[])[0], (await cvsPorCandidato()).get(id) ?? null);
 }
 
 export async function borrarCandidato(id: number): Promise<void> {
   await ensureTablas();
   await db.execute("DELETE FROM seleccion_candidatos WHERE id = ?", [id]);
   await db.execute("DELETE FROM seleccion_eventos WHERE candidato_id = ?", [id]);
+  await borrarCVsDe(id);
 }
 
 export type Evento = { id: number; campo: string; antes: string | null; despues: string | null; usuario: string | null; fecha: string | null };

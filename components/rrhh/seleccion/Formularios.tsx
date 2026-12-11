@@ -17,7 +17,7 @@ import {
   type Candidato,
   type Requisicion,
 } from "@/lib/seleccion/tipos";
-import { History, Loader2, Trash2 } from "lucide-react";
+import { FileText, History, Loader2, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { inputCls } from "./comunes";
 
@@ -344,6 +344,16 @@ export function FormCandidato({
         <DialogHeader>
           <DialogTitle>{candidato ? candidato.nombre : "Nuevo candidato"}</DialogTitle>
         </DialogHeader>
+        {candidato?.cv_id && (
+          <a
+            href={`/api/rrhh/seleccion/cv?candidato=${candidato.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+          >
+            <FileText className="h-3.5 w-3.5" /> Ver CV
+          </a>
+        )}
 
         <div className="space-y-5">
           <section className="space-y-3">
