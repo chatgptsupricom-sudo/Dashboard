@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { idValido, requireSupervisor, respuestaError } from "@/lib/inventario-fisico/acceso";
+import { idValido, jornadaDeSesion, requireSupervisor, respuestaError } from "@/lib/inventario-fisico/acceso";
 import { ErrorInventario } from "@/lib/inventario-fisico/datos";
 import { enviarDesdePanel, leerSala, leidoPanel, mensajesPanel, salasChat } from "@/lib/inventario-fisico/chat";
 
@@ -14,12 +14,13 @@ export const dynamic = "force-dynamic";
  * POST {jornada, sala, accion: "leido", hasta_id} → lo leyó
  */
 export async function GET(request: NextRequest) {
-  const { error } = await requireSupervisor(request);
+  const { sesion, error } = await requireSupervisor(request);
   if (error) return error;
   try {
     const sp = request.nextUrl.searchParams;
     const jornada = idValido(sp.get("jornada"));
     if (!jornada) throw new ErrorInventario("Falta la jornada");
+    await jornadaDeSesion(sesion!, jornada);
     const salas = await salasChat(jornada);
     if (!sp.has("sala")) return NextResponse.json(salas);
     const sala = leerSala(sp.get("sala"));
@@ -36,6 +37,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}));
     const jornada = idValido(body?.jornada);
     if (!jornada) throw new ErrorInventario("Falta la jornada");
+    await jornadaDeSesion(sesion!, jornada);
     if (body?.accion === "leido") {
       await leidoPanel(jornada, body?.sala, body?.hasta_id);
       return NextResponse.json({ ok: true });

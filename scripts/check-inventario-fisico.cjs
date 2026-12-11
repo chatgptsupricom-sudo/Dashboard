@@ -405,6 +405,35 @@ if (enDesarrollo.length) {
   assert.strictEqual(t.puedeEntrarInventario("superadmin", 9, undefined), false, "sin correo no");
   assert.strictEqual(t.esDesarrolladorInventario(""), false);
 }
+// Las tres sedes: cada una su almacén (ids de Odoo revisados el 11-dic-2026).
+{
+  assert.deepStrictEqual(Object.keys(t.SEDES_INVENTARIO).map(Number).sort((a, b) => a - b), [7, 9, 10]);
+  assert.deepStrictEqual([...t.ORDEN_SEDES_INVENTARIO], [9, 10, 7]);
+  const v = t.SEDES_INVENTARIO[9], c = t.SEDES_INVENTARIO[10], pa = t.SEDES_INVENTARIO[7];
+  // En Valencia la Entrada cuelga de Existencia; en Caracas y Panamá es hermana: van las dos.
+  assert.deepStrictEqual(v.raices, [92]);
+  assert.deepStrictEqual(c.raices, [102, 103]);
+  assert.deepStrictEqual(pa.raices, [72, 73]);
+  for (const sd of [v, c, pa]) {
+    assert.ok(sd.raices.includes(sd.existencia), `${sd.nombre}: la Existencia en sus raíces`);
+    assert.ok(sd.raices.includes(sd.entrada) || sd.raices.includes(sd.existencia), `${sd.nombre}: la Entrada se lee`);
+  }
+  // Colón (302) no entra en Panamá (decidido 11-dic-2026).
+  assert.ok(!pa.raices.includes(302), "Colón no se cuenta");
+  assert.strictEqual(pa.zona, "America/Panama");
+  assert.strictEqual(c.zona, "America/Caracas");
+  assert.strictEqual(t.sedeInventario(1), null);
+  assert.strictEqual(t.nombreAlmacen(10), "Principal de Caracas");
+  assert.strictEqual(t.zonaSede(7), "America/Panama");
+  assert.throws(() => t.sedeDeJornada({ company_id: 1 }));
+}
+// Las salas del aviso en vivo (server.js) conocen las mismas sedes.
+{
+  const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
+  const m = server.match(/const SEDES_INVENTARIO_FISICO = (\[[^\]]*\]);/);
+  assert.ok(m, "server.js no tiene SEDES_INVENTARIO_FISICO");
+  assert.deepStrictEqual(JSON.parse(m[1]).sort((a, b) => a - b), [7, 9, 10], "server.js y tipos.ts con sedes distintas");
+}
 // La copia de server.js (salas de Socket.io) tiene que ser la misma lista.
 {
   const server = fs.readFileSync(path.join(__dirname, "..", "server.js"), "utf8");
@@ -419,7 +448,10 @@ assert.strictEqual(t.seccionEnDesarrollo(), false);
 assert.strictEqual(t.puedeEntrarInventario("superadmin", null, ""), true, "el SuperAdmin entra sin sede");
 assert.strictEqual(t.puedeEntrarInventario("Gerente de Operaciones", 9, ""), true, "mayúsculas no importan");
 assert.strictEqual(t.puedeEntrarInventario("gerente de operaciones", "9", ""), true);
-assert.strictEqual(t.puedeEntrarInventario("gerente de operaciones", 10, ""), false, "el de Caracas no");
+assert.strictEqual(t.puedeEntrarInventario("gerente de operaciones", 10, ""), true, "el de Caracas también (dic-2026)");
+assert.strictEqual(t.puedeEntrarInventario("gerente de operaciones", 7, ""), true, "el de Panamá también");
+assert.strictEqual(t.puedeEntrarInventario("gerente de operaciones", 1, ""), false, "una compañía sin inventario no");
+assert.strictEqual(t.puedeEntrarInventario("gerente de operaciones", null, ""), false, "sin sede no");
 assert.strictEqual(t.puedeEntrarInventario("almacen", 9, ""), false, "Almacén cuenta con el QR, no dirige");
 assert.strictEqual(t.puedeEntrarInventario("", 9, ""), false);
 t.CORREOS_EN_DESARROLLO.push(...enDesarrollo);
@@ -826,7 +858,7 @@ t.CORREOS_EN_DESARROLLO.push(...enDesarrollo);
   assert.deepStrictEqual(x.ordenDiferencias(masFaltas, false).map((f) => f.codigo), ["C3", "F6", "B2"]);
 
   const plan = x.armarExcel(datosX());
-  assert.strictEqual(plan.archivo, "inventario-fisico-2026-12-08.xlsx");
+  assert.strictEqual(plan.archivo, "inventario-fisico-valencia-2026-12-08.xlsx");
   assert.deepStrictEqual(plan.tablas.map((tb) => tb.nombre), ["Diferencias", "Inventario completo"]);
   const [dif, inv] = plan.tablas;
   const titulos = (tb) => tb.columnas.map((c) => c.titulo);
@@ -859,8 +891,23 @@ t.CORREOS_EN_DESARROLLO.push(...enDesarrollo);
   assert.ok(sinLectura.includes("No se pudo revisar"));
   assert.ok(!JSON.stringify(x.armarExcel(datosX({ movidos: {} })).resumen).includes("Movidos en Odoo"), "nada movido: no se menciona");
   const practica = x.armarExcel(datosX({ jornada: jornada({ estado: "revision", es_prueba: true }) }));
-  assert.strictEqual(practica.archivo, "inventario-fisico-2026-12-08-practica-borrador.xlsx");
+  assert.strictEqual(practica.archivo, "inventario-fisico-valencia-2026-12-08-practica-borrador.xlsx");
   assert.ok(JSON.stringify(practica.resumen).includes("PRÁCTICA") && JSON.stringify(practica.resumen).includes("BORRADOR"));
+  // Otra sede: su almacén en el título y el nombre del archivo, y su hora (Panamá, UTC−5).
+  {
+    const corte = "2026-12-08T04:30:00.000Z"; // 00:30 del 8 en Venezuela, 23:30 del 7 en Panamá
+    const pa = x.armarExcel(datosX({ jornada: jornada({ company_id: 7, corte_at: corte }) }));
+    assert.strictEqual(pa.archivo, "inventario-fisico-panama-2026-12-07.xlsx");
+    const txt = JSON.stringify(pa.resumen);
+    assert.ok(txt.includes("Central de Panamá") && txt.includes("CENT1/Existencias y CENT1/Entrada"), "título de Panamá");
+    assert.ok(txt.includes("07/12/2026") && !txt.includes("Central de Valencia"), "hora de Panamá");
+    const cc = x.armarExcel(datosX({ jornada: jornada({ company_id: 10, corte_at: corte }) }));
+    assert.strictEqual(cc.archivo, "inventario-fisico-caracas-2026-12-08.xlsx");
+    assert.ok(JSON.stringify(cc.resumen).includes("Principal de Caracas"));
+    const actaPa = a.htmlActa(datos({ jornada: jornada({ company_id: 7, corte_at: corte }) }));
+    assert.ok(actaPa.includes("Central de Panamá") && actaPa.includes("En Panamá,") && actaPa.includes("7 de diciembre de 2026"), "acta de Panamá");
+    assert.ok(!actaPa.includes("Valencia"), "el acta de Panamá no dice Valencia");
+  }
   const todoIgual = x.armarExcel(datosX({ filas: [filasX[0]], resumen: t.resumenResultado([filasX[0]]) }));
   assert.strictEqual(todoIgual.tablas[0].filas.length, 0);
   assert.ok(todoIgual.tablas[0].vacia.includes("No hubo diferencias"));

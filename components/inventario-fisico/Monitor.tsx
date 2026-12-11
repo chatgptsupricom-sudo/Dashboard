@@ -1003,14 +1003,14 @@ function MovimientosOdoo({ jornadaId, corteAt }: { jornadaId: number; corteAt: s
     <Card>
       <CardContent className="p-4 space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <p className="font-semibold">Movimientos del Central en Odoo después del corte</p>
+          <p className="font-semibold">Movimientos del almacén en Odoo después del corte</p>
           <Button size="sm" variant="outline" onClick={() => leer(movs !== null)} disabled={cargando}>
             {cargando ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
             <span className="ml-1">{movs ? "Actualizar" : "Revisar"}</span>
           </Button>
         </div>
         <p className="text-xs text-gray-500">
-          Corte: {fechaHora(corteAt)} · Con el Central parado no debería haber ninguno; si hay, cambian lo que dice Odoo contra lo
+          Corte: {fechaHora(corteAt)} · Con el almacén parado no debería haber ninguno; si hay, cambian lo que dice Odoo contra lo
           contado.
         </p>
         {error && <p className="text-sm text-red-600">{error}</p>}
@@ -1059,11 +1059,11 @@ const EVENTOS: Record<string, string> = {
   unidad_borrada: "Borró una nota de cómo se cuenta",
   corte_pedido: "Pidió el corte",
   corte_reintentado: "Reintentó el corte",
-  corte_movimientos: "Hubo movimientos en el Central mientras se tomaba la foto",
+  corte_movimientos: "Hubo movimientos en el almacén mientras se tomaba la foto",
   corte_fallido: "Falló el corte",
   corte_hecho: "Corte hecho: foto de Odoo y reparto por marca",
-  congelamiento_prendido: "Congeló el Central",
-  congelamiento_apagado: "Descongeló el Central",
+  congelamiento_prendido: "Congeló el almacén",
+  congelamiento_apagado: "Descongeló el almacén",
   tarea_tomada: "Tomó un producto",
   tarea_soltada: "Soltó un producto",
   tarea_lista: "Terminó un producto",

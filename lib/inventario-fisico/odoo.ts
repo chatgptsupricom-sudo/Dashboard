@@ -1,10 +1,11 @@
 import { callOdooRPCEstricto } from "@/lib/odoo";
-import { SEDE_INVENTARIO, UBICACION_INVENTARIO, type MovimientoParaEfecto, type Seguimiento } from "@/lib/inventario-fisico/tipos";
+import { type MovimientoParaEfecto, type SedeInventario, type Seguimiento } from "@/lib/inventario-fisico/tipos";
 
 /**
- * Lecturas de Odoo del inventario físico. Solo lee. Siempre con la compañía
- * de Valencia y `active_test: false` (productos archivados con existencia
- * también cuentan). Todo con `callOdooRPCEstricto`: un error de Odoo se ve
+ * Lecturas de Odoo del inventario físico. Solo lee. Cada una recibe la sede
+ * de la jornada (`SedeInventario` de tipos.ts): se lee con esa compañía y
+ * sus ubicaciones, con `active_test: false` (productos archivados con
+ * existencia también cuentan). Todo con `callOdooRPCEstricto`: un error de Odoo se ve
  * como error, nunca como "no hay nada".
  *
  * Trampa de Odoo: los quants que deja `stock_no_auto_lot_assign` (reservas
@@ -12,7 +13,7 @@ import { SEDE_INVENTARIO, UBICACION_INVENTARIO, type MovimientoParaEfecto, type 
  * y `!=` los incluye, así que la existencia se pide con `> 0` o `< 0`.
  */
 
-const CONTEXTO = { allowed_company_ids: [SEDE_INVENTARIO], active_test: false };
+const contexto = (s: SedeInventario) => ({ allowed_company_ids: [s.company_id], active_test: false });
 const PAGINA = 2000;
 
 type M2O = [number, string] | false;
@@ -20,6 +21,7 @@ const idDe = (v: M2O | null | undefined): number | null => (Array.isArray(v) ? N
 const nombreDe = (v: M2O | null | undefined): string | null => (Array.isArray(v) ? String(v[1]) : null);
 
 async function buscar<T>(
+  s: SedeInventario,
   modelo: string,
   dominio: any[],
   campos: string[],
@@ -27,15 +29,15 @@ async function buscar<T>(
 ): Promise<T[]> {
   const r = await callOdooRPCEstricto<T[]>(modelo, "search_read", [dominio], {
     fields: campos,
-    context: CONTEXTO,
+    context: contexto(s),
     ...opciones,
   });
   if (!Array.isArray(r)) throw new Error(`Odoo no devolvió ${modelo}`);
   return r;
 }
 
-async function contar(modelo: string, dominio: any[]): Promise<number> {
-  const r = await callOdooRPCEstricto<number>(modelo, "search_count", [dominio], { context: CONTEXTO });
+async function contar(s: SedeInventario, modelo: string, dominio: any[]): Promise<number> {
+  const r = await callOdooRPCEstricto<number>(modelo, "search_count", [dominio], { context: contexto(s) });
   return Number(r || 0);
 }
 
@@ -43,11 +45,11 @@ async function contar(modelo: string, dominio: any[]): Promise<number> {
  * Todo lo que cumple el dominio, de a PAGINA por id ascendente (cursor, no
  * offset: si algo cambia mientras se lee, no se saltan ni repiten filas).
  */
-async function leerTodo<T extends { id: number }>(modelo: string, dominio: any[], campos: string[]): Promise<T[]> {
+async function leerTodo<T extends { id: number }>(s: SedeInventario, modelo: string, dominio: any[], campos: string[]): Promise<T[]> {
   const todo: T[] = [];
   let ultimo = 0;
   for (;;) {
-    const lote = await buscar<T>(modelo, [...dominio, ["id", ">", ultimo]], campos, { order: "id asc", limit: PAGINA });
+    const lote = await buscar<T>(s, modelo, [...dominio, ["id", ">", ultimo]], campos, { order: "id asc", limit: PAGINA });
     todo.push(...lote);
     if (lote.length < PAGINA) return todo;
     ultimo = lote[lote.length - 1].id;
@@ -55,15 +57,18 @@ async function leerTodo<T extends { id: number }>(modelo: string, dominio: any[]
   }
 }
 
-const EN_ALCANCE: any[] = ["location_id", "child_of", UBICACION_INVENTARIO];
+/** Lo que está en las ubicaciones del inventario de la sede (y lo que cuelga de ellas). */
+const enAlcance = (s: SedeInventario): any[] => ["location_id", "child_of", s.raices];
+/** El movimiento sale de esas ubicaciones o entra a ellas. */
+const tocaAlcance = (s: SedeInventario): any[] => ["|", ["location_id", "child_of", s.raices], ["location_dest_id", "child_of", s.raices]];
 
 // ─── Ubicaciones ─────────────────────────────────────────────────────────
 
 export type Ubicacion = { id: number; nombre: string; uso: string; activa: boolean };
 
-/** CENT1/Existencia y lo que cuelga de ella (hoy, la Entrada). */
-export async function ubicacionesAlcance(): Promise<Ubicacion[]> {
-  const r = await buscar<any>("stock.location", [["id", "child_of", UBICACION_INVENTARIO]], [
+/** Las ubicaciones del inventario de la sede y lo que cuelga de ellas. */
+export async function ubicacionesAlcance(s: SedeInventario): Promise<Ubicacion[]> {
+  const r = await buscar<any>(s, "stock.location", [["id", "child_of", s.raices]], [
     "id",
     "complete_name",
     "usage",
@@ -98,21 +103,21 @@ function aQuant(q: any): QuantOdoo {
 
 const CAMPOS_QUANT = ["id", "product_id", "location_id", "lot_id", "quantity", "reserved_quantity"];
 
-/** Cada quant con existencia (positiva o negativa) del Central. */
-export async function leerQuants(): Promise<QuantOdoo[]> {
-  const r = await leerTodo<any>("stock.quant", [EN_ALCANCE, "|", ["quantity", ">", 0], ["quantity", "<", 0]], CAMPOS_QUANT);
+/** Cada quant con existencia (positiva o negativa) del almacén de la sede. */
+export async function leerQuants(s: SedeInventario): Promise<QuantOdoo[]> {
+  const r = await leerTodo<any>(s, "stock.quant", [enAlcance(s), "|", ["quantity", ">", 0], ["quantity", "<", 0]], CAMPOS_QUANT);
   return r.map(aQuant).filter((q) => q.product_id > 0);
 }
 
 /** Reservas sobre quants sin existencia (reservas "fantasma"). */
-export async function reservasSinExistencia(): Promise<QuantOdoo[]> {
-  const r = await leerTodo<any>("stock.quant", [EN_ALCANCE, ["reserved_quantity", ">", 0]], CAMPOS_QUANT);
+export async function reservasSinExistencia(s: SedeInventario): Promise<QuantOdoo[]> {
+  const r = await leerTodo<any>(s, "stock.quant", [enAlcance(s), ["reserved_quantity", ">", 0]], CAMPOS_QUANT);
   return r.map(aQuant).filter((q) => q.cantidad <= 0);
 }
 
 /** Conteos a medias en Odoo (Inventario › Ajustes): `inventory_quantity_set`. */
-export async function ajustesAMedias(): Promise<Array<QuantOdoo & { contado: number }>> {
-  const r = await leerTodo<any>("stock.quant", [EN_ALCANCE, ["inventory_quantity_set", "=", true]], [
+export async function ajustesAMedias(s: SedeInventario): Promise<Array<QuantOdoo & { contado: number }>> {
+  const r = await leerTodo<any>(s, "stock.quant", [enAlcance(s), ["inventory_quantity_set", "=", true]], [
     ...CAMPOS_QUANT,
     "inventory_quantity",
   ]);
@@ -177,11 +182,12 @@ function aProducto(p: any): ProductoOdoo {
   };
 }
 
-export async function productosPorId(ids: number[]): Promise<ProductoOdoo[]> {
+/** Con la compañía de la sede: el costo (`standard_price`) es el de esa sede. */
+export async function productosPorId(s: SedeInventario, ids: number[]): Promise<ProductoOdoo[]> {
   const unicos = [...new Set(ids.filter((i) => i > 0))];
   const todo: ProductoOdoo[] = [];
   for (let i = 0; i < unicos.length; i += PAGINA) {
-    const lote = await buscar<any>("product.product", [["id", "in", unicos.slice(i, i + PAGINA)]], CAMPOS_PRODUCTO);
+    const lote = await buscar<any>(s, "product.product", [["id", "in", unicos.slice(i, i + PAGINA)]], CAMPOS_PRODUCTO);
     todo.push(...lote.map(aProducto));
   }
   return todo;
@@ -189,32 +195,34 @@ export async function productosPorId(ids: number[]): Promise<ProductoOdoo[]> {
 
 /**
  * Lo que puede elegir el teléfono: todos los productos almacenables activos
- * de Valencia (o sin compañía) más los archivados que tienen existencia en
- * el Central (`conExistencia`). Un producto que aparece en el galpón y no
+ * de la sede (o sin compañía) más los archivados que tienen existencia en
+ * su almacén (`conExistencia`). Un producto que aparece en el galpón y no
  * está aquí se carga como "no está en la lista", con su descripción.
  */
-export async function leerCatalogo(conExistencia: number[]): Promise<ProductoOdoo[]> {
+export async function leerCatalogo(s: SedeInventario, conExistencia: number[]): Promise<ProductoOdoo[]> {
   const activos = await leerTodo<any>(
+    s,
     "product.product",
-    [["type", "=", "product"], ["active", "=", true], ["company_id", "in", [false, SEDE_INVENTARIO]]],
+    [["type", "=", "product"], ["active", "=", true], ["company_id", "in", [false, s.company_id]]],
     CAMPOS_PRODUCTO,
   );
   const lista = activos.map(aProducto);
   const tengo = new Set(lista.map((p) => p.id));
   const faltan = [...new Set(conExistencia)].filter((id) => !tengo.has(id));
-  if (faltan.length) lista.push(...(await productosPorId(faltan)));
+  if (faltan.length) lista.push(...(await productosPorId(s, faltan)));
   return lista;
 }
 
 /** Búsqueda en vivo para la preparación (notas de unidad): código, barras o nombre. */
-export async function buscarProductosOdoo(consulta: string, limite = 20): Promise<ProductoOdoo[]> {
+export async function buscarProductosOdoo(s: SedeInventario, consulta: string, limite = 20): Promise<ProductoOdoo[]> {
   const q = consulta.trim();
   if (q.length < 2) return [];
   const r = await buscar<any>(
+    s,
     "product.product",
     [
       ["type", "=", "product"],
-      ["company_id", "in", [false, SEDE_INVENTARIO]],
+      ["company_id", "in", [false, s.company_id]],
       "|",
       "|",
       ["default_code", "ilike", q],
@@ -244,23 +252,27 @@ export type MovimientoOdoo = {
   picking_id: number | null;
 };
 
-const DOMINIO_MOVS = (desdeUtc: string): any[] => [
+const dominioMovs = (s: SedeInventario, desdeUtc: string): any[] => [
   ["state", "=", "done"],
   ["write_date", ">=", desdeUtc],
-  "|",
-  ["location_id", "child_of", UBICACION_INVENTARIO],
-  ["location_dest_id", "child_of", UBICACION_INVENTARIO],
+  ...tocaAlcance(s),
 ];
 
 /**
- * Movimientos hechos que tocaron el Central y se escribieron desde
+ * Movimientos hechos que tocaron el almacén de la sede y se escribieron desde
  * `desdeUtc` ("YYYY-MM-DD HH:MM:SS", UTC). `write_date` y no `date`: una
  * fecha se puede poner en el pasado; la de escritura no.
  */
-export async function movimientosDesde(desdeUtc: string, limite = 300, ubicaciones?: Set<number>): Promise<MovimientoOdoo[]> {
+export async function movimientosDesde(
+  s: SedeInventario,
+  desdeUtc: string,
+  limite = 300,
+  ubicaciones?: Set<number>,
+): Promise<MovimientoOdoo[]> {
   const r = await buscar<any>(
+    s,
     "stock.move.line",
-    DOMINIO_MOVS(desdeUtc),
+    dominioMovs(s, desdeUtc),
     ["id", "date", "write_date", "reference", "product_id", "quantity", "location_id", "location_dest_id", "lot_id", "picking_id"],
     { order: "write_date desc, id desc", limit: Math.max(1, Math.min(2000, limite)) },
   );
@@ -276,7 +288,7 @@ export async function movimientosDesde(desdeUtc: string, limite = 300, ubicacion
       cantidad: Number(m.quantity || 0),
       desde: nombreDe(m.location_id),
       hacia: nombreDe(m.location_dest_id),
-      entra: ubicaciones ? hacia !== null && ubicaciones.has(hacia) : hacia === UBICACION_INVENTARIO,
+      entra: ubicaciones ? hacia !== null && ubicaciones.has(hacia) : hacia !== null && s.raices.includes(hacia),
       lote: nombreDe(m.lot_id),
       picking_id: idDe(m.picking_id),
     };
@@ -284,14 +296,14 @@ export async function movimientosDesde(desdeUtc: string, limite = 300, ubicacion
 }
 
 /**
- * Todos los movimientos hechos que tocaron el Central escritos entre
+ * Todos los movimientos hechos que tocaron el almacén de la sede escritos entre
  * `desdeUtc` y `hastaUtc` (null = hasta ahora), con los ids de las
  * ubicaciones, para saber qué productos cambiaron en Odoo durante el conteo
  * (`efectoMovimientos` de tipos.ts). Solo lee.
  */
-export async function movimientosEntre(desdeUtc: string, hastaUtc: string | null): Promise<MovimientoParaEfecto[]> {
-  const dominio = [...DOMINIO_MOVS(desdeUtc), ...(hastaUtc ? [["write_date", "<=", hastaUtc]] : [])];
-  const r = await leerTodo<any>("stock.move.line", dominio, ["id", "reference", "product_id", "quantity", "location_id", "location_dest_id"]);
+export async function movimientosEntre(s: SedeInventario, desdeUtc: string, hastaUtc: string | null): Promise<MovimientoParaEfecto[]> {
+  const dominio = [...dominioMovs(s, desdeUtc), ...(hastaUtc ? [["write_date", "<=", hastaUtc]] : [])];
+  const r = await leerTodo<any>(s, "stock.move.line", dominio, ["id", "reference", "product_id", "quantity", "location_id", "location_dest_id"]);
   return r.map((m) => ({
     product_id: idDe(m.product_id),
     cantidad: Number(m.quantity || 0),
@@ -301,8 +313,8 @@ export async function movimientosEntre(desdeUtc: string, hastaUtc: string | null
   }));
 }
 
-export async function contarMovimientosDesde(desdeUtc: string): Promise<number> {
-  return contar("stock.move.line", DOMINIO_MOVS(desdeUtc));
+export async function contarMovimientosDesde(s: SedeInventario, desdeUtc: string): Promise<number> {
+  return contar(s, "stock.move.line", dominioMovs(s, desdeUtc));
 }
 
 // ─── Transferencias pendientes ───────────────────────────────────────────
@@ -318,17 +330,12 @@ export type TransferenciaPendiente = {
   hacia: string | null;
 };
 
-/** Pickings sin validar que salen del Central o entran a él. */
-export async function transferenciasPendientes(): Promise<TransferenciaPendiente[]> {
+/** Pickings sin validar que salen del almacén de la sede o entran a él. */
+export async function transferenciasPendientes(s: SedeInventario): Promise<TransferenciaPendiente[]> {
   const r = await leerTodo<any>(
+    s,
     "stock.picking",
-    [
-      ["state", "in", ["confirmed", "waiting", "assigned"]],
-      ["company_id", "=", SEDE_INVENTARIO],
-      "|",
-      ["location_id", "child_of", UBICACION_INVENTARIO],
-      ["location_dest_id", "child_of", UBICACION_INVENTARIO],
-    ],
+    [["state", "in", ["confirmed", "waiting", "assigned"]], ["company_id", "=", s.company_id], ...tocaAlcance(s)],
     ["id", "name", "state", "picking_type_code", "scheduled_date", "origin", "location_id", "location_dest_id"],
   );
   return r.map((p) => ({
@@ -344,55 +351,37 @@ export async function transferenciasPendientes(): Promise<TransferenciaPendiente
 }
 
 /** Estado en Odoo de unos pickings (para los despachos del panel). */
-export async function estadoPickings(ids: number[]): Promise<Map<number, { nombre: string; estado: string }>> {
+export async function estadoPickings(s: SedeInventario, ids: number[]): Promise<Map<number, { nombre: string; estado: string }>> {
   const unicos = [...new Set(ids.filter((i) => i > 0))];
   const mapa = new Map<number, { nombre: string; estado: string }>();
   if (!unicos.length) return mapa;
-  const r = await buscar<any>("stock.picking", [["id", "in", unicos]], ["id", "name", "state"]);
+  const r = await buscar<any>(s, "stock.picking", [["id", "in", unicos]], ["id", "name", "state"]);
   for (const p of r) mapa.set(Number(p.id), { nombre: String(p.name), estado: String(p.state) });
   return mapa;
 }
 
-/** ¿El picking toca el Central (sale de él o entra a él)? Para el congelamiento. */
-export async function pickingTocaCentral(pickingId: number): Promise<boolean> {
-  const n = await contar("stock.picking", [
-    ["id", "=", pickingId],
-    "|",
-    ["location_id", "child_of", UBICACION_INVENTARIO],
-    ["location_dest_id", "child_of", UBICACION_INVENTARIO],
-  ]);
+/** ¿El picking toca el almacén de la sede (sale de él o entra a él)? Para el congelamiento. */
+export async function pickingTocaAlmacen(s: SedeInventario, pickingId: number): Promise<boolean> {
+  const n = await contar(s, "stock.picking", [["id", "=", pickingId], ...tocaAlcance(s)]);
   if (n > 0) return true;
   // Las líneas pueden ir a una sububicación distinta de la del picking.
-  const lineas = await contar("stock.move", [
-    ["picking_id", "=", pickingId],
-    "|",
-    ["location_id", "child_of", UBICACION_INVENTARIO],
-    ["location_dest_id", "child_of", UBICACION_INVENTARIO],
-  ]);
+  const lineas = await contar(s, "stock.move", [["picking_id", "=", pickingId], ...tocaAlcance(s)]);
   return lineas > 0;
 }
 
 /**
- * ¿La OC recibe en el Central? Alguna de sus recepciones (hechas o
- * pendientes, no canceladas) sale de él o entra a él, o alguna de sus
+ * ¿La OC recibe en el almacén de la sede? Alguna de sus recepciones (hechas
+ * o pendientes, no canceladas) sale de él o entra a él, o alguna de sus
  * líneas. Valencia también recibe en otros almacenes (MEE01, MEL01, ALMD1,
  * RMA): esas OC no se frenan.
  */
-export async function ocTocaCentral(poId: number): Promise<boolean> {
-  const n = await contar("stock.picking", [
-    ["purchase_id", "=", poId],
-    ["state", "!=", "cancel"],
-    "|",
-    ["location_id", "child_of", UBICACION_INVENTARIO],
-    ["location_dest_id", "child_of", UBICACION_INVENTARIO],
-  ]);
+export async function ocTocaAlmacen(s: SedeInventario, poId: number): Promise<boolean> {
+  const n = await contar(s, "stock.picking", [["purchase_id", "=", poId], ["state", "!=", "cancel"], ...tocaAlcance(s)]);
   if (n > 0) return true;
-  const lineas = await contar("stock.move", [
+  const lineas = await contar(s, "stock.move", [
     ["purchase_line_id.order_id", "=", poId],
     ["state", "!=", "cancel"],
-    "|",
-    ["location_id", "child_of", UBICACION_INVENTARIO],
-    ["location_dest_id", "child_of", UBICACION_INVENTARIO],
+    ...tocaAlcance(s),
   ]);
   return lineas > 0;
 }
@@ -400,13 +389,13 @@ export async function ocTocaCentral(poId: number): Promise<boolean> {
 /**
  * Sede de unos registros de inventario de Odoo (para el congelamiento de
  * los cambios del Agente IA). null si el modelo no tiene sede o no se puede
- * leer: quien pregunta lo trata como "puede ser del Central".
+ * leer: quien pregunta lo trata como "puede ser de una sede congelada".
  */
 export async function sedesDeRegistros(modelo: string, ids: number[]): Promise<Array<number | null> | null> {
   try {
     // Con las tres sedes: un registro de Caracas o Panamá se lee y pasa.
     const r = await callOdooRPCEstricto<any[]>(modelo, "read", [ids, ["company_id"]], {
-      context: { allowed_company_ids: [SEDE_INVENTARIO, 10, 7], active_test: false },
+      context: { allowed_company_ids: [9, 10, 7], active_test: false },
     });
     if (!Array.isArray(r) || r.length !== ids.length) return null;
     return r.map((x) => idDe(x.company_id));

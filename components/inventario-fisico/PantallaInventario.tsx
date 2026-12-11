@@ -10,7 +10,7 @@ import { useToast } from "@/hooks/use-toast";
 import { ToastAction } from "@/components/ui/toast";
 import { Aviso, Pestanas } from "@/components/administracion/comunes";
 import type { Jornada, NotaUnidad } from "@/lib/inventario-fisico/datos";
-import { ESTADOS_CONGELAN, NOMBRE_SEDE_INVENTARIO, NOMBRE_UBICACION_INVENTARIO } from "@/lib/inventario-fisico/tipos";
+import { ESTADOS_CONGELAN, ETIQUETA_ESTADO, nombreAlmacen, sedeInventario, zonaSede } from "@/lib/inventario-fisico/tipos";
 import {
   Cargando,
   DialogoMotivo,
@@ -19,6 +19,7 @@ import {
   fechaHora,
   numero,
   pedir,
+  fijarZonaInventario,
   useInventarioEnVivo,
 } from "@/components/inventario-fisico/comunes";
 import { TabGrupos, TabRegistro, type DatosRegistro } from "@/components/inventario-fisico/Registro";
@@ -29,7 +30,7 @@ import { TabChat, type ResumenChat } from "@/components/inventario-fisico/Chat";
 import { TabResultado } from "@/components/inventario-fisico/Resultado";
 
 /**
- * Inventario físico del almacén Central de Valencia (quien dirige). Una
+ * Inventario físico del almacén principal de cada sede (quien dirige). Una
  * jornada abierta a la vez:
  * preparación (registro por QR, almacenistas, grupos, cómo se cuenta) →
  * chequeo y corte (foto de Odoo y reparto de los productos por marca) →
@@ -39,7 +40,10 @@ import { TabResultado } from "@/components/inventario-fisico/Resultado";
  * grupo con los teléfonos (pestaña «Chat»).
  */
 
-type Datos = { jornada: JornadaUI | null; historial: Jornada[]; yo: string };
+type SedeElegible = { company_id: number; abierta: { id: number; estado: Jornada["estado"]; es_prueba: boolean } | null };
+type Datos = { sede: number; sedes: SedeElegible[] | null; jornada: JornadaUI | null; historial: Jornada[]; yo: string };
+
+const CLAVE_SEDE = "inventario-fisico-sede";
 type Tab = "resultado" | "registro" | "grupos" | "unidades" | "chequeo" | "corte" | "monitor" | "chat" | "historial";
 
 const ETIQUETA_TAB: Record<Tab, string> = {
@@ -74,6 +78,19 @@ export default function PantallaInventario() {
   const [chat, setChat] = useState<ResumenChat | null>(null);
   const [tab, setTab] = useState<Tab | null>(null);
   const [verPasada, setVerPasada] = useState<Jornada | null>(null);
+  // Solo el SuperAdmin elige sede (el servidor ignora `sede` para los demás).
+  const [sedeElegida, setSedeElegida] = useState<number | null>(() => {
+    if (typeof window === "undefined") return null;
+    const n = Number(window.localStorage.getItem(CLAVE_SEDE));
+    return sedeInventario(n) ? n : null;
+  });
+  const elegirSede = (c: number) => {
+    window.localStorage.setItem(CLAVE_SEDE, String(c));
+    setVerPasada(null);
+    setTab(null);
+    setDatos(null);
+    setSedeElegida(c);
+  };
 
   const cargarRegistro = useCallback(async (id: number) => {
     setRegistro(await pedir<DatosRegistro>(`/api/inventario-fisico/registro?jornada=${id}`));
@@ -87,7 +104,7 @@ export default function PantallaInventario() {
 
   const cargar = useCallback(async () => {
     try {
-      const d = await pedir<Datos>("/api/inventario-fisico");
+      const d = await pedir<Datos>(`/api/inventario-fisico${sedeElegida ? `?sede=${sedeElegida}` : ""}`);
       if (d.jornada) {
         await Promise.all([cargarRegistro(d.jornada.id), cargarUnidades(d.jornada.id), cargarChat(d.jornada.id).catch(() => undefined)]);
       } else {
@@ -100,7 +117,7 @@ export default function PantallaInventario() {
     } catch (e: any) {
       setError(e?.message || "No se pudo cargar el inventario");
     }
-  }, [cargarRegistro, cargarUnidades, cargarChat]);
+  }, [cargarRegistro, cargarUnidades, cargarChat, sedeElegida]);
 
   useEffect(() => {
     void cargar();
@@ -162,6 +179,7 @@ export default function PantallaInventario() {
   if (!datos) {
     return error ? <Aviso tono="rojo">{error}</Aviso> : <Cargando />;
   }
+  fijarZonaInventario(zonaSede(datos.sede));
 
   if (verPasada) {
     return <VistaPasada jornada={verPasada} onVolver={() => setVerPasada(null)} />;
@@ -171,9 +189,9 @@ export default function PantallaInventario() {
   if (!j) {
     return (
       <div className="space-y-6">
-        <Titulo />
+        <Titulo datos={datos} onSede={elegirSede} />
         {error && <Aviso tono="rojo">{error}</Aviso>}
-        <NuevaJornada historial={datos.historial} onCreada={cargar} />
+        <NuevaJornada sede={datos.sede} historial={datos.historial} onCreada={cargar} />
         <ListaHistorial historial={datos.historial} onVer={setVerPasada} />
       </div>
     );
@@ -186,7 +204,7 @@ export default function PantallaInventario() {
 
   return (
     <div className="space-y-4">
-      <Titulo />
+      <Titulo datos={datos} onSede={elegirSede} />
       {error && <Aviso tono="rojo">{error} (se muestra lo último)</Aviso>}
       <CabeceraJornada jornada={j} onCambio={cargar} />
       {j.estado === "preparacion" && reg && <PasosPreparacion registro={registro!} onIr={setTab} actual={actual} />}
@@ -223,16 +241,43 @@ export default function PantallaInventario() {
   );
 }
 
-function Titulo() {
+function Titulo({ datos, onSede }: { datos: Datos; onSede: (c: number) => void }) {
+  const sede = sedeInventario(datos.sede);
   return (
-    <div>
-      <h1 className="text-2xl font-bold flex items-center gap-2">
-        <ClipboardList className="h-6 w-6 text-blue-600" /> Inventario físico
-      </h1>
-      <p className="text-sm text-gray-600">
-        {NOMBRE_SEDE_INVENTARIO} · almacén Central ({NOMBRE_UBICACION_INVENTARIO} y su Entrada). Mal Estado, Exhibición, Consumo Interno,
-        Demo y RMA no se cuentan.
-      </p>
+    <div className="space-y-3">
+      <div>
+        <h1 className="text-2xl font-bold flex items-center gap-2">
+          <ClipboardList className="h-6 w-6 text-blue-600" /> Inventario físico · {sede?.nombre}
+        </h1>
+        <p className="text-sm text-gray-600">
+          Almacén {sede?.almacen} ({sede?.lugar}). Los demás almacenes de la sede (Mal Estado, Exhibición, Consumo Interno, Demo,
+          RMA…) no se cuentan.
+        </p>
+      </div>
+      {datos.sedes && datos.sedes.length > 1 && (
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Sede">
+          {datos.sedes.map((s) => {
+            const activa = s.company_id === datos.sede;
+            return (
+              <button
+                key={s.company_id}
+                type="button"
+                role="tab"
+                aria-selected={activa}
+                onClick={() => !activa && onSede(s.company_id)}
+                className={`rounded-lg border px-3 py-2 text-left text-sm transition ${
+                  activa ? "border-blue-600 bg-blue-50 text-blue-900" : "border-gray-200 bg-white hover:bg-gray-50"
+                }`}
+              >
+                <span className="block font-semibold">{sedeInventario(s.company_id)?.nombre}</span>
+                <span className="block text-xs text-gray-600">
+                  {s.abierta ? `${ETIQUETA_ESTADO[s.abierta.estado]}${s.abierta.es_prueba ? " · práctica" : ""}` : "Sin jornada abierta"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
@@ -280,6 +325,8 @@ function PasosPreparacion({ registro, actual, onIr }: { registro: DatosRegistro;
 // ─── Cabecera de la jornada abierta ──────────────────────────────────────
 
 function CabeceraJornada({ jornada: j, onCambio }: { jornada: JornadaUI; onCambio: () => Promise<void> | void }) {
+  const almacenJ = sedeInventario(j.company_id)?.almacen ?? "Almacén";
+  const elAlmacen = `el ${nombreAlmacen(j.company_id)}`;
   const { toast } = useToast();
   const [dialogo, setDialogo] = useState<null | "cancelar" | "reabrir" | "terminar" | "cerrar" | "congelar" | "descongelar" | "editar">(null);
   const congelable = ESTADOS_CONGELAN.includes(j.estado) && !j.es_prueba;
@@ -306,11 +353,11 @@ function CabeceraJornada({ jornada: j, onCambio }: { jornada: JornadaUI; onCambi
               {congelable &&
                 (j.congelar ? (
                   <span className="text-xs rounded-full border border-blue-300 bg-blue-50 px-2 py-0.5 text-blue-800 inline-flex items-center gap-1">
-                    <Lock className="h-3 w-3" /> Central congelado
+                    <Lock className="h-3 w-3" /> {almacenJ} congelado
                   </span>
                 ) : (
                   <span className="text-xs rounded-full border border-red-300 bg-red-50 px-2 py-0.5 text-red-700 inline-flex items-center gap-1">
-                    <LockOpen className="h-3 w-3" /> Central sin congelar
+                    <LockOpen className="h-3 w-3" /> {almacenJ} sin congelar
                   </span>
                 ))}
             </div>
@@ -369,7 +416,7 @@ function CabeceraJornada({ jornada: j, onCambio }: { jornada: JornadaUI; onCambi
         {j.estado === "preparacion" && j.corte_error && <Aviso tono="rojo">El último corte falló: {j.corte_error}</Aviso>}
         {j.estado === "preparacion" && !j.es_prueba && (
           <Aviso tono="azul">
-            Al hacer el corte, el panel deja de cargar recepciones en Odoo y de validar despachos que toquen el Central hasta cerrar el
+            Al hacer el corte, el panel deja de cargar recepciones en Odoo y de validar despachos que toquen {elAlmacen} hasta cerrar el
             inventario. Avisa a Compras, Almacén y Seguridad antes.
           </Aviso>
         )}
@@ -402,7 +449,7 @@ function CabeceraJornada({ jornada: j, onCambio }: { jornada: JornadaUI; onCambi
         descripcion={
           j.estado === "preparacion"
             ? "Se descarta lo preparado y los teléfonos dejan de servir. Queda en el historial."
-            : "Lo contado queda guardado en el historial pero la jornada no sigue: los teléfonos dejan de servir y el Central se descongela."
+            : `Lo contado queda guardado en el historial pero la jornada no sigue: los teléfonos dejan de servir y ${elAlmacen} se descongela.`
         }
         accion="Cancelar la jornada"
         peligro
@@ -439,7 +486,7 @@ function CabeceraJornada({ jornada: j, onCambio }: { jornada: JornadaUI; onCambi
         descripcion={
           j.es_prueba
             ? "Termina la práctica (no cambia nada en Odoo). Después se puede abrir otra jornada, copiando las notas de cómo se cuenta."
-            : "Termina el inventario: no cambia nada en Odoo y el Central se descongela. El resumen y el inventario final quedan en «Jornadas anteriores» y se pueden bajar en Excel."
+            : `Termina el inventario: no cambia nada en Odoo y ${elAlmacen} se descongela. El resumen y el inventario final quedan en «Jornadas anteriores» y se pueden bajar en Excel.`
         }
         accion={j.es_prueba ? "Cerrar la práctica" : "Cerrar el inventario"}
         sinMotivo
@@ -448,20 +495,20 @@ function CabeceraJornada({ jornada: j, onCambio }: { jornada: JornadaUI; onCambi
       />
       <DialogoMotivo
         abierto={dialogo === "descongelar"}
-        titulo="¿Descongelar el Central?"
-        descripcion="El panel vuelve a cargar recepciones y validar despachos del Central. Lo que se mueva desde ahora cambia lo que dice Odoo contra lo contado: anótalo para el resultado."
+        titulo={`¿Descongelar ${elAlmacen}?`}
+        descripcion={`El panel vuelve a cargar recepciones y validar despachos del ${nombreAlmacen(j.company_id)}. Lo que se mueva desde ahora cambia lo que dice Odoo contra lo contado: anótalo para el resultado.`}
         accion="Descongelar"
         peligro
         onCerrar={() => setDialogo(null)}
-        onConfirmar={(motivo) => accion({ accion: "congelar", congelar: false, motivo }, "Central descongelado")}
+        onConfirmar={(motivo) => accion({ accion: "congelar", congelar: false, motivo }, `${almacenJ} descongelado`)}
       />
       <DialogoMotivo
         abierto={dialogo === "congelar"}
-        titulo="¿Volver a congelar el Central?"
-        descripcion="El panel deja otra vez de cargar recepciones y validar despachos que toquen el Central."
+        titulo={`¿Volver a congelar ${elAlmacen}?`}
+        descripcion={`El panel deja otra vez de cargar recepciones y validar despachos que toquen ${elAlmacen}.`}
         accion="Congelar"
         onCerrar={() => setDialogo(null)}
-        onConfirmar={(motivo) => accion({ accion: "congelar", congelar: true, motivo }, "Central congelado")}
+        onConfirmar={(motivo) => accion({ accion: "congelar", congelar: true, motivo }, `${almacenJ} congelado`)}
       />
       <EditarJornada abierto={dialogo === "editar"} jornada={j} onCerrar={() => setDialogo(null)} onGuardado={onCambio} />
     </Card>
@@ -518,7 +565,8 @@ function EditarJornada({
 
 // ─── Sin jornada abierta ─────────────────────────────────────────────────
 
-function NuevaJornada({ historial, onCreada }: { historial: Jornada[]; onCreada: () => Promise<void> | void }) {
+function NuevaJornada({ sede, historial, onCreada }: { sede: number; historial: Jornada[]; onCreada: () => Promise<void> | void }) {
+  const elAlmacen = `el ${nombreAlmacen(sede)}`;
   const { toast } = useToast();
   const hoy = new Date().toLocaleDateString("es-VE", { month: "long", year: "numeric", timeZone: "America/Caracas" });
   const [nombre, setNombre] = useState(`Inventario ${hoy}`);
@@ -536,7 +584,7 @@ function NuevaJornada({ historial, onCreada }: { historial: Jornada[]; onCreada:
     try {
       await pedir("/api/inventario-fisico", {
         method: "POST",
-        json: { accion: "crear", nombre, es_prueba: tipo === "practica", notas, ...(copiarDe ? { copiar_de: Number(copiarDe) } : {}) },
+        json: { accion: "crear", sede, nombre, es_prueba: tipo === "practica", notas, ...(copiarDe ? { copiar_de: Number(copiarDe) } : {}) },
       });
       toast({ title: "Jornada creada" });
       await onCreada();
@@ -568,7 +616,7 @@ function NuevaJornada({ historial, onCreada }: { historial: Jornada[]; onCreada:
             className={`rounded-xl border-2 p-3 text-left ${tipo === "practica" ? "border-amber-500 bg-amber-50" : "border-slate-200"}`}
           >
             <p className="font-semibold">Práctica</p>
-            <p className="text-xs text-gray-600">Para ensayar con la gente. No congela el Central ni cambia nada en Odoo.</p>
+            <p className="text-xs text-gray-600">Para ensayar con la gente. No congela {elAlmacen} ni cambia nada en Odoo.</p>
           </button>
           <button
             onClick={() => setTipo("real")}
@@ -576,7 +624,7 @@ function NuevaJornada({ historial, onCreada }: { historial: Jornada[]; onCreada:
           >
             <p className="font-semibold">Inventario real</p>
             <p className="text-xs text-gray-600">
-              Desde el corte el panel congela los movimientos del Central (recepciones y despachos) hasta cerrar.
+              Desde el corte el panel congela los movimientos del {nombreAlmacen(sede)} (recepciones y despachos) hasta cerrar.
             </p>
           </button>
         </div>

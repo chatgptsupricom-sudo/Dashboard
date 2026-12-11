@@ -2,12 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireRoles, requireSession } from "@/lib/auth/roles";
 import {
   CABECERA_TELEFONO,
+  ORDEN_SEDES_INVENTARIO,
   ROLES_ADMIN_INVENTARIO,
-  SEDE_INVENTARIO,
   esDesarrolladorInventario,
   seccionEnDesarrollo,
+  sedeInventario,
 } from "@/lib/inventario-fisico/tipos";
-import { ErrorInventario, asegurarTablas } from "@/lib/inventario-fisico/datos";
+import { ErrorInventario, asegurarTablas, leerJornada, type Jornada } from "@/lib/inventario-fisico/datos";
 import { contextoTelefono, esContexto, type ContextoTelefono } from "@/lib/inventario-fisico/registro";
 import { aplicarLimites, limitar, respuesta429 } from "@/lib/servicio-tecnico/limites";
 
@@ -15,22 +16,50 @@ import { aplicarLimites, limitar, respuesta429 } from "@/lib/servicio-tecnico/li
  * Quién entra al inventario físico. Las APIs no pasan por el guard del
  * middleware: cada ruta llama a uno de estos.
  *
- * - Quien dirige (`requireSupervisor`): SuperAdmin y Gerente de Operaciones
- *   de Valencia. Arma la jornada, el registro y los grupos, hace el corte y
- *   ve el monitor. Un usuario de otra sede no entra aunque tenga el rol.
+ * - Quien dirige (`requireSupervisor`): SuperAdmin (las tres sedes) y el
+ *   Gerente de Operaciones de Valencia, Caracas o Panamá (solo la suya, por
+ *   su `cids`). Arma la jornada, el registro y los grupos, hace el corte y ve
+ *   el monitor. Cada ruta que recibe una jornada la pide con
+ *   `jornadaDeSesion`: la de otra sede responde 404, como si no existiera.
  * - El teléfono (`requireTelefono`): no tiene usuario del panel. Entra con la
  *   llave que recibió al escanear el QR (cabecera `x-inventario-telefono`).
  *
- * Mientras la sección se desarrolla (`CORREOS_EN_DESARROLLO` de tipos.ts) no
- * cuenta nada de lo de arriba: entran solo esos correos, a todo, con
- * cualquier rol o sede, y los demás reciben 403.
+ * Mientras la sección se desarrolla (`CORREOS_EN_DESARROLLO` de tipos.ts)
+ * entran solo esos correos, con cualquier rol, y los demás reciben 403; la
+ * sede se respeta igual (SuperAdmin o sin sede del inventario = las tres; si
+ * no, la de su `cids`), así se prueba como lo verá cada gerente.
  */
 
-export type Sesion = { payload: any; por: string; rol: string };
+export type Sesion = {
+  payload: any;
+  por: string;
+  rol: string;
+  /** Sedes (company_id) cuyas jornadas ve y maneja. */
+  sedes: number[];
+  /** Elige sede en la pantalla (SuperAdmin). */
+  eligeSede: boolean;
+};
+
+function rolDe(payload: any): string {
+  return String(payload?.role || "").toLowerCase().trim();
+}
 
 function deSede(payload: any): boolean {
-  const rol = String(payload?.role || "").toLowerCase().trim();
-  return rol === "superadmin" || Number(payload?.cids) === SEDE_INVENTARIO;
+  return rolDe(payload) === "superadmin" || !!sedeInventario(payload?.cids);
+}
+
+/** Las sedes que ve: el SuperAdmin todas; los demás la de su `cids`. */
+function sedesDe(payload: any, desarrollo: boolean): { sedes: number[]; eligeSede: boolean } {
+  const todas = [...ORDEN_SEDES_INVENTARIO] as number[];
+  if (rolDe(payload) === "superadmin") return { sedes: todas, eligeSede: true };
+  const propia = sedeInventario(payload?.cids);
+  if (propia) return { sedes: [propia.company_id], eligeSede: false };
+  // Solo llega aquí quien desarrolla la sección con un usuario sin sede.
+  return desarrollo ? { sedes: todas, eligeSede: true } : { sedes: [], eligeSede: false };
+}
+
+function sesionDe(payload: any, desarrollo: boolean): Sesion {
+  return { payload, por: quien(payload), rol: rolDe(payload), ...sedesDe(payload, desarrollo) };
 }
 
 function quien(payload: any): string {
@@ -47,22 +76,45 @@ async function exigir(request: NextRequest, roles: string[]): Promise<{ sesion?:
       return { error: NextResponse.json({ error: "Permisos insuficientes" }, { status: 403 }) };
     }
     await asegurarTablas();
-    return {
-      sesion: { payload: auth.payload, por: quien(auth.payload), rol: String(auth.payload?.role || "").toLowerCase().trim() },
-    };
+    return { sesion: sesionDe(auth.payload, true) };
   }
   const auth = await requireRoles(request, roles);
   if (auth.error) return { error: auth.error };
   if (!deSede(auth.payload)) {
-    return { error: NextResponse.json({ error: "El inventario físico es de Valencia" }, { status: 403 }) };
+    return {
+      error: NextResponse.json({ error: "El inventario físico es de Valencia, Caracas y Panamá: tu usuario no tiene sede" }, { status: 403 }),
+    };
   }
   await asegurarTablas();
-  return {
-    sesion: { payload: auth.payload, por: quien(auth.payload), rol: String(auth.payload?.role || "").toLowerCase().trim() },
-  };
+  return { sesion: sesionDe(auth.payload, false) };
 }
 
 export const requireSupervisor = (request: NextRequest) => exigir(request, ROLES_ADMIN_INVENTARIO);
+
+export function veSede(sesion: Sesion, companyId: unknown): boolean {
+  return sesion.sedes.includes(Number(companyId));
+}
+
+/**
+ * La jornada, si es de una sede que la sesión ve. La de otra sede responde
+ * 404 igual que una que no existe (no se dice que hay otra).
+ */
+export async function jornadaDeSesion(sesion: Sesion, id: number): Promise<Jornada> {
+  const j = await leerJornada(id);
+  if (!j || !veSede(sesion, j.company_id)) throw new ErrorInventario("La jornada no existe", 404);
+  return j;
+}
+
+/**
+ * La sede pedida (`?sede=` o `{sede}`): quien elige puede pedir cualquiera
+ * de las suyas; los demás siempre trabajan en la suya.
+ */
+export function sedePedida(sesion: Sesion, pedida: unknown): number {
+  const n = Number(pedida);
+  if (sesion.eligeSede && sesion.sedes.includes(n)) return n;
+  if (!sesion.sedes.length) throw new ErrorInventario("Tu usuario no tiene sede del inventario", 403);
+  return sesion.sedes[0];
+}
 
 /**
  * Límite por IP de las rutas del teléfono. Generoso: todos los teléfonos del

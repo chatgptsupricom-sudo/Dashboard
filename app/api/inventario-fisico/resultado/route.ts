@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { idValido, requireSupervisor, respuestaError } from "@/lib/inventario-fisico/acceso";
+import { idValido, jornadaDeSesion, requireSupervisor, respuestaError } from "@/lib/inventario-fisico/acceso";
 import { ErrorInventario, leerJornada } from "@/lib/inventario-fisico/datos";
 import { movidosDurante, resultadoFinal } from "@/lib/inventario-fisico/resultado";
 
@@ -20,6 +20,7 @@ export async function GET(request: NextRequest) {
   try {
     const jornada = idValido(params.get("jornada"));
     if (!jornada) throw new ErrorInventario("Falta la jornada");
+    await jornadaDeSesion(sesion!, jornada);
     if (params.get("movidos") === "1") {
       const j = await leerJornada(jornada);
       if (!j) throw new ErrorInventario("La jornada no existe", 404);
@@ -32,7 +33,9 @@ export async function GET(request: NextRequest) {
     }
     const r = await resultadoFinal(jornada, sesion!.rol === "superadmin", sesion!.por);
     if (!r) throw new ErrorInventario("La jornada no existe", 404);
-    return NextResponse.json(r);
+    // La llave del QR no sale de la ruta del registro.
+    const { registro_token: _llave, ...jornadaSinLlave } = r.jornada;
+    return NextResponse.json({ ...r, jornada: jornadaSinLlave });
   } catch (e) {
     return respuestaError(e, "GET resultado");
   }
