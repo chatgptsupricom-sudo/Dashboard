@@ -3,8 +3,11 @@
  *
  * Diseño de la directora de RRHH (oct-2026), sobre el flujograma de
  * captación, reclutamiento y selección (`ejemploReclutamiento` de
- * lib/flujogramas/tipos.ts). Cuatro bloques: datos de la vacante
- * (requisición), datos del candidato, seguimiento de fases y cierre. Una
+ * lib/flujogramas/tipos.ts). Bloques: datos de la vacante (requisición),
+ * datos del candidato, los cinco pasos de selección (dic-2026: filtrado
+ * inicial, preselección de conducta, sondeo, entrevista formal de RRHH y
+ * entrevista técnica de área; en cada uno Elegible / No elegible con motivo),
+ * Contratables (referencias, terna, oferta, exámenes) y cierre. Una
  * requisición tiene varios candidatos; la matriz es una fila por candidato.
  *
  * Todo lo de aquí es puro (sin base): lo usan la API para validar y la
@@ -52,18 +55,28 @@ export const META_DIAS_DEFECTO = 30;
 export type Tono = "verde" | "rojo" | "ambar" | "azul" | "gris";
 export type Opcion = { valor: string; etiqueta: string; tono: Tono };
 
+/*
+ * Los cinco pasos (dic-2026, como los explicó RRHH): en cada uno el candidato
+ * queda Elegible (sigue al próximo) o No elegible (con el motivo). Los valores
+ * guardados de antes se quedan como estaban (cumple, apto, favorable…): solo
+ * cambia lo que dice la pantalla, así no hay que migrar nada.
+ */
+const ELEGIBLE: Opcion[] = [
+  { valor: "elegible", etiqueta: "Elegible", tono: "verde" },
+  { valor: "no_elegible", etiqueta: "No elegible", tono: "rojo" },
+];
 const SONDEO: Opcion[] = [
-  { valor: "cumple", etiqueta: "Cumple", tono: "verde" },
-  { valor: "no_cumple", etiqueta: "No cumple", tono: "rojo" },
+  { valor: "cumple", etiqueta: "Elegible", tono: "verde" },
+  { valor: "no_cumple", etiqueta: "No elegible", tono: "rojo" },
   { valor: "pendiente", etiqueta: "Pendiente", tono: "ambar" },
 ];
 const APTO: Opcion[] = [
-  { valor: "apto", etiqueta: "Apto", tono: "verde" },
-  { valor: "no_apto", etiqueta: "No apto", tono: "rojo" },
+  { valor: "apto", etiqueta: "Elegible", tono: "verde" },
+  { valor: "no_apto", etiqueta: "No elegible", tono: "rojo" },
 ];
 const FAVORABLE: Opcion[] = [
-  { valor: "favorable", etiqueta: "Favorable", tono: "verde" },
-  { valor: "no_favorable", etiqueta: "No favorable", tono: "rojo" },
+  { valor: "favorable", etiqueta: "Elegible", tono: "verde" },
+  { valor: "no_favorable", etiqueta: "No elegible", tono: "rojo" },
 ];
 const REFERENCIAS: Opcion[] = [
   { valor: "verificado", etiqueta: "Verificado (OK)", tono: "verde" },
@@ -83,10 +96,11 @@ const EXAMENES: Opcion[] = [
   { valor: "apto_restricciones", etiqueta: "Apto con restricciones", tono: "ambar" },
   { valor: "no_apto", etiqueta: "No apto", tono: "rojo" },
 ];
+/** «descalificado» es el No elegible (el valor guardado de antes). */
 export const ESTATUS_FINAL: Opcion[] = [
   { valor: "en_proceso", etiqueta: "En proceso", tono: "azul" },
   { valor: "contratado", etiqueta: "Contratado", tono: "verde" },
-  { valor: "descalificado", etiqueta: "Descalificado", tono: "rojo" },
+  { valor: "descalificado", etiqueta: "No elegible", tono: "rojo" },
   { valor: "banco_elegibles", etiqueta: "Banco de elegibles", tono: "ambar" },
 ];
 /** "Cubierta" no se guarda: sale de los contratados (ver estadoRequisicion). */
@@ -96,12 +110,13 @@ export const ESTADOS_REQUISICION: Opcion[] = [
   { valor: "cancelada", etiqueta: "Cancelada", tono: "gris" },
 ];
 
-export type Bloque = "vacante" | "candidato" | "fases" | "cierre";
+export type Bloque = "vacante" | "candidato" | "pasos" | "contratables" | "cierre";
 export const BLOQUES: { clave: Bloque; titulo: string }[] = [
   { clave: "vacante", titulo: "1. Aspectos básicos de la vacante" },
   { clave: "candidato", titulo: "2. Aspectos básicos del candidato" },
-  { clave: "fases", titulo: "3. Seguimiento de fases (flujograma)" },
-  { clave: "cierre", titulo: "4. Cierre y control" },
+  { clave: "pasos", titulo: "3. Pasos de selección (Elegible / No elegible)" },
+  { clave: "contratables", titulo: "4. Contratables" },
+  { clave: "cierre", titulo: "5. Cierre y control" },
 ];
 
 export type Requisicion = {
@@ -126,6 +141,7 @@ export type Candidato = {
   telefono: string;
   correo: string;
   fuente: string;
+  filtrado: string | null;
   sondeo: string | null;
   entrevista_rrhh_fecha: string | null;
   entrevista_rrhh: string | null;
@@ -134,6 +150,7 @@ export type Candidato = {
   entrevista_tecnica_fecha: string | null;
   entrevista_tecnica: string | null;
   entrevista_tecnica_concepto: string;
+  motivo_no_elegible: string;
   referencias: string | null;
   referencias_nota: string;
   terna: string | null;
@@ -166,20 +183,22 @@ export const CAMPOS_CANDIDATO: CampoCandidato[] = [
   { clave: "telefono", etiqueta: "Teléfono", bloque: "candidato", tipo: "texto", max: 40, enMatriz: true, ayuda: "Ej.: 0414-1234567" },
   { clave: "correo", etiqueta: "Correo", bloque: "candidato", tipo: "texto", max: 160, enMatriz: true, ayuda: "Ej.: jose.rodriguez@gmail.com" },
   { clave: "fuente", etiqueta: "Fuente de reclutamiento", bloque: "candidato", tipo: "fuente", max: 60, enMatriz: true, ayuda: "Permite evaluar qué portal de empleo es más efectivo." },
-  { clave: "sondeo", etiqueta: "Sondeo telefónico", bloque: "fases", tipo: "opcion", opciones: SONDEO, enMatriz: true, ayuda: "Filtro inicial tras la preselección curricular." },
-  { clave: "entrevista_rrhh_fecha", etiqueta: "Entrevista RRHH (fecha)", bloque: "fases", tipo: "fecha", enMatriz: true, ayuda: "El día de la entrevista con RRHH." },
-  { clave: "entrevista_rrhh", etiqueta: "Entrevista RRHH", bloque: "fases", tipo: "opcion", opciones: APTO, enMatriz: true, ayuda: "Entrevista presencial u online." },
-  { clave: "evaluacion", etiqueta: "Evaluaciones / Test", bloque: "fases", tipo: "opcion", opciones: FAVORABLE, enMatriz: true, ayuda: "Resultado de los test proyectivos." },
-  { clave: "evaluacion_puntaje", etiqueta: "Puntuación / diagnóstico", bloque: "fases", tipo: "texto", max: 120, enMatriz: true, ayuda: "Resultado de los test. Ej.: 82/100, perfil analítico" },
-  { clave: "entrevista_tecnica_fecha", etiqueta: "Entrevista técnica (fecha)", bloque: "fases", tipo: "fecha", enMatriz: true, ayuda: "El día de la entrevista con el jefe del área (también la puede anotar él desde su solicitud)." },
-  { clave: "entrevista_tecnica", etiqueta: "Entrevista técnica", bloque: "fases", tipo: "opcion", opciones: APTO, enMatriz: true, ayuda: "Validación de competencias con la unidad solicitante." },
-  { clave: "entrevista_tecnica_concepto", etiqueta: "Concepto del jefe inmediato", bloque: "fases", tipo: "textoLargo", max: 2000, ayuda: "Lo que opina el jefe del área. Ej.: Conoce bien la zona, le falta experiencia en cobranza" },
-  { clave: "referencias", etiqueta: "Chequeo de referencias", bloque: "fases", tipo: "opcion", opciones: REFERENCIAS, enMatriz: true, ayuda: "Referencias laborales y otros datos." },
-  { clave: "referencias_nota", etiqueta: "Observaciones de referencias", bloque: "fases", tipo: "textoLargo", max: 2000, ayuda: "Qué dijeron. Ej.: Ex jefe en Farmatodo: puntual, salió por reducción de personal" },
-  { clave: "terna", etiqueta: "Terna (top 3)", bloque: "fases", tipo: "opcion", opciones: TERNA, enMatriz: true, ayuda: "Si entra al grupo de los 3 finalistas." },
-  { clave: "oferta", etiqueta: "Oferta salarial", bloque: "fases", tipo: "opcion", opciones: OFERTA, enMatriz: true, ayuda: "Si aceptó la oferta, la está negociando o la rechazó." },
-  { clave: "examenes", etiqueta: "Exámenes médicos", bloque: "fases", tipo: "opcion", opciones: EXAMENES, enMatriz: true, ayuda: "Evaluaciones médicas pre-empleo." },
-  { clave: "estatus", etiqueta: "Estatus final", bloque: "cierre", tipo: "opcion", opciones: ESTATUS_FINAL, enMatriz: true, ayuda: "En proceso mientras avanza. Contratado pide la fecha de ingreso. Banco de elegibles = sirve para una vacante futura." },
+  { clave: "filtrado", etiqueta: "Paso 1 · Filtrado inicial", bloque: "pasos", tipo: "opcion", opciones: ELEGIBLE, enMatriz: true, ayuda: "Revisión del CV cuando se baja la data del portal." },
+  { clave: "evaluacion", etiqueta: "Paso 2 · Preselección de conducta", bloque: "pasos", tipo: "opcion", opciones: FAVORABLE, enMatriz: true, ayuda: "Resultado de la prueba psicotécnica." },
+  { clave: "evaluacion_puntaje", etiqueta: "Puntuación / diagnóstico", bloque: "pasos", tipo: "texto", max: 120, enMatriz: true, ayuda: "Resultado de la prueba psicotécnica. Ej.: 82/100, perfil analítico" },
+  { clave: "sondeo", etiqueta: "Paso 3 · Sondeo", bloque: "pasos", tipo: "opcion", opciones: SONDEO, enMatriz: true, ayuda: "Entrevista de RRHH por llamada: datos personales y laborales." },
+  { clave: "entrevista_rrhh_fecha", etiqueta: "Entrevista formal RRHH (fecha)", bloque: "pasos", tipo: "fecha", enMatriz: true, ayuda: "El día de la entrevista presencial con RRHH." },
+  { clave: "entrevista_rrhh", etiqueta: "Paso 4 · Entrevista formal RRHH", bloque: "pasos", tipo: "opcion", opciones: APTO, enMatriz: true, ayuda: "Como el sondeo, pero presencial y formal." },
+  { clave: "entrevista_tecnica_fecha", etiqueta: "Entrevista técnica (fecha)", bloque: "pasos", tipo: "fecha", enMatriz: true, ayuda: "El día de la entrevista con el jefe del área (también la puede anotar él desde su solicitud)." },
+  { clave: "entrevista_tecnica", etiqueta: "Paso 5 · Entrevista técnica de área", bloque: "pasos", tipo: "opcion", opciones: APTO, enMatriz: true, ayuda: "Preguntas técnicas o prueba técnica con la unidad solicitante." },
+  { clave: "entrevista_tecnica_concepto", etiqueta: "Concepto del jefe inmediato", bloque: "pasos", tipo: "textoLargo", max: 2000, ayuda: "Lo que opina el jefe del área. Ej.: Conoce bien la zona, le falta experiencia en cobranza" },
+  { clave: "motivo_no_elegible", etiqueta: "Motivo de no elegible", bloque: "pasos", tipo: "textoLargo", max: 2000, ayuda: "Obligatorio al marcar un paso como No elegible. Ej.: No tiene la experiencia en ventas que pide el cargo" },
+  { clave: "referencias", etiqueta: "Chequeo de referencias", bloque: "contratables", tipo: "opcion", opciones: REFERENCIAS, enMatriz: true, ayuda: "Referencias laborales y otros datos." },
+  { clave: "referencias_nota", etiqueta: "Observaciones de referencias", bloque: "contratables", tipo: "textoLargo", max: 2000, ayuda: "Qué dijeron. Ej.: Ex jefe en Farmatodo: puntual, salió por reducción de personal" },
+  { clave: "terna", etiqueta: "Terna (top 3)", bloque: "contratables", tipo: "opcion", opciones: TERNA, enMatriz: true, ayuda: "Si entra al grupo de los 3 finalistas." },
+  { clave: "oferta", etiqueta: "Oferta salarial", bloque: "contratables", tipo: "opcion", opciones: OFERTA, enMatriz: true, ayuda: "Si aceptó la oferta, la está negociando o la rechazó." },
+  { clave: "examenes", etiqueta: "Exámenes médicos", bloque: "contratables", tipo: "opcion", opciones: EXAMENES, enMatriz: true, ayuda: "Evaluaciones médicas pre-empleo." },
+  { clave: "estatus", etiqueta: "Estatus final", bloque: "cierre", tipo: "opcion", opciones: ESTATUS_FINAL, enMatriz: true, ayuda: "En proceso mientras avanza; pasa solo a No elegible al marcar un paso así. Contratado pide la fecha de ingreso. Banco de elegibles = sirve para una vacante futura." },
   { clave: "fecha_ingreso", etiqueta: "Fecha de ingreso", bloque: "cierre", tipo: "fecha", enMatriz: true, ayuda: "Fecha efectiva de contratación; detona el onboarding." },
   { clave: "notas", etiqueta: "Notas", bloque: "cierre", tipo: "textoLargo", max: 4000, ayuda: "Cualquier otro dato del proceso." },
 ];
@@ -191,57 +210,115 @@ export function opcion(campo: CampoCandidato | undefined, valor: string | null |
   return campo?.opciones?.find((o) => o.valor === valor) ?? null;
 }
 
-/* ------------------------------------------------------------------ fases */
+/* ------------------------------------------------------------------ pasos */
 
-type Fase = {
-  clave: string;
+export type Paso = {
+  numero: number;
+  /** Columna del candidato donde se anota el paso. */
+  clave: keyof Candidato & string;
   etiqueta: string;
-  /** null = todavía no se hizo; true = la pasó; false = se cayó ahí. */
-  resultado: (c: Candidato) => boolean | null;
+  /** Valores guardados que cuentan como Elegible y como No elegible. */
+  elegible: string[];
+  noElegible: string[];
 };
 
-/** El recorrido del candidato en el orden de la matriz. */
-export const FASES: Fase[] = [
-  { clave: "sondeo", etiqueta: "Sondeo telefónico", resultado: (c) => (c.sondeo === "cumple" ? true : c.sondeo === "no_cumple" ? false : null) },
-  { clave: "entrevista_rrhh", etiqueta: "Entrevista RRHH", resultado: (c) => (c.entrevista_rrhh ? c.entrevista_rrhh === "apto" : null) },
-  { clave: "evaluacion", etiqueta: "Evaluaciones", resultado: (c) => (c.evaluacion ? c.evaluacion === "favorable" : null) },
-  { clave: "entrevista_tecnica", etiqueta: "Entrevista técnica", resultado: (c) => (c.entrevista_tecnica ? c.entrevista_tecnica === "apto" : null) },
-  { clave: "referencias", etiqueta: "Referencias", resultado: (c) => (c.referencias ? true : null) },
-  { clave: "terna", etiqueta: "Terna", resultado: (c) => (c.terna ? c.terna === "si" : null) },
-  { clave: "oferta", etiqueta: "Oferta salarial", resultado: (c) => (c.oferta === "aceptada" ? true : c.oferta === "rechazada" ? false : null) },
-  { clave: "examenes", etiqueta: "Exámenes médicos", resultado: (c) => (c.examenes ? c.examenes !== "no_apto" : null) },
-  { clave: "ingreso", etiqueta: "Ingreso", resultado: (c) => (c.fecha_ingreso && c.estatus === "contratado" ? true : null) },
+/** Los cinco pasos, en orden. */
+export const PASOS: Paso[] = [
+  { numero: 1, clave: "filtrado", etiqueta: "Filtrado inicial", elegible: ["elegible"], noElegible: ["no_elegible"] },
+  { numero: 2, clave: "evaluacion", etiqueta: "Preselección de conducta", elegible: ["favorable"], noElegible: ["no_favorable"] },
+  { numero: 3, clave: "sondeo", etiqueta: "Sondeo", elegible: ["cumple"], noElegible: ["no_cumple"] },
+  { numero: 4, clave: "entrevista_rrhh", etiqueta: "Entrevista formal RRHH", elegible: ["apto"], noElegible: ["no_apto"] },
+  { numero: 5, clave: "entrevista_tecnica", etiqueta: "Entrevista técnica de área", elegible: ["apto"], noElegible: ["no_apto"] },
+];
+
+export const PASO_POR_CLAVE = new Map(PASOS.map((p) => [p.clave as string, p]));
+
+/** Compatibilidad: el embudo y el avance que ve el gerente cuentan los pasos. */
+export const FASES = PASOS;
+
+/** true = Elegible, false = No elegible, null = todavía no (o Pendiente). */
+export function resultadoPaso(p: Paso, c: Candidato): boolean | null {
+  const v = c[p.clave] as string | null;
+  if (v && p.elegible.includes(v)) return true;
+  if (v && p.noElegible.includes(v)) return false;
+  return null;
+}
+
+/** ¿Este cambio deja un paso en No elegible? */
+export const esNoElegible = (clave: string, valor: unknown) => !!PASO_POR_CLAVE.get(clave)?.noElegible.includes(String(valor));
+
+/**
+ * Resultado de cada paso. Un paso sin anotar cuenta como pasado si ya hay uno
+ * posterior anotado: los candidatos de antes no tienen el filtrado inicial y
+ * hacían la prueba psicotécnica después del sondeo.
+ */
+export function resultadosPasos(c: Candidato): (boolean | null)[] {
+  const rs = PASOS.map((p) => resultadoPaso(p, c));
+  let posterior = false;
+  for (let i = rs.length - 1; i >= 0; i--) {
+    if (rs[i] === null && posterior) rs[i] = true;
+    if (rs[i] !== null) posterior = true;
+  }
+  return rs;
+}
+
+/** En qué registro está el candidato. */
+export type Registro = "elegible" | "no_elegible" | "contratable" | "contratado" | "banco";
+
+export const REGISTROS: { valor: Registro; etiqueta: string; tono: Tono; ayuda: string }[] = [
+  { valor: "elegible", etiqueta: "Elegibles", tono: "azul", ayuda: "Pasaron los pasos que llevan y siguen en proceso." },
+  { valor: "no_elegible", etiqueta: "No elegibles", tono: "rojo", ayuda: "Quedaron fuera en algún paso, con el motivo." },
+  { valor: "contratable", etiqueta: "Contratables", tono: "verde", ayuda: "Pasaron los cinco pasos: referencias, oferta y exámenes antes de contratar." },
+  { valor: "contratado", etiqueta: "Contratados", tono: "verde", ayuda: "Con fecha de ingreso." },
+  { valor: "banco", etiqueta: "Banco de elegibles", tono: "ambar", ayuda: "Sirven para una vacante futura." },
 ];
 
 export type Situacion = {
   texto: string;
   tono: Tono;
-  /** Fases pasadas de FASES.length. */
+  registro: Registro;
+  /** Pasos pasados, de PASOS.length. */
   avance: number;
-  /** Se cayó en una fase pero el estatus final sigue "en proceso". */
-  porCerrar: boolean;
+  /** Dónde quedó fuera (paso o etapa de Contratables), si es No elegible. */
+  donde: string | null;
+  /** Lo que le falta a un Contratable antes de contratarlo. */
+  falta: string[];
 };
 
-/** Dónde está el candidato: la primera fase sin pasar, o dónde se cayó. */
+/** Dónde está el candidato: el paso que le toca, dónde quedó fuera, o Contratable. */
 export function situacion(c: Candidato): Situacion {
+  const rs = resultadosPasos(c);
   let avance = 0;
-  for (const f of FASES) {
-    const r = f.resultado(c);
-    if (r === true) {
-      avance++;
-      continue;
-    }
-    if (r === false) {
-      if (c.estatus === "en_proceso") return { texto: `No pasó: ${f.etiqueta}`, tono: "rojo", avance, porCerrar: true };
-      break;
-    }
-    break;
+  while (avance < rs.length && rs[avance] === true) avance++;
+  const base = { avance, falta: [] as string[] };
+
+  if (c.estatus === "contratado") return { ...base, texto: "Contratado", tono: "verde", registro: "contratado", donde: null };
+  if (c.estatus === "banco_elegibles") return { ...base, texto: "Banco de elegibles", tono: "ambar", registro: "banco", donde: null };
+
+  if (rs[avance] === false) {
+    const p = PASOS[avance];
+    return { ...base, texto: `No elegible · Paso ${p.numero}`, tono: "rojo", registro: "no_elegible", donde: `Paso ${p.numero}: ${p.etiqueta}` };
   }
-  if (c.estatus === "contratado") return { texto: "Contratado", tono: "verde", avance, porCerrar: false };
-  if (c.estatus === "descalificado") return { texto: "Descalificado", tono: "rojo", avance, porCerrar: false };
-  if (c.estatus === "banco_elegibles") return { texto: "Banco de elegibles", tono: "ambar", avance, porCerrar: false };
-  const siguiente = FASES[avance];
-  return { texto: siguiente ? `En ${siguiente.etiqueta.toLowerCase()}` : "Listo para ingresar", tono: "azul", avance, porCerrar: false };
+  if (avance === PASOS.length) {
+    if (c.oferta === "rechazada") {
+      return { ...base, texto: "Rechazó la oferta", tono: "rojo", registro: "no_elegible", donde: "Contratables: oferta salarial" };
+    }
+    if (c.examenes === "no_apto") {
+      return { ...base, texto: "No apto en exámenes", tono: "rojo", registro: "no_elegible", donde: "Contratables: exámenes médicos" };
+    }
+  }
+  if (c.estatus === "descalificado") return { ...base, texto: "No elegible", tono: "rojo", registro: "no_elegible", donde: null };
+
+  if (avance === PASOS.length) {
+    const falta = [
+      !c.referencias && "referencias",
+      c.oferta !== "aceptada" && "oferta",
+      (!c.examenes || c.examenes === "no_apto") && "exámenes",
+    ].filter(Boolean) as string[];
+    return { ...base, falta, texto: "Contratable", tono: "verde", registro: "contratable", donde: null };
+  }
+  const p = PASOS[avance];
+  return { ...base, texto: `Elegible · en paso ${p.numero}`, tono: "azul", registro: "elegible", donde: null };
 }
 
 /* ----------------------------------------------------------------- tiempos */
@@ -305,7 +382,10 @@ export type Indicadores = {
   embudo: { etiqueta: string; cantidad: number }[];
   porFuente: { fuente: string; candidatos: number; terna: number; contratados: number; efectividad: number }[];
   porUnidad: { unidad: string; requisiciones: number; cubiertas: number; promedio: number | null }[];
-  porCerrar: number;
+  /** Candidatos en cada registro (Elegibles, No elegibles, Contratables…). */
+  porRegistro: Record<Registro, number>;
+  /** Dónde quedan fuera los No elegibles. */
+  noElegiblesPorPaso: { donde: string; cantidad: number }[];
 };
 
 const prom = (xs: number[]) => (xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null);
@@ -321,12 +401,20 @@ export function indicadores(reqs: Requisicion[], cands: Candidato[], hoy = hoyCa
     return d != null && d <= (r.meta_dias || META_DIAS_DEFECTO);
   });
 
-  // Embudo: cuántos llegaron a pasar cada fase (cada uno cuenta en todas las anteriores).
-  const avances = cs.map((c) => situacion(c).avance);
+  // Embudo: cuántos pasaron cada paso (cada uno cuenta en todos los anteriores).
+  const sits = cs.map((c) => situacion(c));
+  const avances = sits.map((s) => s.avance);
   const embudo = [
     { etiqueta: "Candidatos", cantidad: cs.length },
-    ...FASES.map((f, i) => ({ etiqueta: f.etiqueta, cantidad: avances.filter((a) => a > i).length })),
+    ...PASOS.map((p, i) => ({ etiqueta: `${p.numero}. ${p.etiqueta}`, cantidad: avances.filter((a) => a > i).length })),
+    { etiqueta: "Contratados", cantidad: cs.filter((c) => c.estatus === "contratado").length },
   ];
+  const porRegistro = Object.fromEntries(REGISTROS.map((r) => [r.valor, 0])) as Record<Registro, number>;
+  const dondes = new Map<string, number>();
+  for (const s of sits) {
+    porRegistro[s.registro]++;
+    if (s.registro === "no_elegible") dondes.set(s.donde ?? "Sin paso marcado", (dondes.get(s.donde ?? "Sin paso marcado") ?? 0) + 1);
+  }
 
   const fuentes = new Map<string, { candidatos: number; terna: number; contratados: number }>();
   for (const c of cs) {
@@ -372,6 +460,7 @@ export function indicadores(reqs: Requisicion[], cands: Candidato[], hoy = hoyCa
         };
       })
       .sort((a, b) => b.requisiciones - a.requisiciones),
-    porCerrar: cs.filter((c) => situacion(c).porCerrar).length,
+    porRegistro,
+    noElegiblesPorPaso: [...dondes.entries()].map(([donde, cantidad]) => ({ donde, cantidad })).sort((a, b) => a.donde.localeCompare(b.donde)),
   };
 }

@@ -3,7 +3,10 @@ import {
   CAMPOS_CANDIDATO,
   ESTADOS_REQUISICION,
   META_DIAS_DEFECTO,
+  PASOS,
   SEDES_SELECCION,
+  esNoElegible,
+  resultadoPaso,
   type Candidato,
   type Requisicion,
 } from "@/lib/seleccion/tipos";
@@ -46,6 +49,7 @@ function ensureTablas(): Promise<void> {
           telefono VARCHAR(40) NOT NULL DEFAULT '',
           correo VARCHAR(160) NOT NULL DEFAULT '',
           fuente VARCHAR(60) NOT NULL DEFAULT '',
+          filtrado VARCHAR(20) NULL,
           sondeo VARCHAR(20) NULL,
           entrevista_rrhh_fecha DATE NULL,
           entrevista_rrhh VARCHAR(20) NULL,
@@ -54,6 +58,7 @@ function ensureTablas(): Promise<void> {
           entrevista_tecnica_fecha DATE NULL,
           entrevista_tecnica VARCHAR(20) NULL,
           entrevista_tecnica_concepto TEXT NULL,
+          motivo_no_elegible TEXT NULL,
           referencias VARCHAR(20) NULL,
           referencias_nota TEXT NULL,
           terna VARCHAR(5) NULL,
@@ -80,6 +85,13 @@ function ensureTablas(): Promise<void> {
           KEY idx_candidato (candidato_id)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
+      // Los cinco pasos (dic-2026): el filtrado inicial y el motivo de No elegible.
+      const [cols] = await db.execute("SHOW COLUMNS FROM seleccion_candidatos");
+      const hay = new Set((cols as any[]).map((c) => c.Field));
+      if (!hay.has("filtrado")) await db.execute("ALTER TABLE seleccion_candidatos ADD COLUMN filtrado VARCHAR(20) NULL AFTER fuente");
+      if (!hay.has("motivo_no_elegible")) {
+        await db.execute("ALTER TABLE seleccion_candidatos ADD COLUMN motivo_no_elegible TEXT NULL AFTER entrevista_tecnica_concepto");
+      }
     })().catch((e) => {
       tablasListas = null;
       throw e;
@@ -104,8 +116,8 @@ const f = (col: string) => `DATE_FORMAT(${col}, '%Y-%m-%d') AS ${col}`;
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 
 const COLS_REQ = `id, codigo, ${f("fecha_recepcion")}, unidad_solicitante, cargo, sede, vacantes, meta_dias, estado, notas, created_by, created_at`;
-const COLS_CAND = `id, requisicion_id, nombre, telefono, correo, fuente, sondeo, ${f("entrevista_rrhh_fecha")}, entrevista_rrhh,
-  evaluacion, evaluacion_puntaje, ${f("entrevista_tecnica_fecha")}, entrevista_tecnica, entrevista_tecnica_concepto,
+const COLS_CAND = `id, requisicion_id, nombre, telefono, correo, fuente, filtrado, sondeo, ${f("entrevista_rrhh_fecha")}, entrevista_rrhh,
+  evaluacion, evaluacion_puntaje, ${f("entrevista_tecnica_fecha")}, entrevista_tecnica, entrevista_tecnica_concepto, motivo_no_elegible,
   referencias, referencias_nota, terna, oferta, examenes, estatus, ${f("fecha_ingreso")}, notas, updated_by, updated_at`;
 
 const aRequisicion = (r: any): Requisicion => ({
@@ -127,6 +139,7 @@ const aCandidato = (c: any): Candidato => ({
   ...c,
   evaluacion_puntaje: c.evaluacion_puntaje || "",
   entrevista_tecnica_concepto: c.entrevista_tecnica_concepto || "",
+  motivo_no_elegible: c.motivo_no_elegible || "",
   referencias_nota: c.referencias_nota || "",
   notas: c.notas || "",
   updated_at: iso(c.updated_at),
@@ -255,6 +268,31 @@ function revisarCierre(c: Record<string, any>) {
   }
 }
 
+/**
+ * Registro de No elegibles: marcar un paso como No elegible pide el motivo (si
+ * es la entrevista técnica y no lo escribieron, sirve el concepto del jefe) y
+ * pasa el estatus a No elegible; volverlo a Elegible lo regresa a En proceso.
+ * `cambios` se completa aquí con lo que haga falta.
+ */
+function reglaNoElegible(final: Record<string, any>, cambios: Record<string, string | null>) {
+  const tocoPaso = PASOS.some((p) => p.clave in cambios);
+  if (!tocoPaso) return;
+  const nuevoNoElegible = PASOS.some((p) => p.clave in cambios && esNoElegible(p.clave, cambios[p.clave]));
+  const algunNoElegible = PASOS.some((p) => resultadoPaso(p, final as any) === false);
+  if (nuevoNoElegible) {
+    if (!String(final.motivo_no_elegible ?? "").trim()) {
+      const concepto = String(final.entrevista_tecnica_concepto ?? "").trim();
+      const enTecnica = "entrevista_tecnica" in cambios && esNoElegible("entrevista_tecnica", cambios.entrevista_tecnica);
+      if (enTecnica && concepto) cambios.motivo_no_elegible = concepto.slice(0, 2000);
+      else if (enTecnica) throw new Error("Escribe en el concepto (o en el motivo) por qué no es elegible.");
+      else throw new Error("Escribe el motivo por el que no es elegible.");
+    }
+    if (final.estatus === "en_proceso" || !final.estatus) cambios.estatus = "descalificado";
+  } else if (!algunNoElegible && final.estatus === "descalificado" && !("estatus" in cambios)) {
+    cambios.estatus = "en_proceso";
+  }
+}
+
 export async function crearCandidato(b: any, por: string): Promise<number> {
   await ensureTablas();
   const requisicion_id = Number(b?.requisicion_id);
@@ -264,6 +302,7 @@ export async function crearCandidato(b: any, por: string): Promise<number> {
     const v = valorCampo(campo.clave, b?.[campo.clave]);
     if (v !== undefined) valores[campo.clave] = v;
   }
+  reglaNoElegible(valores, valores);
   revisarCierre(valores);
   const claves = Object.keys(valores);
   const [res] = await db.execute(
@@ -297,6 +336,7 @@ export async function editarCandidato(id: number, b: any, por: string): Promise<
     if (!(await requisicionExiste(Number(b.requisicion_id)))) throw new Error("La requisición no existe.");
     cambios.requisicion_id = String(Number(b.requisicion_id));
   }
+  reglaNoElegible({ ...actual, ...cambios }, cambios);
   revisarCierre({ ...actual, ...cambios });
 
   const claves = Object.keys(cambios);

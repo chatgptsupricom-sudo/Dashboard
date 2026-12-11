@@ -412,3 +412,50 @@ export function FormCandidato({
     </Dialog>
   );
 }
+
+/* ------------------------------------------------------- motivo No elegible */
+
+/** Pide el motivo al marcar un paso como No elegible desde la matriz. */
+export function MotivoNoElegible({
+  pendiente,
+  onCancelar,
+  onConfirmar,
+}: {
+  pendiente: { nombre: string; paso: string; motivo: string } | null;
+  onCancelar: () => void;
+  onConfirmar: (motivo: string) => void;
+}) {
+  const [motivo, setMotivo] = useState("");
+  useEffect(() => {
+    if (pendiente) setMotivo(pendiente.motivo);
+  }, [pendiente]);
+  return (
+    <Dialog open={!!pendiente} onOpenChange={(o) => !o && onCancelar()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>No elegible: {pendiente?.nombre}</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-slate-600">
+          Queda en el registro de No elegibles en <b>{pendiente?.paso}</b>. ¿Por qué?
+        </p>
+        <textarea
+          autoFocus
+          rows={3}
+          maxLength={2000}
+          className={inputCls}
+          value={motivo}
+          onChange={(e) => setMotivo(e.target.value)}
+          placeholder="Ej.: No tiene la experiencia en ventas que pide el cargo"
+        />
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={onCancelar}>
+            Cancelar
+          </Button>
+          <Button onClick={() => onConfirmar(motivo.trim())} disabled={!motivo.trim()}>
+            Guardar
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

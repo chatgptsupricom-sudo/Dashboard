@@ -2,7 +2,7 @@
 
 import {
   CAMPO_POR_CLAVE,
-  FASES,
+  PASOS,
   SEDES_SELECCION,
   opcion,
   situacion,
@@ -12,7 +12,7 @@ import {
   type Requisicion,
 } from "@/lib/seleccion/tipos";
 import { URGENCIAS, type OrigenSolicitud } from "@/lib/solicitudes-personal/tipos";
-import { AlertTriangle, Pencil, UserPlus } from "lucide-react";
+import { Pencil, UserPlus } from "lucide-react";
 import { CampoFecha, Dias, Pastilla, TONO, fechaCorta } from "./comunes";
 
 export type Grupo = { requisicion: Requisicion; estado: EstadoReq; candidatos: Candidato[] };
@@ -20,8 +20,9 @@ export type Grupo = { requisicion: Requisicion; estado: EstadoReq; candidatos: C
 const BANDAS = [
   { titulo: "1. Vacante", columnas: 4, cls: "bg-slate-700 text-white" },
   { titulo: "2. Candidato", columnas: 4, cls: "bg-blue-700 text-white" },
-  { titulo: "3. Seguimiento de fases (flujograma)", columnas: 11, cls: "bg-indigo-700 text-white" },
-  { titulo: "4. Cierre y control", columnas: 4, cls: "bg-emerald-700 text-white" },
+  { titulo: "3. Pasos de selección (Elegible / No elegible)", columnas: 8, cls: "bg-indigo-700 text-white" },
+  { titulo: "4. Contratables", columnas: 4, cls: "bg-teal-700 text-white" },
+  { titulo: "5. Cierre y control", columnas: 4, cls: "bg-emerald-700 text-white" },
 ];
 
 const COLUMNAS = [
@@ -33,13 +34,14 @@ const COLUMNAS = [
   "Teléfono",
   "Correo",
   "Fuente",
-  "Sondeo telefónico",
-  "Entrevista RRHH (fecha)",
-  "Calificación",
-  "Evaluaciones / test",
+  "1. Filtrado inicial",
+  "2. Preselección de conducta",
   "Puntuación",
-  "Entrevista técnica",
-  "Concepto",
+  "3. Sondeo",
+  "4. Entrevista formal RRHH",
+  "5. Entrevista técnica de área",
+  "Concepto del jefe",
+  "Motivo no elegible",
   "Referencias",
   "Terna (top 3)",
   "Oferta salarial",
@@ -231,12 +233,17 @@ export function Matriz({
                       {c.correo || "—"}
                     </td>
                     <td className={`${td} whitespace-nowrap border-r border-slate-200 text-xs text-slate-600`}>{c.fuente || "—"}</td>
-                    <td className={td}>{sel("sondeo")}</td>
-                    <td className={td}>{fecha("entrevista_rrhh_fecha")}</td>
-                    <td className={td}>{sel("entrevista_rrhh")}</td>
+                    <td className={td}>{sel("filtrado")}</td>
                     <td className={td}>{sel("evaluacion")}</td>
                     <td className={`${td} max-w-[120px] truncate text-xs text-slate-600`} title={c.evaluacion_puntaje}>
                       {c.evaluacion_puntaje || "—"}
+                    </td>
+                    <td className={td}>{sel("sondeo")}</td>
+                    <td className={td}>
+                      <div className="flex flex-col gap-1">
+                        {fecha("entrevista_rrhh_fecha")}
+                        {sel("entrevista_rrhh")}
+                      </div>
                     </td>
                     <td className={td}>
                       <div className="flex flex-col gap-1">
@@ -246,6 +253,12 @@ export function Matriz({
                     </td>
                     <td className={`${td} max-w-[160px] truncate text-xs text-slate-600`} title={c.entrevista_tecnica_concepto}>
                       {c.entrevista_tecnica_concepto || "—"}
+                    </td>
+                    <td
+                      className={`${td} max-w-[180px] truncate border-r border-slate-200 text-xs ${s.registro === "no_elegible" ? "text-red-700" : "text-slate-500"}`}
+                      title={c.motivo_no_elegible}
+                    >
+                      {c.motivo_no_elegible || "—"}
                     </td>
                     <td className={td}>{sel("referencias")}</td>
                     <td className={td}>{sel("terna")}</td>
@@ -259,12 +272,16 @@ export function Matriz({
                       )}
                     </td>
                     <td className={td}>
-                      <div className="flex items-center gap-1.5">
-                        {s.porCerrar && <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-red-500" aria-label="Falta cerrar el estatus final" />}
-                        <Pastilla tono={s.tono}>{s.texto}</Pastilla>
-                      </div>
-                      <div className="mt-1 h-1 w-24 overflow-hidden rounded-full bg-slate-100" title={`${s.avance} de ${FASES.length} fases`}>
-                        <div className="h-full rounded-full bg-indigo-500" style={{ width: `${(s.avance / FASES.length) * 100}%` }} />
+                      <Pastilla tono={s.tono}>{s.texto}</Pastilla>
+                      {s.donde && <div className="mt-0.5 whitespace-nowrap text-[11px] text-red-600">{s.donde}</div>}
+                      {s.registro === "contratable" && s.falta.length > 0 && (
+                        <div className="mt-0.5 whitespace-nowrap text-[11px] text-slate-500">Falta: {s.falta.join(", ")}</div>
+                      )}
+                      <div className="mt-1 h-1 w-24 overflow-hidden rounded-full bg-slate-100" title={`${s.avance} de ${PASOS.length} pasos`}>
+                        <div
+                          className={`h-full rounded-full ${s.registro === "no_elegible" ? "bg-red-400" : "bg-indigo-500"}`}
+                          style={{ width: `${(s.avance / PASOS.length) * 100}%` }}
+                        />
                       </div>
                     </td>
                   </tr>
