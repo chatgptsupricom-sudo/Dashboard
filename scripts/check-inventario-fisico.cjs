@@ -5,6 +5,8 @@ const fs = require("fs");
 const path = require("path");
 const ts = require("typescript");
 const assert = require("assert");
+// Pruebas que tienen que esperar (el Excel se escribe y se vuelve a leer).
+const pendientes = [];
 
 const fuente = fs.readFileSync(path.join(__dirname, "..", "lib/inventario-fisico/tipos.ts"), "utf8");
 const js = ts.transpileModule(fuente, {
@@ -778,8 +780,129 @@ t.CORREOS_EN_DESARROLLO.push(...enDesarrollo);
   const cancelada = a.htmlActa(datos({ jornada: jornada({ estado: "cancelada", cancelada_at: "2026-12-08T16:00:00.000Z", motivo_cancelacion: "Se fue la luz" }) }));
   assert.ok(cancelada.includes("INVENTARIO CANCELADO") && cancelada.includes("Se fue la luz"));
 
+  // ── Excel del resultado (lib/inventario-fisico/excel.ts)
+  const fuenteExcel = fs.readFileSync(path.join(__dirname, "..", "lib/inventario-fisico/excel.ts"), "utf8");
+  const jsExcel = ts.transpileModule(fuenteExcel, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true },
+  }).outputText;
+  const mx = { exports: {} };
+  new Function("require", "module", "exports", jsExcel)(
+    (r) => (r === "@/lib/inventario-fisico/tipos" ? t : r === "@/lib/inventario-fisico/acta" ? a : require(r)),
+    mx,
+    mx.exports,
+  );
+  const x = mx.exports;
+  const filasX = filas.map((f) => ({ ...f, categoria: f.product_id ? "Impresoras" : null }));
+  filasX.push({ ...fila({ codigo: "E5", nombre: "Sin terminar", product_id: 5, estado: "contando", odoo: null, resultado: null }), categoria: null });
+  filasX[1].marca = "Zeta";
+  filasX[2].marca = "Alfa";
+  const datosX = (extra = {}) => ({
+    jornada: jornada(),
+    resumen: t.resumenResultado(filasX),
+    filas: filasX,
+    participantes: [{ grupo: 1 }, { grupo: 1 }, { grupo: 2 }, { grupo: null }],
+    conCosto: false,
+    movidos: { 3: { neto: -4, entradas: 0, salidas: 4, movimientos: 1, referencias: ["CENT1/OUT/1"] } },
+    generada: { por: "Jefe Uno (jefe@x.com)", at: "2026-12-08T19:00:00.000Z" },
+    ...extra,
+  });
+
+  assert.strictEqual(x.estadoExcel(filasX[0]), "Igual que Odoo");
+  assert.strictEqual(x.estadoExcel(filasX[1]), "Sobra");
+  assert.strictEqual(x.estadoExcel(filasX[2]), "Falta");
+  assert.strictEqual(x.estadoExcel(filasX[4]), "Sin código");
+  assert.strictEqual(x.estadoExcel(filasX[5]), "Sin terminar");
+  assert.strictEqual(x.estadoExcel({ estado: "decidir", odoo: 1, resultado: null }), "Por decidir");
+  assert.strictEqual(x.quienConto(filasX[1]), "Grupo 1 · Ana / reconteo: Grupo 2 · Luis");
+  assert.strictEqual(x.quienConto(filasX[0]), "");
+  assert.strictEqual(
+    x.observacion(filasX[2], datosX().movidos[3], true),
+    "Incluye 3 dañadas. Se movió en Odoo durante el conteo: −4 (CENT1/OUT/1)",
+  );
+  assert.strictEqual(x.observacion(filasX[4], null, true), "Lo encontraron fuera de su lista. Sin costo en Odoo");
+  // Primero lo que falta y después lo que sobra (aunque lo que sobra valga más).
+  assert.deepStrictEqual(x.ordenDiferencias(filasX, true).map((f) => f.codigo), ["C3", "B2"]);
+  const masFaltas = [...filasX, { ...fila({ codigo: "F6", nombre: "Falta 1", product_id: 6, estado: "confirmado", odoo: 2, conteo: 1, reconteo: 1, resultado: 1 }), categoria: null }];
+  assert.deepStrictEqual(x.ordenDiferencias(masFaltas, false).map((f) => f.codigo), ["C3", "F6", "B2"]);
+
+  const plan = x.armarExcel(datosX());
+  assert.strictEqual(plan.archivo, "inventario-fisico-2026-12-08.xlsx");
+  assert.deepStrictEqual(plan.tablas.map((tb) => tb.nombre), ["Diferencias", "Inventario completo"]);
+  const [dif, inv] = plan.tablas;
+  const titulos = (tb) => tb.columnas.map((c) => c.titulo);
+  assert.deepStrictEqual(titulos(dif), ["Código", "Producto", "Marca", "Según Odoo", "Contado", "Diferencia", "Cómo se resolvió", "Quién contó", "Observación"]);
+  assert.ok(!titulos(inv).some((c) => /costo|valor/i.test(c)), "sin costo no hay columnas de plata");
+  assert.ok(titulos(inv).includes("Dañadas"), "hay dañadas: sale la columna");
+  assert.deepStrictEqual(dif.filas.map((f) => f[0]), ["C3", "B2"]);
+  assert.deepStrictEqual(dif.filas[0].slice(3, 6), [50, 42, -8]);
+  assert.strictEqual(dif.filas[0][6], "Decidido por Jefe Uno: Se vio la caja <rota>");
+  // Inventario completo: por marca (sin marca al final) y los sin código de últimos.
+  assert.deepStrictEqual(inv.filas.map((f) => f[0]), ["C3", "B2", "D4", "A1", "E5", "Sin código"]);
+  assert.deepStrictEqual(inv.filas.find((f) => f[0] === "E5").slice(4, 8), [null, null, null, "Sin terminar"]);
+  const textoResumen = JSON.stringify(plan.resumen);
+  assert.ok(textoResumen.includes("Productos contados") && textoResumen.includes("50 % de exactitud"), textoResumen);
+  assert.ok(textoResumen.includes("Productos sin terminar") && textoResumen.includes("Productos sin código (para revisar)"));
+  assert.ok(textoResumen.includes("1 con diferencia: revisar si la diferencia viene de ahí"));
+  assert.ok(textoResumen.includes("4 personas en 2 grupos"));
+  assert.ok(textoResumen.includes("Este inventario no modifica Odoo"));
+  assert.ok(!textoResumen.includes(".."), "sin puntos dobles");
+  assert.ok(!textoResumen.includes("@") && !JSON.stringify(plan.tablas).includes("@"), "el Excel no lleva correos");
+  assert.ok(!textoResumen.includes("Al costo") && !textoResumen.includes("BORRADOR"));
+
+  const conCostoX = x.armarExcel(datosX({ conCosto: true }));
+  assert.ok(JSON.stringify(conCostoX.resumen).includes("Al costo de Odoo (USD)"));
+  assert.ok(titulos(conCostoX.tablas[0]).includes("Valor de la diferencia (USD)"));
+  assert.strictEqual(conCostoX.tablas[0].filas[1][6], 100, "B2: sobra 1 a $100");
+  assert.deepStrictEqual(titulos(conCostoX.tablas[1]).slice(-2), ["Costo unitario (USD)", "Valor contado (USD)"]);
+
+  const sinLectura = JSON.stringify(x.armarExcel(datosX({ movidos: null })).resumen);
+  assert.ok(sinLectura.includes("No se pudo revisar"));
+  assert.ok(!JSON.stringify(x.armarExcel(datosX({ movidos: {} })).resumen).includes("Movidos en Odoo"), "nada movido: no se menciona");
+  const practica = x.armarExcel(datosX({ jornada: jornada({ estado: "revision", es_prueba: true }) }));
+  assert.strictEqual(practica.archivo, "inventario-fisico-2026-12-08-practica-borrador.xlsx");
+  assert.ok(JSON.stringify(practica.resumen).includes("PRÁCTICA") && JSON.stringify(practica.resumen).includes("BORRADOR"));
+  const todoIgual = x.armarExcel(datosX({ filas: [filasX[0]], resumen: t.resumenResultado([filasX[0]]) }));
+  assert.strictEqual(todoIgual.tablas[0].filas.length, 0);
+  assert.ok(todoIgual.tablas[0].vacia.includes("No hubo diferencias"));
+
+  // El archivo se escribe y se vuelve a leer con exceljs.
+  pendientes.push(
+    (async () => {
+      const ExcelJS = require("exceljs");
+      const buf = await x.libroExcel(x.armarExcel(datosX({ conCosto: true })));
+      const wb = new ExcelJS.Workbook();
+      await wb.xlsx.load(buf);
+      assert.deepStrictEqual(wb.worksheets.map((w) => w.name), ["Resumen", "Diferencias", "Inventario completo"]);
+      const hd = wb.getWorksheet("Diferencias");
+      assert.strictEqual(hd.getCell("A1").value, "Código");
+      assert.strictEqual(hd.getCell("A2").value, "C3");
+      assert.strictEqual(hd.getCell("F2").value, -8);
+      assert.ok(String(hd.getCell("F2").numFmt).startsWith("+"), "la diferencia lleva signo");
+      const hi = wb.getWorksheet("Inventario completo");
+      const igual = [...Array(hi.rowCount).keys()].map((i) => hi.getRow(i + 1)).find((r) => r.getCell(7).value === 0);
+      assert.ok(igual && igual.getCell(7).numFmt === "0", "una diferencia de 0 sale «0», sin signo");
+      assert.ok(hd.autoFilter, "la tabla tiene filtros");
+      assert.strictEqual(hd.views[0].state, "frozen", "el encabezado queda fijo");
+      const hr = wb.getWorksheet("Resumen");
+      assert.ok(String(hr.getCell("A1").value).startsWith("Inventario físico"));
+      const vacio = await x.libroExcel(todoIgual);
+      const wb2 = new ExcelJS.Workbook();
+      await wb2.xlsx.load(vacio);
+      assert.ok(String(wb2.getWorksheet("Diferencias").getCell("A2").value).includes("No hubo diferencias"));
+    })(),
+  );
+
+  const rutaExcel = fs.readFileSync(path.join(__dirname, "..", "app/api/inventario-fisico/resultado/excel/route.ts"), "utf8");
+  assert.ok(rutaExcel.includes("requireSupervisor"), "el Excel pide sesión de quien dirige");
+  assert.ok(/rol === "superadmin" && params\.get\("costo"\) === "1"/.test(rutaExcel), "los valores al costo, solo el SuperAdmin y si los pide");
+
   const ruta = fs.readFileSync(path.join(__dirname, "..", "app/api/inventario-fisico/resultado/route.ts"), "utf8");
   assert.ok(ruta.includes("movidosDurante"), "la ruta del resultado sirve lo movido en Odoo");
 }
 
-console.log("check-inventario-fisico: todo bien");
+Promise.all(pendientes)
+  .then(() => console.log("check-inventario-fisico: todo bien"))
+  .catch((e) => {
+    console.error(e);
+    process.exit(1);
+  });
