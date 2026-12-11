@@ -21,7 +21,7 @@ export async function GET(request: Request) {
         { status: 403 },
       );
     }
-    const userCompanyId = parseInt(payload.cids as string);
+    const userCompanyId = parseInt(String(payload.cids));
 
     const productos = await callOdooRPC<any[]>(
       "product.product",
@@ -53,7 +53,7 @@ export async function GET(request: Request) {
 
     const tmplIds = [
       ...new Set(
-        productos
+        productos!
           .map((p: any) =>
             Array.isArray(p.product_tmpl_id) ? p.product_tmpl_id[0] : null,
           )
@@ -71,9 +71,9 @@ export async function GET(request: Request) {
       },
     );
 
-    const tmplNameMap = new Map(templates.map((t: any) => [t.id, t.name]));
+    const tmplNameMap = new Map(templates!.map((t: any) => [t.id, t.name]));
 
-    productos.forEach((p: any) => {
+    productos!.forEach((p: any) => {
       const tmplId = Array.isArray(p.product_tmpl_id)
         ? p.product_tmpl_id[0]
         : null;

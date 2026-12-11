@@ -5,12 +5,13 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { ArrowLeft, Loader2, Save, Search, Wrench, X } from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, Loader2, Save, Search, Wrench, X } from "lucide-react";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { useAuthStore } from "@/lib/stores/auth.store";
-import { useSedeRma } from "@/components/rma/SedeRma";
+import { conSede, useSedeRma, useSedeRmaStore } from "@/components/rma/SedeRma";
+import { NOMBRES_SUCURSAL } from "@/lib/servicio-tecnico/sucursales";
 
 interface OdooProduct {
   id: number;
@@ -21,9 +22,51 @@ interface OdooProduct {
   model: string;
   list_price: number;
   type: string;
-  invoice_number: string;
   image: string;
 }
+
+/** Un producto de la factura, de GET /api/rma/factura. */
+interface ItemFacturaRma {
+  id: string;
+  producto_id: number | null;
+  codigo: string;
+  nombre: string;
+  marca: string;
+  categoria: string;
+  serial: string;
+  lleva_serial: boolean;
+  cantidad: number;
+  garantia: { estado: string; fecha_vencimiento: string | null } | null;
+  rma_case_number: string | null;
+}
+
+interface ResumenFactura {
+  numero: string;
+  fecha: string | null;
+  compania: string;
+}
+
+type ValidacionFactura =
+  | {
+      estado: "ok";
+      factura: ResumenFactura;
+      cliente: string;
+      origen: "odoo" | "smartbit";
+      items: ItemFacturaRma[];
+    }
+  | { estado: "no_encontrada"; sede: number }
+  | { estado: "ambiguo"; coincidencias: ResumenFactura[] }
+  | { estado: "error"; error: string };
+
+const GARANTIA: Record<string, { texto: string; clase: string }> = {
+  en_garantia: { texto: "En garantía", clase: "bg-emerald-50 text-emerald-700" },
+  vencida: { texto: "Garantía vencida", clase: "bg-amber-50 text-amber-700" },
+  vida_util: { texto: "Garantía de por vida", clase: "bg-sky-50 text-sky-700" },
+};
+
+const fechaCorta = (f: string | null) => (f ? f.slice(0, 10).split("-").reverse().join("/") : "");
+const mismoSerial = (a: string, b: string) =>
+  a.replace(/\s/g, "").toUpperCase() === b.replace(/\s/g, "").toUpperCase();
 
 export default function RmaNuevoPage() {
   const t = useTranslations("rma");
@@ -54,6 +97,11 @@ export default function RmaNuevoPage() {
   const [searchingProduct, setSearchingProduct] = useState(false);
   const [showDropdown, setShowDropdown] = useState(false);
   const [odooProductId, setOdooProductId] = useState<number | null>(null);
+  // Validación de la factura (Odoo y, antes del corte, Smartbit). No bloquea
+  // el guardado: RMA abre casos con el equipo en la mano.
+  const [validacion, setValidacion] = useState<ValidacionFactura | null>(null);
+  const [validando, setValidando] = useState(false);
+  const [itemElegido, setItemElegido] = useState<string | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const searchTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -113,24 +161,7 @@ export default function RmaNuevoPage() {
     setOdooProductId(product.id);
     setShowDropdown(false);
     setProductResults([]);
-
-    // If serial is already selected as yes, fetch invoice from Odoo
-    if (hasSerial === "yes") {
-      fetchInvoiceForProduct(product.id);
-    }
-  };
-
-  const fetchInvoiceForProduct = async (productId: number) => {
-    try {
-      const res = await fetch(`/api/rma/products?q=${encodeURIComponent(form.product_code)}&fetch_invoice=1`);
-      const data = await res.json();
-      const product = data.find((p: OdooProduct) => p.id === productId);
-      if (product?.invoice_number) {
-        setForm((prev) => ({ ...prev, invoice_number: product.invoice_number }));
-      }
-    } catch (error) {
-      console.error("Error fetching invoice:", error);
-    }
+    setItemElegido(null);
   };
 
   const handleClearProduct = () => {
@@ -140,15 +171,91 @@ export default function RmaNuevoPage() {
       hardware: "",
       brand: "",
       model: "",
-      invoice_number: "",
     }));
     setOdooProductId(null);
     setProductSearch("");
     setHasSerial(null);
+    setItemElegido(null);
   };
 
   const handleChange = (field: string, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
+    if (field === "invoice_number") {
+      setValidacion(null);
+      setItemElegido(null);
+    }
+  };
+
+  // Antes se llenaba sola con la última factura de Odoo que tuviera el
+  // producto (de cualquier cliente) y no se podía cambiar: una venta de
+  // Smartbit nunca salía. Ahora se escribe y se busca como en el portal.
+  const validarFactura = async (numero = form.invoice_number, sedeForzada: number | null = null) => {
+    const limpio = numero.trim();
+    if (!limpio) return;
+    setValidando(true);
+    try {
+      const res = await fetch(conSede(`/api/rma/factura?numero=${encodeURIComponent(limpio)}`, sedeForzada ?? sede));
+      const data = await res.json();
+      setValidacion(res.ok ? data : { estado: "error", error: data.error || "No se pudo buscar la factura." });
+    } catch {
+      setValidacion({ estado: "error", error: "No se pudo buscar la factura." });
+    } finally {
+      setValidando(false);
+    }
+  };
+
+  // Desde Buscar Factura («Crear caso»): /rma/nuevo?factura=&serial=&sede=&cliente=
+  // llena el formulario, busca la factura y elige el equipo de ese serial.
+  const setSedeRma = useSedeRmaStore((s) => s.setCompanyId);
+  const serialPendiente = useRef("");
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const factura = (q.get("factura") || "").trim();
+    const serial = (q.get("serial") || "").trim();
+    const cliente = (q.get("cliente") || "").trim();
+    const sedeQ = Number(q.get("sede")) || null;
+    if (!factura && !serial) return;
+    setForm((prev) => ({
+      ...prev,
+      invoice_number: factura || prev.invoice_number,
+      serial_quantity: serial || prev.serial_quantity,
+      client_name: cliente || prev.client_name,
+    }));
+    if (serial) setHasSerial("yes");
+    // Al SuperAdmin el caso le queda en la sede de la venta.
+    if (sedeQ && String(user?.role || "").toLowerCase().trim() === "superadmin") setSedeRma(sedeQ);
+    if (factura) {
+      serialPendiente.current = serial;
+      validarFactura(factura, sedeQ);
+    }
+    // Solo al abrir la pantalla.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const pendiente = serialPendiente.current;
+    if (!pendiente || validacion?.estado !== "ok") return;
+    serialPendiente.current = "";
+    const item = validacion.items.find((i) => i.serial && mismoSerial(i.serial, pendiente));
+    if (item) usarItem(item, validacion.factura, validacion.cliente);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [validacion]);
+
+  const usarItem = (item: ItemFacturaRma, factura: ResumenFactura, cliente: string) => {
+    setForm((prev) => ({
+      ...prev,
+      product_code: item.codigo || prev.product_code,
+      hardware: item.categoria || prev.hardware,
+      brand: item.marca || prev.brand,
+      model: item.nombre || prev.model,
+      serial_quantity: item.serial || prev.serial_quantity,
+      invoice_number: factura.numero,
+      client_name: prev.client_name || cliente,
+    }));
+    setOdooProductId(item.producto_id);
+    setHasSerial(item.serial || item.lleva_serial ? "yes" : "no");
+    setItemElegido(item.id);
+    setShowDropdown(false);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -305,12 +412,7 @@ export default function RmaNuevoPage() {
                     name="hasSerial"
                     value="yes"
                     checked={hasSerial === "yes"}
-                    onChange={() => {
-                      setHasSerial("yes");
-                      if (odooProductId) {
-                        fetchInvoiceForProduct(odooProductId);
-                      }
-                    }}
+                    onChange={() => setHasSerial("yes")}
                     className="accent-blue-600"
                   />
                   <span className="text-sm text-slate-700">Sí</span>
@@ -321,10 +423,7 @@ export default function RmaNuevoPage() {
                     name="hasSerial"
                     value="no"
                     checked={hasSerial === "no"}
-                    onChange={() => {
-                      setHasSerial("no");
-                      setForm((prev) => ({ ...prev, invoice_number: "" }));
-                    }}
+                    onChange={() => setHasSerial("no")}
                     className="accent-blue-600"
                   />
                   <span className="text-sm text-slate-700">No</span>
@@ -343,16 +442,44 @@ export default function RmaNuevoPage() {
               </div>
               <div>
                 <Label className="text-sm font-medium text-slate-700">{t("invoice_number")}</Label>
-                <Input
-                  value={form.invoice_number}
-                  onChange={(e) => handleChange("invoice_number", e.target.value)}
-                  placeholder={t("invoice_placeholder")}
-                  disabled={hasSerial === "yes"}
-                  className={hasSerial === "yes" ? "bg-slate-100" : ""}
-                  title={hasSerial === "yes" ? "La factura se trae automáticamente de Odoo" : "Ingresa el número de factura manualmente"}
-                />
+                <div className="flex gap-2">
+                  <Input
+                    value={form.invoice_number}
+                    onChange={(e) => handleChange("invoice_number", e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        validarFactura();
+                      }
+                    }}
+                    onBlur={() => {
+                      if (form.invoice_number.trim() && !validacion && !validando) validarFactura();
+                    }}
+                    placeholder={t("invoice_placeholder")}
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => validarFactura()}
+                    disabled={!form.invoice_number.trim() || validando}
+                  >
+                    {validando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+                    <span className="ml-1.5">Buscar</span>
+                  </Button>
+                </div>
               </div>
             </div>
+
+            <ResultadoFactura
+              validacion={validacion}
+              serial={form.serial_quantity}
+              itemElegido={itemElegido}
+              onUsar={usarItem}
+              onElegirNumero={(numero) => {
+                handleChange("invoice_number", numero);
+                validarFactura(numero);
+              }}
+            />
           </CardContent>
         </Card>
 
@@ -423,6 +550,136 @@ export default function RmaNuevoPage() {
           </Button>
         </div>
       </form>
+    </div>
+  );
+}
+
+/**
+ * Lo que dijo la búsqueda de la factura: sus productos para elegir el equipo
+ * (llena producto, serial, cliente), las coincidencias si el número es
+ * ambiguo, o el aviso de que no está. Nada de esto impide guardar el caso.
+ */
+function ResultadoFactura({
+  validacion,
+  serial,
+  itemElegido,
+  onUsar,
+  onElegirNumero,
+}: {
+  validacion: ValidacionFactura | null;
+  serial: string;
+  itemElegido: string | null;
+  onUsar: (item: ItemFacturaRma, factura: ResumenFactura, cliente: string) => void;
+  onElegirNumero: (numero: string) => void;
+}) {
+  if (!validacion) return null;
+
+  if (validacion.estado === "error") {
+    return (
+      <p className="rounded-xl border border-red-100 bg-red-50 px-3 py-2 text-xs text-red-700">{validacion.error}</p>
+    );
+  }
+
+  if (validacion.estado === "no_encontrada") {
+    return (
+      <p className="flex items-start gap-2 rounded-xl border border-amber-100 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        No encontramos esa factura en Odoo ni en el histórico de Smartbit de {NOMBRES_SUCURSAL[validacion.sede] ?? "la sede"}.
+        Revisa el número; si es correcto, puedes guardar el caso igual.
+      </p>
+    );
+  }
+
+  if (validacion.estado === "ambiguo") {
+    return (
+      <div className="rounded-xl border border-amber-100 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+        <p className="mb-2">Hay varias facturas con ese número. Elige la del cliente:</p>
+        <div className="flex flex-wrap gap-2">
+          {validacion.coincidencias.map((c) => (
+            <button
+              key={`${c.numero}-${c.compania}`}
+              type="button"
+              onClick={() => onElegirNumero(c.numero)}
+              className="rounded-lg border border-amber-200 bg-white px-2 py-1 font-medium hover:bg-amber-100"
+            >
+              {c.numero} · {fechaCorta(c.fecha)} · {c.compania}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const { factura, cliente, origen, items } = validacion;
+  const serialEscrito = serial.trim();
+  const serialEnFactura = serialEscrito ? items.some((i) => i.serial && mismoSerial(i.serial, serialEscrito)) : null;
+  const facturaConSeriales = items.some((i) => i.serial);
+
+  return (
+    <div className="space-y-2 rounded-xl border border-emerald-100 bg-emerald-50/50 px-3 py-3">
+      <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-emerald-800">
+        <CheckCircle2 className="h-3.5 w-3.5" />
+        <span className="font-semibold">Factura {factura.numero}</span>
+        <span>· {fechaCorta(factura.fecha)}</span>
+        <span>· {factura.compania}</span>
+        {cliente && <span>· {cliente}</span>}
+        <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+          {origen === "smartbit" ? "Smartbit" : "Odoo"}
+        </span>
+      </p>
+      {serialEscrito && facturaConSeriales && serialEnFactura === false && (
+        <p className="flex items-start gap-2 text-xs text-amber-700">
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          El serial {serialEscrito} no está en esta factura.
+        </p>
+      )}
+      <p className="text-xs text-slate-500">Elige el equipo para llenar el producto, el serial y el cliente:</p>
+      <ul className="max-h-64 space-y-1 overflow-y-auto">
+        {items.map((item) => {
+          const coincide = Boolean(serialEscrito && item.serial && mismoSerial(item.serial, serialEscrito));
+          const elegido = itemElegido === item.id;
+          const g = item.garantia ? GARANTIA[item.garantia.estado] : undefined;
+          return (
+            <li key={item.id}>
+              <button
+                type="button"
+                onClick={() => onUsar(item, factura, cliente)}
+                className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
+                  elegido
+                    ? "border-blue-300 bg-blue-50"
+                    : coincide
+                      ? "border-emerald-300 bg-white"
+                      : "border-slate-100 bg-white hover:bg-slate-50"
+                }`}
+              >
+                <span className="min-w-0">
+                  <span className="block truncate font-medium text-slate-900">
+                    {item.codigo ? `${item.codigo} · ` : ""}
+                    {item.nombre}
+                  </span>
+                  <span className="block text-slate-500">
+                    {item.serial ? `Serial ${item.serial}` : item.lleva_serial ? "Sin serial registrado" : `${item.cantidad} und.`}
+                    {item.rma_case_number && (
+                      <span className="ml-2 font-medium text-amber-700">Ya tiene el caso {item.rma_case_number}</span>
+                    )}
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2">
+                  {g && (
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${g.clase}`}>
+                      {g.texto}
+                      {item.garantia?.estado === "vencida" && item.garantia.fecha_vencimiento
+                        ? ` el ${fechaCorta(item.garantia.fecha_vencimiento)}`
+                        : ""}
+                    </span>
+                  )}
+                  {elegido && <CheckCircle2 className="h-4 w-4 text-blue-600" />}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

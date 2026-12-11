@@ -6,8 +6,10 @@ const withNextIntl = createNextIntlPlugin(
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // El build valida los tipos: un error de TypeScript no llega a producción.
+  // `pnpm check` hace lo mismo (más los chequeos de scripts/) sin compilar.
   typescript: {
-    ignoreBuildErrors: true,
+    ignoreBuildErrors: false,
   },
   images: {
     unoptimized: true,

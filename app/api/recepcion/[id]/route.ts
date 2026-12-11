@@ -7,11 +7,12 @@ import {
 import {
   cargarRecepcion,
   emitirRecepcion,
+  errorSucursalPackingList,
   fueraDeAlcance,
   puedeComo,
   requireRecepcion,
 } from "@/lib/recepcion/servidor";
-import { ErrorRecepcion, guardarOcElegida, packingListRepetido, validarOcElegida } from "@/lib/recepcion/odoo";
+import { ErrorRecepcion, guardarOcElegida, packingListRepetido, validarOcYSkus } from "@/lib/recepcion/odoo";
 import { guardarReparto } from "@/lib/recepcion/conteo";
 import { puedeRepartirse } from "@/lib/recepcion/repartoSedes";
 import {
@@ -140,6 +141,8 @@ export async function PATCH(
       );
     }
     const { cab, items, contenedores } = validado;
+    const errorSede = errorSucursalPackingList(r.sesion!, cab.cids, Number(r.datos!.recepcion.cids));
+    if (errorSede) return NextResponse.json({ error: errorSede }, { status: 400 });
     const repetido = await packingListRepetido(cab.cids, cab.referencia, r.id!);
     if (repetido) {
       return NextResponse.json(
@@ -149,7 +152,7 @@ export async function PATCH(
     }
     let oc;
     try {
-      oc = await validarOcElegida(cab.cids, body?.odoo_purchase_order_id);
+      oc = await validarOcYSkus(cab.cids, body?.odoo_purchase_order_id, items);
     } catch (e: any) {
       if (e instanceof ErrorRecepcion) return NextResponse.json({ error: e.message }, { status: e.status });
       throw e;

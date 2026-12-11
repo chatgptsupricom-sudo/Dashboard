@@ -7,6 +7,12 @@ export default function EditActivityModal({
   activity,
   onClose,
   onSave, // Mantenemos el callback por si tu vista padre necesita refrescar la UI localmente
+}: {
+  isOpen: boolean;
+  activity: any;
+  onClose: () => void;
+  /** Se llama sin datos: el modal ya guardó (PATCH /api/activities); el padre solo refresca. */
+  onSave?: (data?: any) => void | Promise<void>;
 }) {
   const [isSaving, setIsSaving] = useState(false);
   const [formData, setFormData] = useState({

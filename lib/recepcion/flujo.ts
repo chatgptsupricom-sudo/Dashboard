@@ -442,6 +442,44 @@ export const SUCURSALES: Array<{ cids: number; nombre: string }> = [
 ];
 
 /**
+ * Sucursales donde se carga un packing list: Valencia (Compras de Valencia y
+ * Caracas carga ahi los suyos; lo de Caracas llega con factura, no con packing
+ * list) y Panama (su propio Compras).
+ */
+export const SEDES_PACKING_LIST = [9, 7];
+
+const llaveNombre = (v: string) => String(v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+const numerosContenedor = (contenedores: string[]) =>
+  contenedores.map((c) => String(c || "").trim().toUpperCase()).filter(Boolean);
+
+/**
+ * Nombre con el que queda un packing list: "n.o de packing list - contenedor"
+ * (varios contenedores separados por coma). Un mismo packing list puede venir
+ * en varios contenedores cargados aparte, y asi no choca con el chequeo de
+ * repetidos. Si el numero ya trae los contenedores, queda igual.
+ */
+export function nombrePackingList(numero: string, contenedores: string[]): string {
+  const n = String(numero || "").trim();
+  const conts = numerosContenedor(contenedores);
+  if (!n || !conts.length) return n;
+  const llave = llaveNombre(n);
+  if (conts.every((c) => llave.includes(llaveNombre(c)))) return n;
+  return `${n} - ${conts.join(", ")}`;
+}
+
+/** Lo contrario de nombrePackingList: el numero solo, para editarlo. */
+export function numeroDePackingList(nombre: string, contenedores: string[]): string {
+  const r = String(nombre || "").trim();
+  const conts = numerosContenedor(contenedores);
+  if (!conts.length) return r;
+  const sufijo = ` - ${conts.join(", ")}`;
+  return r.length > sufijo.length && r.toUpperCase().endsWith(sufijo.toUpperCase()) ? r.slice(0, -sufijo.length).trim() : r;
+}
+
+/** La sucursal del packing list segun la sede del usuario: Panama si es de Panama, si no Valencia. */
+export const sucursalPackingList = (cidsUsuario: unknown): number => (Number(cidsUsuario) === 7 ? 7 : 9);
+
+/**
  * Factura Especial de Caracas: una COMPRA DIRECTA de Caracas que viaja en el
  * mismo embarque (ej. INV1062). Esos productos no entran a la recepcion ni al
  * inventario de esta sede. Compras marca en el renglon cuantas unidades son

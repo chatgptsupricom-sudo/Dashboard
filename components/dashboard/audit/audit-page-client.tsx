@@ -55,7 +55,6 @@ export function AuditPageClient() {
   const [filterUser, setFilterUser] = useState('');
 
   const canViewAudit =
-    user?.role === UserRole.PRESIDENCY ||
     user?.role === UserRole.AUDIT ||
     user?.role === UserRole.PROGRAMMERS ||
     user?.role === UserRole.MARKETING_MANAGEMENT;

@@ -126,4 +126,132 @@ assert.strictEqual(tieneMarca("NO ASIGNADO"), false);
 assert.strictEqual(tieneMarca("SIN MARCA"), false);
 assert.strictEqual(tieneMarca("LINKSYS"), true);
 
+// ---------------------------------------------------------------------------
+// Productos en promoción (lib/rotacion-inventario/promocionesTipos.ts)
+// ---------------------------------------------------------------------------
+const fuentePromo = fs.readFileSync(path.join(__dirname, "..", "lib/rotacion-inventario/promocionesTipos.ts"), "utf8");
+const jsPromo = ts.transpileModule(fuentePromo, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
+const mp = { exports: {} };
+new Function("require", "module", "exports", jsPromo)(
+  (r) => (r === "@/lib/rotacion-inventario/tipos" ? m.exports : require(r)),
+  mp,
+  mp.exports,
+);
+const { estadoPromo, finPromo, normalizarSku, aNumero, renglonesDeHoja, unirRenglones, metricasPromo, resumirPromo, sedeDeTitulo, aFraccion, renglonEnSede } = mp.exports;
+
+// Vigencia
+assert.strictEqual(finPromo("2026-12-01", null), "2027-02-28"); // sin «hasta»: 90 días
+assert.strictEqual(estadoPromo("2026-12-10", "2026-12-20", false, "2026-12-09"), "programada");
+assert.strictEqual(estadoPromo("2026-12-01", "2026-12-20", false, "2026-12-20"), "vigente");
+assert.strictEqual(estadoPromo("2026-12-01", "2026-12-20", false, "2026-12-21"), "terminada");
+assert.strictEqual(estadoPromo("2026-12-01", null, true, "2026-12-05"), "anulada");
+
+// SKU y precios del archivo
+assert.strictEqual(normalizarSku(" hp-123.ab/c "), "HP123ABC");
+assert.strictEqual(aNumero("$1.234,56"), 1234.56);
+assert.strictEqual(aNumero("1,234.56"), 1234.56);
+assert.strictEqual(aNumero("12,50"), 12.5);
+assert.strictEqual(aNumero("1,234"), 1234);
+assert.strictEqual(aNumero(99), 99);
+assert.strictEqual(aNumero("Consultar"), null);
+
+// Encabezado en cualquier fila; prefiere el precio promo y la columna SKU
+const hoja = [
+  ["PROMO NAVIDAD"],
+  [],
+  ["Modelo", "SKU", "Descripción", "Precio normal", "Precio promo", "Descuento %"],
+  ["X1", "ab-100", "Mouse", "$20", "$15,50", "20%"],
+  ["X2", "AB100", "Mouse repetido", "$20", "14", "20%"],
+  ["", "", "", "", "", ""],
+  ["X3", "CD-200", "Teclado", "30", "", ""],
+  ["TOTAL", "", "", "", "", ""],
+];
+const leidos = renglonesDeHoja(hoja);
+assert.deepStrictEqual(leidos[0], { codigo: "ab-100", descripcion: "Mouse", precio: 15.5 });
+assert.strictEqual(leidos.length, 3);
+assert.strictEqual(leidos[2].precio, null);
+const unidos = unirRenglones(leidos);
+assert.strictEqual(unidos.length, 2); // ab-100 y AB100 son el mismo SKU
+assert.strictEqual(unidos[0].precio, 14); // se queda con el más bajo
+assert.strictEqual(renglonesDeHoja([["Nombre", "Cantidad"], ["Mouse", 3]]), null); // sin columna de SKU: a la IA
+
+// Métricas: promo del 1 al 30 de diciembre, hoy 10
+const ventasPromo = { "2026-11-15": 15, "2026-12-01": 4, "2026-12-05": 6 }; // 30 días antes: 15 → 0,5/día
+const basePromo = { desde: "2026-12-01", hasta: "2026-12-30", anulada: false, hoy: "2026-12-10", ventas: ventasPromo, costo: 10, precio: 11.6, conImpuesto: true, companyId: 9 };
+let mp1 = metricasPromo({ ...basePromo, disponible: 20 });
+assert.strictEqual(mp1.estado, "vigente");
+assert.strictEqual(mp1.diasTranscurridos, 10);
+assert.strictEqual(mp1.diasRestantes, 21);
+assert.strictEqual(mp1.vendidasPromo, 10);
+assert.strictEqual(mp1.ritmoPromo, 1);
+assert.strictEqual(mp1.ritmoAntes, 0.5);
+assert.strictEqual(mp1.variacion, 100);
+assert.strictEqual(mp1.colorPromo, "verde"); // 1/día × 21 días ≥ 20
+assert.strictEqual(mp1.avanceVenta, 33.3);
+assert.strictEqual(mp1.precioSinImpuesto, 10);
+assert.strictEqual(mp1.margenPromo, 0);
+mp1 = metricasPromo({ ...basePromo, disponible: 50 });
+assert.strictEqual(mp1.colorPromo, "amarillo");
+assert.strictEqual(mp1.sobrante, 29);
+assert.strictEqual(mp1.diasParaAgotar, 50);
+// Sin ventas: rojo pasados 3 días, amarillo antes
+assert.strictEqual(metricasPromo({ ...basePromo, ventas: {}, disponible: 5 }).colorPromo, "rojo");
+assert.strictEqual(metricasPromo({ ...basePromo, ventas: {}, disponible: 5, hoy: "2026-12-02" }).colorPromo, "amarillo");
+// Se agotó en la promo: verde
+assert.strictEqual(metricasPromo({ ...basePromo, disponible: 0 }).colorPromo, "verde");
+// Por iniciar
+const futura = metricasPromo({ ...basePromo, hoy: "2026-11-25", disponible: 5 });
+assert.strictEqual(futura.colorPromo, "por_iniciar");
+assert.strictEqual(futura.vendidasPromo, 0);
+assert.strictEqual(futura.diasRestantes, 30);
+// Terminada: cuenta solo hasta «hasta»; lo que sobra es amarillo
+const terminada = metricasPromo({ ...basePromo, hasta: "2026-12-03", disponible: 5 });
+assert.strictEqual(terminada.estado, "terminada");
+assert.strictEqual(terminada.vendidasPromo, 4);
+assert.strictEqual(terminada.diasRestantes, 0);
+assert.strictEqual(terminada.colorPromo, "amarillo");
+// Panamá: precio con ITBMS 7 %
+assert.strictEqual(metricasPromo({ ...basePromo, companyId: 7, precio: 10.7, disponible: 5 }).precioSinImpuesto, 10);
+const rp = resumirPromo([{ colorPromo: "verde", disponible: 2, valorCosto: 20 }, { colorPromo: "verde", disponible: 1, valorCosto: 5 }]);
+assert.deepStrictEqual(rp.verde, { referencias: 2, unidades: 3, valor: 25 });
+
+// Lista con descuento por sede (el Excel «LISTA DE PRECIOS VAL Y CCS», dic-2026):
+// el PVP es el precio normal y cada sede entra solo con su descuento.
+assert.strictEqual(sedeDeTitulo("DESC VAL %"), 9);
+assert.strictEqual(sedeDeTitulo("DESC CCS %"), 10);
+assert.strictEqual(sedeDeTitulo("Descuento Panamá"), 7);
+assert.strictEqual(sedeDeTitulo("DESCRIPCION DEL PRODUCTO"), 0);
+assert.strictEqual(aFraccion(-0.09709161041465768), -0.097092);
+assert.strictEqual(aFraccion("-9,7%"), -0.097);
+assert.strictEqual(aFraccion(""), null);
+assert.strictEqual(aFraccion(0), null);
+const listaSedes = [
+  ["CODIGO", "DESCRIPCION DEL PRODUCTO", "PVP ", "DESC VAL %", "DESC CCS %"],
+  ["R570271_6511P432", "DELL POWEREDGE R570", 14044.74, "", -0.09709161041465768],
+  ["SCT3770DR", "EPSON SURECOLOR T3770DR", 5987.03, -0.02649918699186996, ""],
+  ["SBOL10KRT", "SMARTBITT UPS ONLINE 10KVA", 3287.95, -0.17698372966207765, -0.17698372966207765],
+  ["DS-D5AC12T5-8S2", "HIKVISION MODULO OPS", 390.845, 0.015181818181818253, -0.12169662921348308],
+  ["SIN-DESC", "PRODUCTO SIN DESCUENTO", 10, "", ""],
+];
+const ls = renglonesDeHoja(listaSedes);
+assert.strictEqual(ls.length, 4); // el que no tiene descuento en ninguna sede no entra
+assert.strictEqual(ls[0].descripcion, "DELL POWEREDGE R570");
+assert.strictEqual(ls[0].precioNormal, 14044.74);
+assert.deepStrictEqual(Object.keys(ls[0].porSede), ["10"]);
+assert.strictEqual(ls[0].porSede["10"].precio, 12681.11);
+assert.strictEqual(renglonEnSede(ls[0], 9), null); // no está en la promo de Valencia
+assert.deepStrictEqual(renglonEnSede(ls[1], 9), { precio: 5828.38, descuento: -0.0265 });
+assert.strictEqual(ls[2].porSede["9"].precio, ls[2].porSede["10"].precio);
+assert.strictEqual(ls[3].porSede["9"].descuento, 0.0152); // positivo: el precio sube
+assert.strictEqual(ls[3].porSede["9"].precio, 396.78);
+// Descuentos escritos en positivo («10 %»): se restan
+const enPositivo = renglonesDeHoja([["SKU", "Precio", "Descuento Valencia"], ["A1", 100, "10%"], ["A2", 50, "5%"]]);
+assert.strictEqual(enPositivo[0].porSede["9"].precio, 90);
+assert.strictEqual(enPositivo[1].porSede["9"].descuento, -0.05);
+// Descuento sin sede y sin precio promo: vale para todas las sedes
+const general = renglonesDeHoja([["SKU", "PVP", "Descuento"], ["B1", 200, -0.25]]);
+assert.deepStrictEqual(renglonEnSede(general[0], 7), { precio: 150, descuento: -0.25 });
+// Sin columna de descuento sigue igual: el precio promo de siempre, en todas las sedes
+assert.deepStrictEqual(renglonEnSede(unidos[0], 10), { precio: unidos[0].precio, descuento: null });
+
 console.log("OK rotación de inventario");

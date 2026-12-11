@@ -272,15 +272,7 @@ export default function PantallaRotacion() {
     <div className="space-y-5 p-3 sm:p-6">
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="min-w-0">
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-3">
-            <span className="flex flex-col gap-1 rounded-lg bg-slate-800 p-1.5" aria-hidden>
-              <Luz color="rojo" />
-              <Luz color="amarillo" />
-              <Luz color="verde" />
-            </span>
-            Rotación de inventario
-          </h1>
-          <p className="text-sm text-gray-500 mt-1">
+          <p className="text-sm text-gray-500">
             Días sin venta de cada producto con stock, plan para salir de él en {HORIZONTE_DIAS} días y apoyo de las marcas para lo
             que pasa a rojo. Seguimiento desde el {INICIO_SEGUIMIENTO.split("-").reverse().join("/")}.
           </p>

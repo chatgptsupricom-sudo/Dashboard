@@ -443,7 +443,7 @@ export function RequestsTab({ onStockChange }: { onStockChange: () => void }) {
                         Registrar entrega
                       </Button>
                       {/* La nota de entrega sale con la ubicación elegida
-                          arriba: es el papel que respalda el traslado. */}
+                          arriba: es el papel que respalda la salida. */}
                       <Button
                         size="sm"
                         variant="outline"

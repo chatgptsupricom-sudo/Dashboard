@@ -3905,7 +3905,7 @@ export default function MapsClientsPage() {
                 value={date?.to ? format(date.to, "yyyy-MM-dd") : ""}
                 onChange={(e) =>
                   setDate((prev) => ({
-                    ...prev,
+                    from: prev?.from,
                     to: e.target.value ? new Date(e.target.value) : undefined,
                   }))
                 }

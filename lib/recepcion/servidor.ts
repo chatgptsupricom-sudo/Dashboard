@@ -1,6 +1,14 @@
 import { query } from "@/lib/db";
 import { requireRoles } from "@/lib/auth/roles";
-import { alinearPrecintos, leerCorrecciones, leerDanos, leerPrecintos } from "@/lib/recepcion/flujo";
+import {
+  SEDES_PACKING_LIST,
+  SUCURSALES,
+  alinearPrecintos,
+  leerCorrecciones,
+  leerDanos,
+  leerPrecintos,
+  sucursalPackingList,
+} from "@/lib/recepcion/flujo";
 import { completarLlevaSerial, leerSeriales } from "@/lib/recepcion/seriales";
 import { asegurarColumnasOdoo } from "@/lib/recepcion/columnasOdoo";
 import { asegurarTablaConteo, leerConteo, pasarConteoAnterior, type FilaConteo } from "@/lib/recepcion/conteo";
@@ -49,6 +57,25 @@ export async function requireRecepcion(
     return { sesion: { payload: auth.payload, rol, cids, nombre } };
   }
   return { sesion: { payload: auth.payload, rol, cids: null, nombre } };
+}
+
+/**
+ * Error si el packing list no va en la sucursal que le toca a quien lo carga
+ * (SEDES_PACKING_LIST): Compras de Panama, en Panama; el resto, en Valencia.
+ * El SuperAdmin elige entre las dos. Al editar, uno viejo puede quedarse en
+ * la sucursal que ya tenia (`actual`).
+ */
+export function errorSucursalPackingList(sesion: Sesion, cids: number, actual?: number | null): string | null {
+  if (actual != null && Number(actual) === cids) return null;
+  if (!SEDES_PACKING_LIST.includes(cids)) {
+    return "Los packing list se cargan en Valencia o en Panamá: lo de Caracas llega con factura";
+  }
+  if (sesion.rol === "superadmin") return null;
+  const debe = sucursalPackingList(sesion.payload?.cids);
+  if (cids !== debe) {
+    return `Tus packing list se cargan en ${SUCURSALES.find((s) => s.cids === debe)?.nombre || debe}`;
+  }
+  return null;
 }
 
 export function puedeComo(sesion: Sesion, rol: "compras" | "almacen"): boolean {

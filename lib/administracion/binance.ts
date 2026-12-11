@@ -447,6 +447,62 @@ export function nombreParecido(cliente: string, pagador: string) {
 const MARGEN_REPETIDO_MS = 2 * 60_000;
 
 /**
+ * La misma hora vista en otra zona: horas enteras de diferencia (1 a 13), con
+ * el minuto y el segundo iguales salvo un minuto. Dic-2026: L-Y soluciones 260
+ * USDT a las 13:38:44 UTC y otra captura del estado (en hora de Panamá) a las 12:38:44.
+ */
+export function horaCorrida(aMs: number, bMs: number) {
+  const d = Math.abs(aMs - bMs);
+  const horas = Math.round(d / 3600_000);
+  return horas >= 1 && horas * 3600_000 <= MARGEN_OTRA_ZONA_MS && Math.abs(d - horas * 3600_000) <= 60_000;
+}
+
+/**
+ * Copias del mismo pago guardadas antes de que la subida las juntara (dic-2026:
+ * 36 pares, misma hora con el nombre algo distinto o la hora corrida horas
+ * enteras, las dos sin hora UTC confirmada). No se borran: solo no se muestran
+ * como otro pago. Si un comprobante tomó una copia, las demás sobran; si
+ * ninguno, queda una (la de hora confirmada, si no la de id menor).
+ *
+ * `horaComprobante`: hora real (del ID de orden) del comprobante que tomó cada
+ * pago. Otra lectura del mismo pagador y monto a 13 h o menos que da esa hora
+ * (o la corrida horas enteras) es copia aunque la tomada esté leída con otros
+ * minutos (dic-2026: Ronald Exicopy 1013,1 tomado a mano a las 15:36:31, el
+ * comprobante dice 15:43:49 y la otra copia 14:43:49; 8 casos).
+ */
+export function copiasDePagos(pagos: PagoBinance[], usados: Set<string>, horaComprobante = new Map<string, number>()) {
+  const copias = new Set<string>();
+  const t = (p: PagoBinance) => Date.parse(p.fecha);
+  const gemelos = (a: PagoBinance, b: PagoBinance) =>
+    a.moneda === b.moneda &&
+    Math.abs(a.monto - b.monto) < 0.005 &&
+    mismoPagador(a.pagador, b.pagador) &&
+    (Math.abs(t(a) - t(b)) <= MARGEN_REPETIDO_MS || horaCorrida(t(a), t(b)) || deSuComprobante(a, b) || deSuComprobante(b, a));
+  // b fue tomado por un comprobante cuya hora real es la de a.
+  const deSuComprobante = (a: PagoBinance, b: PagoBinance) => {
+    const h = horaComprobante.get(b.id);
+    return (
+      h !== undefined &&
+      Math.abs(t(a) - t(b)) <= MARGEN_OTRA_ZONA_MS &&
+      (Math.abs(t(a) - h) <= MARGEN_REPETIDO_MS || horaCorrida(t(a), h))
+    );
+  };
+  const numero = (p: PagoBinance) => Number(p.id.replace(/\D/g, "")) || 0;
+  const mejor = (a: PagoBinance, b: PagoBinance) =>
+    usados.has(a.id) !== usados.has(b.id)
+      ? usados.has(a.id)
+      : !!a.fechaUtcConfirmada !== !!b.fechaUtcConfirmada
+        ? !!a.fechaUtcConfirmada
+        : numero(a) < numero(b);
+  for (const p of pagos) {
+    // Dos copias tomadas por comprobantes distintos son dos pagos.
+    if (usados.has(p.id)) continue;
+    if (pagos.some((q) => q !== p && gemelos(p, q) && mejor(q, p))) copias.add(p.id);
+  }
+  return copias;
+}
+
+/**
  * El mismo pagador leido dos veces por la IA: igual sin signos ni mayusculas, o
  * a una o dos letras de distancia ("Jose_G_Linarex" / "Jose_G_Linarez",
  * "Darttecnopunda" / "Dartttecnopunda"). Nombres cortos: una letra; de 4 o menos, iguales.
@@ -677,8 +733,18 @@ export async function conciliacionSemana(
     const t = Date.parse(p.fecha);
     return t >= rango.desde && t <= rango.hasta;
   };
-  const sinComprobante = pagos.filter((p) => !usados.has(p.id) && enSemana(p));
-  const deLaSemana = pagos.filter(enSemana);
+  const copias = origen === "estado" ? copiasDePagos(
+          pagos,
+          usados,
+          new Map(
+            comprobantes
+              .filter((c) => c.binance && !c.fechaEstimada && !c.soloDia && !c.horaTelefono)
+              .map((c) => [c.binance!.id, Date.parse(c.fecha)]),
+          ),
+        )
+      : new Set<string>();
+  const sinComprobante = pagos.filter((p) => !usados.has(p.id) && !copias.has(p.id) && enSemana(p));
+  const deLaSemana = pagos.filter((p) => enSemana(p) && !copias.has(p.id));
   const visibles = comprobantes.filter(deLaSede).map((c) => ({
     ...c,
     montoRepetido: deLaSemana.filter((p) => mismoMonto(p, c)).length > 1,
@@ -818,9 +884,34 @@ export async function guardarMovimientos(
       `SELECT id, contraparte FROM binance_movimientos WHERE monto = ? AND moneda = ? AND fecha BETWEEN ? AND ?`,
       [m.monto, m.moneda, aMysql(m.fechaMs - MARGEN_REPETIDO_MS), aMysql(m.fechaMs + MARGEN_REPETIDO_MS)],
     );
-    const repetido = (cerca as any[]).find(
+    let repetido = (cerca as any[]).find(
       (r) => !deEsteArchivo.has(Number(r.id)) && mismoPagador(String(r.contraparte), m.contraparte),
     );
+    // La misma lectura con la hora corrida horas enteras (captura en otra zona):
+    // solo si una de las dos tiene la hora UTC confirmada y la otra no, y queda la confirmada.
+    if (!repetido) {
+      const { rows: corridos } = await query(
+        `SELECT id, contraparte, DATE_FORMAT(fecha, '%Y-%m-%dT%H:%i:%sZ') AS fecha, fecha_utc_confirmada
+           FROM binance_movimientos WHERE monto = ? AND moneda = ? AND fecha BETWEEN ? AND ?`,
+        [m.monto, m.moneda, aMysql(m.fechaMs - MARGEN_OTRA_ZONA_MS - 60_000), aMysql(m.fechaMs + MARGEN_OTRA_ZONA_MS + 60_000)],
+      );
+      const nuevoConfirmado = m.fechaUtcConfirmada === true;
+      const corrido = (corridos as any[]).find(
+        (r) =>
+          !deEsteArchivo.has(Number(r.id)) &&
+          (Number(r.fecha_utc_confirmada) === 1) !== nuevoConfirmado &&
+          horaCorrida(Date.parse(r.fecha), m.fechaMs) &&
+          mismoPagador(String(r.contraparte), m.contraparte),
+      );
+      if (corrido) {
+        repetido = corrido;
+        // La que estaba tenia la hora corrida: toma la confirmada. Si otra fila ya
+        // tiene esa fecha (uq_mov), se deja como estaba.
+        if (nuevoConfirmado) {
+          await query(`UPDATE IGNORE binance_movimientos SET fecha = ? WHERE id = ?`, [aMysql(m.fechaMs), corrido.id]);
+        }
+      }
+    }
     if (repetido) {
       // Lo mismo que el ON DUPLICATE KEY de abajo (MySQL asigna de izquierda a derecha).
       await query(
@@ -1070,15 +1161,165 @@ export async function ordenesRegistradasEnOdoo(orderIds: string[]): Promise<Set<
   return registradas;
 }
 
+/** Linea de un asiento a la cuenta Criptos (Operaciones varias), para `cruzarCambios`. */
+export type LineaCambio = { id: number; fecha: string; monto: number; texto: string; asiento: string };
+
+/** Numeros que dice un texto, en las dos lecturas del punto ("4.500" = 4500 o 4,5; "4580.00" = 4580). */
+function numerosDe(texto: string) {
+  return (texto.match(/\d[\d.,]*/g) || []).flatMap((t) => {
+    const limpio = t.replace(/[.,]+$/, "");
+    return [Number(limpio.replace(/,/g, "")), Number(limpio.replace(/[.,]/g, ""))].filter(Number.isFinite);
+  });
+}
+
+/**
+ * Comprobantes que son un cambio de divisas: un cambista manda USDT por Binance
+ * y Administracion registra lo pagado en bolivares con asientos a Criptos, uno
+ * por pago, sin el ID de orden (dic-2026, JOSE LINAREZ: «CAMBIO DE 9100» en
+ * 4.500 + 4.600; «CAMBIO DE LINARES 4000»). El asiento es del mismo nombre que el
+ * cliente (en la etiqueta o el contacto) y de hasta 20 dias antes o 3 despues;
+ * va si su etiqueta dice el monto del comprobante (todas las piezas que lo dicen)
+ * o si es una sola linea del mismo monto. Cada linea se usa una vez. Devuelve
+ * orderId -> nombres de los asientos.
+ */
+export function cruzarCambios(
+  comprobantes: { orderId: string; monto: number; fecha: string; cliente: string }[],
+  lineas: LineaCambio[],
+) {
+  const salida = new Map<string, string[]>();
+  const usadas = new Set<number>();
+  const igual = (a: number, b: number) => Math.abs(a - b) < 0.005;
+  for (const c of [...comprobantes].sort((a, b) => a.fecha.localeCompare(b.fecha))) {
+    const t = Date.parse(c.fecha);
+    const candidatas = lineas.filter((l) => {
+      const d = Date.parse(l.fecha + "T12:00:00Z");
+      return (
+        !usadas.has(l.id) &&
+        d >= t - 20 * DIA_MS &&
+        d <= t + 3 * DIA_MS &&
+        normalNombre(c.cliente) !== "" &&
+        normalNombre(l.texto) !== "" &&
+        nombreParecido(c.cliente.replace(/^\d{1,2}-\d{4}\//, ""), l.texto)
+      );
+    });
+    const dicen = candidatas.filter((l) => l.monto <= c.monto + 0.005 && numerosDe(l.texto).some((n) => igual(n, c.monto)));
+    const elegidas = dicen.length ? dicen : candidatas.filter((l) => igual(l.monto, c.monto)).slice(0, 1);
+    if (!elegidas.length) continue;
+    elegidas.forEach((l) => usadas.add(l.id));
+    salida.set(c.orderId, [...new Set(elegidas.map((l) => l.asiento))]);
+  }
+  return salida;
+}
+
+/**
+ * Asientos a Criptos de Operaciones varias en las tres sedes, para `cruzarCambios`.
+ * Sin los que traen un ID de orden en la Referencia (esos son cobros registrados
+ * como asiento y ya los ve `ordenesRegistradasEnOdoo`). Un error de Odoo se lanza.
+ */
+export async function cambiosEnOdoo(comprobantes: { orderId: string; monto: number; fecha: string; cliente: string }[]) {
+  if (!comprobantes.length) return new Map<string, string[]>();
+  const tiempos = comprobantes.map((c) => Date.parse(c.fecha)).filter(Number.isFinite);
+  if (!tiempos.length) return new Map<string, string[]>();
+  const dia = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const filas = await callOdooRPCEstricto<any[]>(
+    "account.move.line",
+    "search_read",
+    [[
+      ["parent_state", "=", "posted"],
+      ["journal_id.type", "=", "general"],
+      ["account_id.name", "ilike", "cripto"],
+      ["debit", ">", 0],
+      ["date", ">=", dia(Math.min(...tiempos) - 21 * DIA_MS)],
+      ["date", "<=", dia(Math.max(...tiempos) + 4 * DIA_MS)],
+    ]],
+    { fields: ["date", "debit", "name", "ref", "partner_id", "move_id"], context: { allowed_company_ids: SEDES_ODOO } },
+  );
+  const lineas: LineaCambio[] = (filas || [])
+    .filter((f) => !/\d{15,}/.test(String(f.ref || "")))
+    .map((f) => ({
+      id: f.id,
+      fecha: f.date,
+      monto: Number(f.debit),
+      texto: `${f.name || ""} ${f.partner_id?.[1] || ""}`.trim(),
+      asiento: String(f.move_id?.[1] || "").replace(/\s*\(.*$/, ""),
+    }));
+  return cruzarCambios(comprobantes, lineas);
+}
+
+/**
+ * IDs de orden ya registrados en Odoo: por el ID en el Memo o la Referencia
+ * (`ordenesRegistradasEnOdoo`) o, los que no, como cambio de divisas en asientos
+ * a Criptos (`cambiosEnOdoo`). Un error de Odoo se lanza.
+ */
+export async function registradasEnOdoo(comprobantes: { orderId: string; monto: number; fecha: string; cliente: string }[]) {
+  const registradas = await ordenesRegistradasEnOdoo(comprobantes.map((c) => c.orderId));
+  const cambios = await cambiosEnOdoo(comprobantes.filter((c) => !registradas.has(c.orderId)));
+  cambios.forEach((_, id) => registradas.add(id));
+  return registradas;
+}
+
+export type RegistroOdoo = { modelo: "account.payment" | "account.move"; id: number; nombre: string; cliente: string; companyId: number };
+
+/**
+ * Pagos del estado de cuenta sin comprobante que igual ya estan registrados en
+ * Odoo: CxC registro el cobro con el ID de orden en el Memo pero nunca subio el
+ * comprobante. El pago no trae ID de orden, asi que se busca un cobro (o asiento)
+ * del mismo monto cuyo ID de orden da la hora del pago (+-2 min, o corrida horas
+ * enteras: estado leido en hora de Panama). Un error de Odoo se lanza.
+ */
+export async function registrosOdooDePagos(pagos: PagoBinance[]): Promise<Map<string, RegistroOdoo>> {
+  const salida = new Map<string, RegistroOdoo>();
+  if (!pagos.length) return salida;
+  const tiempos = pagos.map((p) => Date.parse(p.fecha));
+  const dia = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const montos = [...new Set(pagos.map((p) => Math.round(p.monto * 100) / 100))];
+  const base = [
+    ["state", "!=", "cancel"],
+    ["ref", "!=", false],
+    ["date", ">=", dia(Math.min(...tiempos) - DIA_MS)],
+    ["date", "<=", dia(Math.max(...tiempos) + 10 * DIA_MS)],
+  ];
+  const contexto = { allowed_company_ids: SEDES_ODOO };
+  const [cobros, asientos] = await Promise.all([
+    callOdooRPCEstricto<any[]>("account.payment", "search_read", [[...base, ["payment_type", "=", "inbound"], ["amount", "in", montos]]], {
+      fields: ["ref", "amount", "name", "partner_id", "company_id"],
+      context: contexto,
+    }),
+    callOdooRPCEstricto<any[]>("account.move", "search_read", [[...base, ["move_type", "=", "entry"], ["amount_total", "in", montos]]], {
+      fields: ["ref", "amount_total", "name", "partner_id", "company_id"],
+      context: contexto,
+    }),
+  ]);
+  const registros = [
+    ...(cobros || []).map((r) => ({ r, modelo: "account.payment" as const, monto: Number(r.amount) })),
+    ...(asientos || []).map((r) => ({ r, modelo: "account.move" as const, monto: Number(r.amount_total) })),
+  ].flatMap(({ r, modelo, monto }) => {
+    const orden = /\d{15,19}/.exec(String(r.ref || ""))?.[0];
+    const hora = orden ? fechaDeOrden(orden) : null;
+    return hora === null
+      ? []
+      : [{ hora, monto, reg: { modelo, id: r.id, nombre: r.name, cliente: r.partner_id?.[1] || "", companyId: r.company_id?.[0] } }];
+  });
+  pagos.forEach((p, i) => {
+    const r = registros.find(
+      (x) =>
+        Math.abs(x.monto - p.monto) < 0.005 &&
+        (Math.abs(x.hora - tiempos[i]) <= MARGEN_REPETIDO_MS || horaCorrida(x.hora, tiempos[i])),
+    );
+    if (r) salida.set(p.id, r.reg);
+  });
+  return salida;
+}
+
 /**
  * Marca en cada comprobante si ya esta registrado en Odoo. Si Odoo falla, la
  * conciliacion se ve igual con el estado en null (la columna dice "sin dato").
  */
-export async function conRegistroOdoo<T extends { orderId: string }>(
+export async function conRegistroOdoo<T extends { orderId: string; monto: number; fecha: string; cliente: string }>(
   comprobantes: T[],
 ): Promise<(T & { registradoOdoo: boolean | null })[]> {
   try {
-    const registradas = await ordenesRegistradasEnOdoo(comprobantes.map((c) => c.orderId));
+    const registradas = await registradasEnOdoo(comprobantes);
     return comprobantes.map((c) => ({ ...c, registradoOdoo: registradas.has(c.orderId) }));
   } catch (e: any) {
     console.error("[binance] pagos en Odoo:", e?.message);

@@ -65,7 +65,7 @@ export async function GET(request: NextRequest) {
       "ir.sequence": "Secuencia",
     };
 
-    const formattedLogs = logs.map((log) => {
+    const formattedLogs = logs!.map((log) => {
       const rawBody = log.body || "";
       const cleanBody = rawBody.replace(/<[^>]*>/g, "").replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
       let level = "INFO";

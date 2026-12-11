@@ -205,7 +205,7 @@ export async function POST(request: NextRequest) {
       ]
     );
 
-    const caseId = result.rows.insertId;
+    const caseId = (result.rows as any).insertId;
 
     await query(
       `INSERT INTO rma_history (case_id, from_status, to_status, changed_by, notes)

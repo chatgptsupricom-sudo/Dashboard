@@ -10,7 +10,7 @@ import { NOMBRES_SUCURSAL } from "@/lib/servicio-tecnico/sucursales";
  * filtran con `?company_id=`; sin elegir (null) ve todas las sedes juntas.
  * Se guarda en localStorage para que se mantenga al cambiar de pantalla.
  */
-const useSedeRmaStore = create<{ companyId: number | null; setCompanyId: (v: number | null) => void }>()(
+export const useSedeRmaStore = create<{ companyId: number | null; setCompanyId: (v: number | null) => void }>()(
   persist((set) => ({ companyId: null, setCompanyId: (companyId) => set({ companyId }) }), {
     name: "rma-sede",
   }),

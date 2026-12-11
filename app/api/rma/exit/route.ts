@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
       [case_id || null, product_description, quantity || 1, reason, exit_date, authorized_by, notes || null, sede.companyId || 9]
     );
 
-    return NextResponse.json({ success: true, id: result.rows.insertId }, { status: 201 });
+    return NextResponse.json({ success: true, id: (result.rows as any).insertId }, { status: 201 });
   } catch (error: any) {
     console.error("Error creating RMA exit:", error);
     return NextResponse.json({ error: error.message }, { status: 500 });

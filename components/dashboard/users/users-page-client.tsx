@@ -7,8 +7,8 @@ import { useState } from 'react';
 import { Plus, Edit2, Trash2, Check, X } from 'lucide-react';
 
 const mockUsers = [
-  { id: '1', name: 'Juan Pérez', email: 'juan@supricom.com', role: UserRole.PRESIDENCY, active: true },
-  { id: '2', name: 'María García', email: 'maria@supricom.com', role: UserRole.BRAND_MANAGEMENT, active: true },
+  { id: '1', name: 'Juan Pérez', email: 'juan@supricom.com', role: UserRole.SUPER_ADMIN, active: true },
+  { id: '2', name: 'María García', email: 'maria@supricom.com', role: UserRole.GERENTE_MARCA, active: true },
   { id: '3', name: 'Carlos López', email: 'carlos@supricom.com', role: UserRole.MARKETING, active: true },
 ];
 
@@ -18,7 +18,7 @@ export function UsersPageClient() {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
 
-  const canManageUsers = user?.role === UserRole.PROGRAMMERS || user?.role === UserRole.PRESIDENCY;
+  const canManageUsers = user?.role === UserRole.PROGRAMMERS;
 
   if (!canManageUsers) {
     return (
@@ -74,8 +74,7 @@ export function UsersPageClient() {
               />
               <select className="px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
                 <option value="">Seleccionar rol...</option>
-                <option value={UserRole.PRESIDENCY}>Presidencia</option>
-                <option value={UserRole.BRAND_MANAGEMENT}>Gerencia de Marca</option>
+                <option value={UserRole.GERENTE_MARCA}>Gerente de Marca</option>
                 <option value={UserRole.MARKETING}>Mercadeo</option>
                 <option value={UserRole.PROGRAMMERS}>Programadores</option>
               </select>

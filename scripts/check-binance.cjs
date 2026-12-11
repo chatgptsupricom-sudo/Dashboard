@@ -25,7 +25,34 @@ const stubs = {
 };
 const m = { exports: {} };
 new Function("require", "module", "exports", js)((id) => stubs[id] ?? require(id), m, m.exports);
-const { cruzar, mismoPagador } = m.exports;
+const { cruzar, mismoPagador, horaCorrida, copiasDePagos, cruzarCambios } = m.exports;
+
+// Cambios de divisas de JOSE LINAREZ (dic-2026): asientos a Criptos sin ID de orden.
+{
+  const L = (id, fecha, monto, texto, asiento) => ({ id, fecha, monto, texto, asiento });
+  const lineas = [
+    L(1, "2026-11-06", 4900, "cambio de  16400 JOSE  LINAREZ", "inv01606"), L(2, "2026-11-06", 3000, "CAMBIO DE  16400 JOSE  LINAREZ", "inv01608"),
+    L(3, "2026-11-06", 4500, "cambio de  16400 JOSE  LINAREZ", "inv01609"), L(4, "2026-11-10", 4500, "cambio  de  16400 JOSE  LINAREZ", "inv01603"),
+    L(5, "2026-11-19", 4500, "CAMBIO DE  9100 JOSE  LINAREZ", "inv01600"), L(6, "2026-11-19", 4600, "cambio de  9100 JOSE  LINAREZ", "inv01601"),
+    L(7, "2026-11-27", 4580, "CAMBIO DE  LINARES  4580.00", "inv01630"), L(8, "2026-11-27", 4000, "CAMBIO DE  LINARES  4000", "inv01631"),
+    L(9, "2026-11-27", 4500, "CAMBIO  DE  LINARES", "inv01632"), L(10, "2026-11-27", 3000, "CAMBIO DE LINARES", "inv01633"),
+    L(11, "2026-11-27", 3000, "Abono FERRETERIA ABC", "inv09999"),
+  ];
+  const C = (orderId, fecha, monto, cliente) => ({ orderId, fecha, monto, cliente });
+  const r = cruzarCambios([
+    C("a", "2026-11-18T14:18:00Z", 16400, "11-2026/JOSE LINARES"), C("b", "2026-11-27T00:59:00Z", 9100, "11-2026/JOSE LINARES"),
+    C("c", "2026-11-28T15:40:00Z", 4000, "11-2026/4 JOSE LINARES"), C("d", "2026-11-28T15:41:00Z", 3000, "11-2026/2 - JOSE LINARES"),
+    C("e", "2026-11-28T15:42:00Z", 4580, "11-2026/3 - JOSE LINARES"), C("f", "2026-11-10T01:53:00Z", 13200, "11-2026/JOSE LINARES"),
+    C("g", "2026-11-28T15:43:00Z", 3000, "OTRO CLIENTE SA"),
+  ], lineas);
+  assert.deepStrictEqual(r.get("a"), ["inv01606", "inv01608", "inv01609", "inv01603"]);
+  assert.deepStrictEqual(r.get("b"), ["inv01600", "inv01601"]);
+  assert.deepStrictEqual(r.get("c"), ["inv01631"]);
+  assert.deepStrictEqual(r.get("d"), ["inv01633"]);
+  assert.deepStrictEqual(r.get("e"), ["inv01630"]);
+  assert.ok(!r.has("f"), "13200 no esta en Odoo");
+  assert.ok(!r.has("g"), "un asiento de otro cliente no es suyo");
+}
 
 // Mismo pago leido en dos archivos (pares reales de dic-2026) y pagadores distintos.
 for (const [a, b] of [["Jose_G_Linarex", "Jose_G_Linarez"], ["Darttecnopunda", "Dartttecnopunda"], ["espeenza0512", "espeeanza0512"],
@@ -34,6 +61,30 @@ for (const [a, b] of [["Jose_G_Linarex", "Jose_G_Linarez"], ["Darttecnopunda", "
 }
 for (const [a, b] of [["Oriontech_vzla", "Jose_G_Linarez"], ["Ana", "Ena"], ["", "Ana"], ["User-dfee4061", "User-abcd4061"]]) {
   assert.ok(!mismoPagador(a, b), `${a} / ${b}`);
+}
+
+// La misma hora en otra zona (L-Y soluciones, dic-2026) y lo que no lo es.
+const t = (h) => Date.parse(`2026-12-02T${h}Z`);
+assert.ok(horaCorrida(t("13:38:44"), t("12:38:44")));
+assert.ok(horaCorrida(t("13:38:44"), t("09:39:20")));
+assert.ok(!horaCorrida(t("13:38:44"), t("13:38:00")));
+assert.ok(!horaCorrida(t("13:38:44"), t("12:45:00")));
+assert.ok(!horaCorrida(Date.parse("2026-12-03T03:38:44Z"), t("13:38:44")));
+
+// Copias ya guardadas: no salen como otro pago (pares reales de dic-2026).
+{
+  const p = (id, fecha, monto, pagador, conf = false) => ({ id: `e${id}`, fecha, monto, moneda: "USDT", tipo: "", pagador, fechaUtcConfirmada: conf });
+  const pagos = [
+    p(1563, "2026-12-04T15:21:39Z", 3758.95, "MEGAPIXEL CA"), p(1812, "2026-12-04T14:22:04Z", 3758.95, "MEGAPIXEL CA"),
+    p(787, "2026-11-10T15:58:45Z", 9250, "Jose_G_Linarex"), p(1042, "2026-11-10T15:58:45Z", 9250, "Jose_G_Linarez"),
+    p(1203, "2026-11-23T11:57:34Z", 1000, "Oriontech_vzla"), p(1204, "2026-11-23T11:56:55Z", 1000, "Oriontech_vzla"),
+    p(10, "2026-12-04T15:00:00Z", 500, "Otro"), p(11, "2026-12-04T15:00:30Z", 500, "Distinto"),
+  ];
+  const copias = copiasDePagos(pagos, new Set(["e1812", "e1203", "e1204"]));
+  assert.deepStrictEqual([...copias].sort(), ["e1042", "e1563"]);
+  // Tomada a mano con los minutos mal leídos: la otra copia da la hora del comprobante corrida 1 h.
+  const ronald = [p(1567, "2026-12-04T15:36:31Z", 1013.1, "Ronald Exicopy"), p(1808, "2026-12-04T14:43:49Z", 1013.1, "Ronald Exicopy"), p(20, "2026-12-04T14:40:00Z", 1013.1, "Ronald Exicopy")];
+  assert.deepStrictEqual([...copiasDePagos(ronald, new Set(["e1567"]), new Map([["e1567", Date.parse("2026-12-04T15:43:49Z")]]))], ["e1808"]);
 }
 
 const base = (id, fecha, monto, extra = {}) => ({

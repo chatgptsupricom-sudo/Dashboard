@@ -66,6 +66,7 @@ CREATE TABLE IF NOT EXISTS supricom_panel.nc_solicitudes (
   contacto_telefono VARCHAR(40) NULL,
   contacto_email VARCHAR(190) NULL,
   tracking_token CHAR(64) NULL,
+  vendedor_email VARCHAR(190) NULL,
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   UNIQUE KEY uq_nc_rma_nota (rma_nota_id),
   UNIQUE KEY uq_nc_tracking (tracking_token),

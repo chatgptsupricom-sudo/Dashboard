@@ -1,4 +1,5 @@
 import { asegurarAprobadoresGuardados } from "@/lib/notas-credito/datos";
+import { guardarVendedor } from "@/lib/notas-credito/vendedor";
 import type { SolicitudNC } from "@/lib/notas-credito/tipos";
 
 /**
@@ -10,9 +11,12 @@ import type { SolicitudNC } from "@/lib/notas-credito/tipos";
  *   aprobar     → quien aprueba (Gabriel)                           · preaprobada, o creada directa
  *   procesar    → quien hace la NC (Victor) · copia: quien la pidió y RMA de la sede · aprobada
  *   rechazada   → quien la pidió y RMA de la sede (copia a quien preaprueba, si la rechazó quien aprueba)
- *   procesada   → quien la pidió y RMA de la sede                  · la NC quedó publicada en Odoo
+ *   procesada   → quien la pidió y RMA de la sede · copia: el vendedor del cliente · la NC quedó publicada en Odoo
  *   almacen     → Almacén de la sede · copia: "copia_almacen"      · la NC quedó publicada en Odoo,
  *                 con los productos (y seriales) que se acreditan
+ *
+ * "El vendedor del cliente" es nc_solicitudes.vendedor_email, que el panel
+ * busca en Odoo justo antes de ese aviso (lib/notas-credito/vendedor.ts).
  *
  * "RMA de la sede" es el paso opcional "rma" de nc_aprobadores, solo en las
  * notas que vienen de RMA. Almacén y su copia son los pasos opcionales
@@ -39,6 +43,7 @@ async function procesar(aviso: AvisoNC, sol: SolicitudNC): Promise<void> {
   const url = process.env.N8N_NC_WEBHOOK_URL;
   if (!url) return;
   await asegurarAprobadoresGuardados(sol.company_id);
+  if (aviso === "procesada") await guardarVendedor(sol);
   const r = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },

@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
       },
     );
 
-    const formatted = companies.map((c) => ({
+    const formatted = companies!.map((c) => ({
       cid: c.id.toString(),
       name: c.name,
     }));

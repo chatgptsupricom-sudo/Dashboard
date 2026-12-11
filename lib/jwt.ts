@@ -10,7 +10,7 @@ export function generateToken(
   payload: Omit<JWTPayload, "iat" | "exp">,
 ): string {
   return jwt.sign(payload, JWT_SECRET, {
-    expiresIn: JWT_EXPIRATION,
+    expiresIn: JWT_EXPIRATION as jwt.SignOptions["expiresIn"],
   });
 }
 
