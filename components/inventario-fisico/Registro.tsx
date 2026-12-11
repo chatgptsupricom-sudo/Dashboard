@@ -533,7 +533,7 @@ export function TabGrupos({ jornada, datos, recargar }: Props) {
             <p className="text-sm text-gray-700">
               Cuando estén todos registrados y marcados los almacenistas, arma los grupos: cada grupo lleva <b>un almacenista</b> y los
               contadores se reparten <b>al azar y parejo</b>. Después, al hacer el corte, el panel le reparte a cada grupo los productos del
-              Central <b>por marca</b>, con el mismo trabajo para todos.
+              almacén <b>por marca</b>, con el mismo trabajo para todos.
             </p>
             <div className="flex flex-wrap items-end gap-4">
               <div className="space-y-1.5">

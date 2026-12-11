@@ -224,7 +224,7 @@ function AvisoMovidos({
   if (!n) {
     return (
       <p className="text-xs text-gray-500">
-        En Odoo no se movió nada del Central durante el conteo ({ventana}).
+        En Odoo no se movió nada del almacén durante el conteo ({ventana}).
         {boton}
       </p>
     );
@@ -232,7 +232,7 @@ function AvisoMovidos({
   return (
     <Aviso tono="ambar">
       {numero(n)} producto{n === 1 ? "" : "s"} se movi{n === 1 ? "ó" : "eron"} en Odoo durante el conteo ({ventana})
-      {congelado ? ", aunque el Central estaba congelado (se hizo directo en Odoo)" : ""}. Para ellos Odoo ya no decía lo mismo que la
+      {congelado ? ", aunque el almacén estaba congelado (se hizo directo en Odoo)" : ""}. Para ellos Odoo ya no decía lo mismo que la
       foto cuando se contaron: su diferencia puede venir de eso. Esto solo lee Odoo, no cambia nada allá.
       <Button size="sm" variant="outline" className="ml-2 h-7" onClick={onVer}>
         Ver cuáles

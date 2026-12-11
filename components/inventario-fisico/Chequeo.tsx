@@ -7,7 +7,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import type { ResultadoChequeo } from "@/lib/inventario-fisico/chequeo";
 import type { Jornada } from "@/lib/inventario-fisico/datos";
-import { INTENTOS_CORTE, NOMBRE_UBICACION_INVENTARIO, type ItemChequeo, type NivelChequeo } from "@/lib/inventario-fisico/tipos";
+import { INTENTOS_CORTE, nombreAlmacen, sedeInventario, type ItemChequeo, type NivelChequeo } from "@/lib/inventario-fisico/tipos";
 import { ErrorApi, fechaHora, haceCuanto, pedir } from "@/components/inventario-fisico/comunes";
 
 export type JornadaUI = Jornada & { corte_en_curso: boolean };
@@ -21,8 +21,8 @@ const ESTILO: Record<NivelChequeo, { icono: typeof Info; color: string; etiqueta
 const ORDEN: NivelChequeo[] = ["bloquea", "aviso", "info", "ok"];
 
 /**
- * Chequeo previo y corte. El corte toma la foto de Odoo del Central y desde
- * ahí se puede contar; en una jornada real congela los movimientos del Central
+ * Chequeo previo y corte. El corte toma la foto de Odoo del almacén de la sede y desde
+ * ahí se puede contar; en una jornada real congela los movimientos de ese almacén
  * que salen del panel. El servidor vuelve a revisar el chequeo al cortar.
  */
 export function TabChequeo({ jornada, onCambio }: { jornada: JornadaUI; onCambio: () => void }) {
@@ -52,8 +52,8 @@ export function TabChequeo({ jornada, onCambio }: { jornada: JornadaUI; onCambio
           <p className="text-sm text-gray-700">
             Antes del corte se revisa que todo esté listo: los grupos armados, nada a medias en Odoo ni en el panel (recepciones,
             despachos, ajustes) y los productos que suelen dar problemas. El corte toma la foto de lo que dice Odoo en{" "}
-            <b>{NOMBRE_UBICACION_INVENTARIO}</b> (con la Entrada) y desde ese momento los teléfonos pueden contar.
-            {!jornada.es_prueba && " En una jornada real, además, el panel deja de mover el Central (recepciones y despachos) hasta cerrar."}
+            <b>{sedeInventario(jornada.company_id)?.lugar}</b> y desde ese momento los teléfonos pueden contar.
+            {!jornada.es_prueba && ` En una jornada real, además, el panel deja de mover el ${nombreAlmacen(jornada.company_id)} (recepciones y despachos) hasta cerrar.`}
           </p>
           <div className="flex flex-wrap gap-2">
             <Button onClick={revisar} disabled={cargando} variant={res ? "outline" : "default"}>
@@ -185,15 +185,15 @@ function DialogoCorte({
           <DialogDescription asChild>
             <div className="space-y-2 text-sm text-gray-700">
               <p>
-                Se toma la foto de Odoo del Central. Tiene que haber <b>2 minutos sin movimientos</b> en el Central: si alguien valida
+                Se toma la foto de Odoo del {nombreAlmacen(jornada.company_id)}. Tiene que haber <b>2 minutos sin movimientos</b> en ese almacén: si alguien valida
                 algo mientras se lee, se vuelve a leer (hasta {INTENTOS_CORTE} veces, esperando 30 s entre intentos).
               </p>
               {jornada.es_prueba ? (
                 <p className="text-amber-800">Es una práctica: no se congela nada ni se cambia Odoo.</p>
               ) : (
                 <p className="text-red-800 font-medium">
-                  Desde el corte el panel no deja cargar recepciones a Odoo ni validar despachos del Central hasta cerrar el
-                  inventario. Pide que paren los movimientos en Odoo también (nadie valide transferencias del Central).
+                  Desde el corte el panel no deja cargar recepciones a Odoo ni validar despachos del {nombreAlmacen(jornada.company_id)} hasta cerrar el
+                  inventario. Pide que paren los movimientos en Odoo también (nadie valide transferencias de ese almacén).
                 </p>
               )}
               <p>Cuando termine, los teléfonos de los grupos pueden empezar a contar.</p>
@@ -272,9 +272,9 @@ export function EstadoCorte({ jornada, onCambio }: { jornada: JornadaUI; onCambi
             <p className="font-semibold">Tomando la foto de Odoo…</p>
             <p className="text-sm text-gray-600">
               Empezó {fechaHora(jornada.corte_iniciado_at)} ({haceCuanto(jornada.corte_iniciado_at)})
-              {jornada.corte_intentos > 1 ? ` · intento ${jornada.corte_intentos} de ${INTENTOS_CORTE}: hubo movimientos en el Central` : ""}.
+              {jornada.corte_intentos > 1 ? ` · intento ${jornada.corte_intentos} de ${INTENTOS_CORTE}: hubo movimientos en el ${nombreAlmacen(jornada.company_id)}` : ""}.
             </p>
-            <p className="text-xs text-gray-500">No hace falta quedarse en esta pantalla. Que nadie valide nada del Central en Odoo.</p>
+            <p className="text-xs text-gray-500">No hace falta quedarse en esta pantalla. Que nadie valide nada del {nombreAlmacen(jornada.company_id)} en Odoo.</p>
           </>
         )}
       </CardContent>

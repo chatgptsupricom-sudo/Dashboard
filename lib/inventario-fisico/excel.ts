@@ -1,7 +1,8 @@
 import ExcelJS from "exceljs";
 import {
-  NOMBRE_SEDE_INVENTARIO,
-  NOMBRE_UBICACION_INVENTARIO,
+  nombreAlmacen,
+  sedeInventario,
+  zonaSede,
   diferenciaFinal,
   nombreResponsable,
   textoMovido,
@@ -62,10 +63,13 @@ const persona = (por: string | null | undefined) => (por ? nombreResponsable(por
 const producto = (f: FilaExcel) => f.nombre ?? f.descripcion ?? "Producto sin código";
 const centavos = (n: number) => Math.round(n * 100) / 100;
 
-/** «2026-12-08» en hora de Caracas (para el nombre del archivo). */
-function diaCaracas(iso: string | null | undefined): string {
+/** «Panamá» → «panama» (nombre de archivo sin acentos). */
+const archivoSede = (n: string) => n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** «2026-12-08» en la hora de la sede (para el nombre del archivo). */
+function diaSede(iso: string | null | undefined, zona = CARACAS): string {
   const d = iso ? new Date(iso) : new Date();
-  return (Number.isNaN(d.getTime()) ? new Date() : d).toLocaleDateString("en-CA", { timeZone: CARACAS });
+  return (Number.isNaN(d.getTime()) ? new Date() : d).toLocaleDateString("en-CA", { timeZone: zona });
 }
 
 /** En qué quedó cada producto, en una palabra o dos (columna «Estado»). */
@@ -120,15 +124,19 @@ export function armarExcel(d: DatosExcel): PlanExcel {
   const r = d.resumen;
   const situacion = situacionActa(j.estado);
   const movidoDe = (f: FilaExcel) => (d.movidos && f.product_id !== null ? d.movidos[f.product_id] ?? null : null);
+  const cid = j.company_id ?? 9;
+  const sede = sedeInventario(cid);
+  const zona = zonaSede(cid);
+  const fa = (iso: string | null | undefined) => fechaActa(iso, true, zona);
 
   // ── Resumen
   const L: LineaResumen[] = [];
   const dato = (etiqueta: string, valor: number | string, formato: Formato, detalle?: string) =>
     L.push({ tipo: "dato", etiqueta, valor, formato, detalle });
 
-  const titulo = `Inventario físico · Central de ${NOMBRE_SEDE_INVENTARIO}`;
+  const titulo = `Inventario físico · ${nombreAlmacen(cid)}`;
   L.push({ tipo: "titulo", texto: titulo });
-  L.push({ tipo: "subtitulo", texto: `${j.nombre} · ${NOMBRE_UBICACION_INVENTARIO} · foto de Odoo del ${fechaActa(j.corte_at)}` });
+  L.push({ tipo: "subtitulo", texto: `${j.nombre} · ${sede?.lugar ?? ""} · foto de Odoo del ${fa(j.corte_at)}` });
   if (j.es_prueba) L.push({ tipo: "aviso", texto: "PRÁCTICA: no es el inventario real." });
   if (situacion === "cancelada") {
     L.push({ tipo: "aviso", texto: `INVENTARIO CANCELADO${j.motivo_cancelacion ? `: ${j.motivo_cancelacion}` : "."}` });
@@ -206,10 +214,10 @@ export function armarExcel(d: DatosExcel): PlanExcel {
   L.push({ tipo: "blanco", texto: "" });
   L.push({ tipo: "seccion", texto: "Datos" });
   dato("Dirigió", persona(j.corte_por ?? j.creada_por), "texto");
-  dato("Empezó (foto de Odoo)", fechaActa(j.corte_at), "texto");
-  if (j.terminado_at) dato("Terminó el conteo", fechaActa(j.terminado_at), "texto");
-  if (situacion === "cerrada") dato("Cerrado", `${fechaActa(j.cerrada_at)} por ${persona(j.cerrada_por)}`, "texto");
-  if (situacion === "cancelada") dato("Cancelado", `${fechaActa(j.cancelada_at)} por ${persona(j.cancelada_por)}`, "texto");
+  dato("Empezó (foto de Odoo)", fa(j.corte_at), "texto");
+  if (j.terminado_at) dato("Terminó el conteo", fa(j.terminado_at), "texto");
+  if (situacion === "cerrada") dato("Cerrado", `${fa(j.cerrada_at)} por ${persona(j.cerrada_por)}`, "texto");
+  if (situacion === "cancelada") dato("Cancelado", `${fa(j.cancelada_at)} por ${persona(j.cancelada_por)}`, "texto");
   const grupos = new Set(d.participantes.map((p) => p.grupo).filter((g) => g !== null)).size;
   dato(
     "Participaron",
@@ -230,7 +238,7 @@ export function armarExcel(d: DatosExcel): PlanExcel {
   L.push({
     tipo: "pie",
     // La hora termina en «p. m.»: sin otro punto detrás.
-    texto: `Generado por ${persona(d.generada.por)} el ${fechaActa(d.generada.at)} · Este inventario no modifica Odoo.`,
+    texto: `Generado por ${persona(d.generada.por)} el ${fa(d.generada.at)} · Este inventario no modifica Odoo.`,
   });
 
   // ── Diferencias
@@ -307,7 +315,7 @@ export function armarExcel(d: DatosExcel): PlanExcel {
     .filter(Boolean)
     .join("-");
   return {
-    archivo: `inventario-fisico-${diaCaracas(j.corte_at)}${sufijo ? `-${sufijo}` : ""}.xlsx`,
+    archivo: `inventario-fisico-${archivoSede(sede?.nombre ?? "valencia")}-${diaSede(j.corte_at, zona)}${sufijo ? `-${sufijo}` : ""}.xlsx`,
     encabezado: `${titulo} · ${j.nombre}${j.es_prueba ? " (práctica)" : ""}`,
     resumen: L,
     tablas: [
