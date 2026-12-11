@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireRoles } from "@/lib/auth/roles";
 import { buscarFacturaConSeriales, OdooNoDisponibleError } from "@/lib/servicio-tecnico/factura";
-import { buscarSerial, limpiarSerial } from "@/lib/rma/buscarSerial";
+import { buscarSerial, limpiarSerial, serialDeSede } from "@/lib/rma/buscarSerial";
+import { sedeDelToken } from "@/lib/auth/sedeRol";
 import { comprasDelProducto, facturasSmartbit, idsDeProducto, serialSmartbit } from "@/lib/rma/buscarCompras";
 import { casosDelSerial, reportePortal } from "@/lib/rma/reportePortal";
 
 export const dynamic = "force-dynamic";
 
 const SEDES = [7, 9, 10];
+const ROLES_VENDEDOR = ["vendedor", "seller"];
 const comparable = (s: string) => s.trim().toUpperCase();
 
 /**
@@ -27,10 +29,20 @@ const comparable = (s: string) => s.trim().toUpperCase();
  * - Factura + serial: `enFactura` dice si el serial es de esa factura de Odoo
  *   (en Smartbit lo marca la pantalla con los seriales de cada producto).
  * Busca en las tres sedes salvo que se pida una. No devuelve precios ni montos.
+ *
+ * El vendedor (`/vendedores/buscar-factura`) consulta solo la sede de su
+ * `cids`, aunque pida otra: factura, compras y serial (los movimientos del
+ * serial en otras sedes no salen) y los casos de RMA de ese serial en su sede.
+ * Sin `cids` válido responde 403.
  */
 export async function GET(request: NextRequest) {
-  const auth = await requireRoles(request, ["rma"]);
+  const auth = await requireRoles(request, ["rma", ...ROLES_VENDEDOR]);
   if (auth.error) return auth.error;
+  const esVendedor = ROLES_VENDEDOR.includes(String(auth.payload.role || "").toLowerCase().trim());
+  const sedeVendedor = esVendedor ? sedeDelToken(auth.payload) : null;
+  if (esVendedor && !sedeVendedor) {
+    return NextResponse.json({ error: "Tu usuario no tiene sede asignada." }, { status: 403 });
+  }
 
   const sp = request.nextUrl.searchParams;
   const numero = (sp.get("factura") || "").trim();
@@ -38,7 +50,7 @@ export async function GET(request: NextRequest) {
   const producto = (sp.get("producto") || "").trim();
   const cliente = (sp.get("cliente") || "").trim();
   const sedePedida = Number(sp.get("sede"));
-  const sede = SEDES.includes(sedePedida) ? sedePedida : undefined;
+  const sede = sedeVendedor ?? (SEDES.includes(sedePedida) ? sedePedida : undefined);
   if (!numero && !serial && !producto && !cliente) {
     return NextResponse.json({ error: "Escribe una factura, un serial, un producto o un cliente." }, { status: 400 });
   }
@@ -54,13 +66,14 @@ export async function GET(request: NextRequest) {
 
   try {
     const productoIds = serial && producto ? (await idsDeProducto(producto)).ids : [];
-    const [factura, smartbit, resultadoSerial, resultadoSerialSb, compras] = await Promise.all([
+    const [factura, smartbit, serialOdoo, resultadoSerialSb, compras] = await Promise.all([
       numero ? buscarFacturaConSeriales(numero, undefined, sede) : Promise.resolve(null),
       numero ? facturasSmartbit(numero, sede) : Promise.resolve(null),
       serial ? buscarSerial(serial, productoIds) : Promise.resolve(null),
       serial ? serialSmartbit(serial, producto, sede) : Promise.resolve(null),
       producto || cliente ? comprasDelProducto(producto, cliente, sede) : Promise.resolve(null),
     ]);
+    const resultadoSerial = serialOdoo && sedeVendedor ? serialDeSede(serialOdoo, sedeVendedor) : serialOdoo;
     // partner_id es interno de la creación de tickets: no sale.
     const facturaPublica = factura && factura.estado === "ok" ? (({ partner_id, ...resto }) => resto)(factura) : factura;
     const enFactura =
@@ -93,10 +106,12 @@ export async function GET(request: NextRequest) {
           })
         : Promise.resolve(null),
       serial
-        ? casosDelSerial(serial).catch((e) => {
-            console.error("[rma/buscar-factura] casos:", e?.message);
-            return null;
-          })
+        ? casosDelSerial(serial)
+            .then((casos) => (sedeVendedor ? casos.filter((c) => c.sede === sedeVendedor) : casos))
+            .catch((e) => {
+              console.error("[rma/buscar-factura] casos:", e?.message);
+              return null;
+            })
         : Promise.resolve(null),
     ]);
 
@@ -110,6 +125,8 @@ export async function GET(request: NextRequest) {
       compras,
       portal,
       casosSerial,
+      // La pantalla del vendedor muestra su sede en vez del selector.
+      sedeFija: sedeVendedor,
     });
   } catch (e: any) {
     if (e instanceof OdooNoDisponibleError) {

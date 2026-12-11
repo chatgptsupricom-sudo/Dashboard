@@ -161,14 +161,30 @@ export async function buscarSerial(entrada: string, productoIds: number[] = []):
   const movimientos = [...salidas.map((m) => movimiento(m, "salida")), ...devoluciones.map((m) => movimiento(m, "devolucion"))]
     .sort((a, b) => a.fecha.localeCompare(b.fecha));
 
+  return { serial, productos, movimientos, ...veredictoDe(movimientos) };
+}
+
+/**
+ * El veredicto sale de la última salida a un cliente de afuera y de si después
+ * volvió. `movimientos` del más viejo al más nuevo.
+ */
+function veredictoDe(movimientos: MovimientoSerial[]): { veredicto: Veredicto; venta: MovimientoSerial | null } {
   const aClientes = movimientos.filter((m) => !m.intercompania);
   const venta = [...aClientes].reverse().find((m) => m.tipo === "salida") ?? null;
-  let veredicto: Veredicto;
   if (venta) {
     const volvio = aClientes.some((m) => m.tipo === "devolucion" && m.fecha > venta.fecha);
-    veredicto = volvio ? "devuelto" : "comprado";
-  } else {
-    veredicto = movimientos.some((m) => m.tipo === "salida") ? "solo_entre_sedes" : "sin_salida";
+    return { veredicto: volvio ? "devuelto" : "comprado", venta };
   }
-  return { serial, veredicto, productos, venta, movimientos };
+  return { veredicto: movimientos.some((m) => m.tipo === "salida") ? "solo_entre_sedes" : "sin_salida", venta: null };
+}
+
+/**
+ * El resultado con solo lo que pasó en una sede (el vendedor consulta la suya,
+ * app/api/rma/buscar-factura): un serial que existe pero no se movió en esa
+ * sede queda "sin_salida".
+ */
+export function serialDeSede(r: ResultadoSerial, sede: number): ResultadoSerial {
+  if (r.veredicto === "no_existe") return r;
+  const movimientos = r.movimientos.filter((m) => m.sede === sede);
+  return { ...r, movimientos, ...veredictoDe(movimientos) };
 }

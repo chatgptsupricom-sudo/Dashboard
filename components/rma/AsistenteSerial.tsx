@@ -154,6 +154,7 @@ export function Conclusion({
   portal,
   casos,
   locale,
+  vendedor = false,
 }: {
   serial: string;
   odoo: SerialRes | null | undefined;
@@ -163,6 +164,8 @@ export function Conclusion({
   portal: ReportePortal | null | undefined;
   casos: CasoDelSerial[] | null | undefined;
   locale: string;
+  /** Vista del vendedor: sin «Crear caso» ni enlaces a la pantalla de RMA. */
+  vendedor?: boolean;
 }) {
   const t = useTranslations("rma.buscar_factura.asistente");
   const [copiado, setCopiado] = useState(false);
@@ -211,7 +214,7 @@ export function Conclusion({
   const clienteCaso = portal?.cliente || venta?.cliente || "";
   if (clienteCaso) qs.set("cliente", clienteCaso);
   const urlCaso = `/${locale}/rma/nuevo?${qs}`;
-  const puedeCrear = Boolean(facturaCaso || venta);
+  const puedeCrear = !vendedor && Boolean(facturaCaso || venta);
 
   if (!frase && !portal) return null;
 
@@ -240,18 +243,29 @@ export function Conclusion({
           {casos && casos.length > 0 ? (
             <div className="text-sm text-slate-700">
               <span>{t("con_casos", { n: casos.length })} </span>
-              {casos.map((c) => (
-                <Link
-                  key={c.id}
-                  href={`/${locale}/rma/casos/${c.id}`}
-                  className="mr-2 inline-flex items-center gap-1 text-violet-700 underline underline-offset-2 hover:text-violet-900"
-                >
-                  {t("caso", { caso: c.caso })}
-                  <span className="text-xs text-slate-500 no-underline">
-                    ({[c.estado, NOMBRES_SUCURSAL[c.sede ?? 0], c.creado ? fechaCorta(c.creado) : ""].filter(Boolean).join(" · ")})
+              {casos.map((c) => {
+                const detalle = (
+                  <>
+                    {t("caso", { caso: c.caso })}
+                    <span className="text-xs text-slate-500 no-underline">
+                      ({[c.estado, NOMBRES_SUCURSAL[c.sede ?? 0], c.creado ? fechaCorta(c.creado) : ""].filter(Boolean).join(" · ")})
+                    </span>
+                  </>
+                );
+                return vendedor ? (
+                  <span key={c.id} className="mr-2 inline-flex items-center gap-1 font-medium text-slate-800">
+                    {detalle}
                   </span>
-                </Link>
-              ))}
+                ) : (
+                  <Link
+                    key={c.id}
+                    href={`/${locale}/rma/casos/${c.id}`}
+                    className="mr-2 inline-flex items-center gap-1 text-violet-700 underline underline-offset-2 hover:text-violet-900"
+                  >
+                    {detalle}
+                  </Link>
+                );
+              })}
             </div>
           ) : casos ? (
             <p className="text-sm text-slate-500">{t("sin_casos")}</p>
