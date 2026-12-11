@@ -1,17 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, RefreshCw, Search } from "lucide-react";
+import { ChevronDown, Download, Loader2, RefreshCw, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Aviso } from "@/components/administracion/comunes";
-import { descargarExcel } from "@/lib/excel";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import type { Jornada } from "@/lib/inventario-fisico/datos";
 import type { FilaResultado, MovidosDurante, ResultadoFinal } from "@/lib/inventario-fisico/resultado";
 import {
   ETIQUETA_FILTRO_RESULTADO,
-  ETIQUETA_PRODUCTO,
   FILTROS_RESULTADO,
   diferenciaFinal,
   pasaFiltroResultado,
@@ -26,8 +30,9 @@ import { BotonActa, type EstadoMovidos } from "@/components/inventario-fisico/Ac
 /**
  * Pestaña «Resultado»: el resumen y el inventario final de la jornada contra
  * la foto de Odoo del corte. No se pasa nada a Odoo (decidido el 8-dic-2026):
- * esto es lo que queda del inventario, se baja en Excel y sale en el acta
- * para firmar (ActaInventario.tsx). Los valores al costo solo los ve el
+ * esto es lo que queda del inventario, se baja en Excel (lo arma el servidor,
+ * lib/inventario-fisico/excel.ts) y sale en el acta para firmar
+ * (ActaInventario.tsx). Los valores al costo solo los ve el
  * SuperAdmin (la API no los manda a los demás). Además marca los productos que
  * se movieron en Odoo durante el conteo (solo se lee Odoo, `?movidos=1`).
  */
@@ -105,7 +110,10 @@ export function TabResultado({ jornada, onIrMonitor }: { jornada: Jornada; onIrM
         <div className="flex-1 min-w-[260px]">
           <Avisos jornada={j} r={r} onIrMonitor={onIrMonitor} />
         </div>
-        <BotonActa datos={datos} movidos={porProducto} estadoMovidos={estadoMovidos} />
+        <div className="flex flex-wrap gap-2">
+          <BotonExcel jornadaId={jornada.id} conCosto={datos.con_costo} />
+          <BotonActa datos={datos} movidos={porProducto} estadoMovidos={estadoMovidos} />
+        </div>
       </div>
       <AvisoMovidos
         estado={estadoMovidos}
@@ -117,6 +125,65 @@ export function TabResultado({ jornada, onIrMonitor }: { jornada: Jornada; onIrM
       />
       <Tarjetas r={r} conCosto={datos.con_costo} />
       <TablaFinal datos={datos} movidos={porProducto} filtro={filtro} setFiltro={setFiltro} />
+    </div>
+  );
+}
+
+/**
+ * «Resultado en Excel»: lo arma el servidor (GET /api/inventario-fisico/resultado/excel).
+ * El SuperAdmin elige si lleva los valores al costo; por defecto el que se
+ * reparte va sin ellos.
+ */
+function BotonExcel({ jornadaId, conCosto }: { jornadaId: number; conCosto: boolean }) {
+  const [bajando, setBajando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const bajar = async (costo: boolean) => {
+    setBajando(true);
+    setError(null);
+    try {
+      const r = await fetch(`/api/inventario-fisico/resultado/excel?jornada=${jornadaId}${costo ? "&costo=1" : ""}`, { cache: "no-store" });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({}));
+        throw new Error(j?.error || `Error ${r.status}`);
+      }
+      const nombre = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "")?.[1] || "inventario-fisico.xlsx";
+      const url = URL.createObjectURL(await r.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = nombre;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (e: any) {
+      setError(e?.message || "No se pudo armar el Excel");
+    } finally {
+      setBajando(false);
+    }
+  };
+
+  const icono = bajando ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Download className="h-4 w-4 mr-1" />;
+  return (
+    <div className="flex flex-col items-end gap-1">
+      {conCosto ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" disabled={bajando}>
+              {icono} {bajando ? "Armando el Excel..." : "Resultado en Excel"} <ChevronDown className="h-4 w-4 ml-1" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onClick={() => void bajar(false)}>Sin valores (para compartir)</DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void bajar(true)}>Con los valores al costo</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <Button variant="outline" onClick={() => void bajar(false)} disabled={bajando}>
+          {icono} {bajando ? "Armando el Excel..." : "Resultado en Excel"}
+        </Button>
+      )}
+      {error && <p className="max-w-[260px] text-right text-xs text-red-600">{error}</p>}
     </div>
   );
 }
@@ -336,84 +403,6 @@ function TablaFinal({
     return l;
   }, [datos.filas, filtro, q, conCosto, pasa]);
 
-  const bajarExcel = () => {
-    const fila = (p: FilaResultado) => {
-      const dif = diferenciaFinal(p);
-      return {
-        Código: p.codigo ?? "",
-        Producto: etiquetaProducto(p),
-        Marca: p.marca ?? "",
-        Categoría: p.categoria ?? "",
-        Unidad: p.unidad ?? "",
-        "Odoo (corte)": p.odoo ?? "",
-        Conteo: p.conteo ?? "",
-        Reconteo: p.reconteo ?? "",
-        Final: p.resultado ?? "",
-        Diferencia: dif ?? "",
-        ...(conCosto
-          ? {
-              "Costo (USD)": p.costo ?? "",
-              "Valor diferencia": dif !== null && p.costo !== null ? Math.round(dif * p.costo * 100) / 100 : "",
-            }
-          : {}),
-        Dañadas: p.danadas || "",
-        "Cómo quedó": ETIQUETA_PRODUCTO[p.estado],
-        Decisión: p.decision ? `${numero(p.decision.cantidad)}: ${p.decision.motivo}` : "",
-        "Encontrado fuera de lista": p.encontrada ? "Sí" : "",
-        Grupo: p.conteo_grupo ?? "",
-        Contó: p.conteo_persona ?? "",
-        "Grupo reconteo": p.reconteo_grupo ?? "",
-        Recontó: p.reconteo_persona ?? "",
-        ...(movidos
-          ? (() => {
-              const m = movidoDe(movidos, p);
-              return {
-                "Movido en Odoo durante el conteo": m ? m.neto : "",
-                "Movimientos de Odoo": m ? m.referencias.join(", ") : "",
-              };
-            })()
-          : {}),
-      };
-    };
-    const r = datos.resumen;
-    const resumen: Array<Record<string, unknown>> = [
-      { Concepto: "Inventario", Cantidad: datos.jornada.nombre },
-      { Concepto: "Tipo", Cantidad: datos.jornada.es_prueba ? "Práctica" : "Inventario real" },
-      { Concepto: "Foto de Odoo (corte)", Cantidad: fechaHora(datos.jornada.corte_at) },
-      { Concepto: "Productos", Cantidad: r.productos },
-      { Concepto: "Resueltos", Cantidad: r.resueltos },
-      { Concepto: "Quedaron igual que Odoo", Cantidad: r.cuadran },
-      { Concepto: "Exactitud (%)", Cantidad: r.exactitud ?? "" },
-      { Concepto: "Con diferencia", Cantidad: r.con_diferencia },
-      { Concepto: "Productos que sobran", Cantidad: r.sobrantes.productos },
-      { Concepto: "Unidades que sobran", Cantidad: r.sobrantes.unidades },
-      { Concepto: "Productos que faltan", Cantidad: r.faltantes.productos },
-      { Concepto: "Unidades que faltan", Cantidad: r.faltantes.unidades },
-      { Concepto: "Unidades según Odoo", Cantidad: r.unidades_odoo },
-      { Concepto: "Unidades contadas (final)", Cantidad: r.unidades_final },
-      ...(conCosto
-        ? [
-            { Concepto: "Valor según Odoo (USD)", Cantidad: r.valor_odoo },
-            { Concepto: "Valor final (USD)", Cantidad: r.valor_final },
-            { Concepto: "Valor sobrante (USD)", Cantidad: r.sobrantes.valor },
-            { Concepto: "Valor faltante (USD)", Cantidad: r.faltantes.valor },
-            { Concepto: "Productos sin costo en Odoo", Cantidad: r.sin_costo },
-          ]
-        : []),
-      { Concepto: "Unidades dañadas", Cantidad: r.danadas },
-      { Concepto: "Encontrados fuera de lista", Cantidad: r.encontrados },
-      { Concepto: "Sin código", Cantidad: r.sin_codigo },
-      { Concepto: "Sin terminar", Cantidad: r.pendientes + r.por_decidir },
-      ...(movidos ? [{ Concepto: "Movidos en Odoo durante el conteo", Cantidad: Object.keys(movidos).length }] : []),
-    ];
-    const fecha = (datos.jornada.corte_at ?? new Date().toISOString()).slice(0, 10);
-    descargarExcel(`inventario-fisico-${fecha}`, [
-      { nombre: "Resumen", filas: resumen },
-      { nombre: "Inventario final", filas: datos.filas.map(fila) },
-      { nombre: "Diferencias", filas: datos.filas.filter((p) => pasaFiltroResultado(p, "diferencias")).map(fila) },
-    ]);
-  };
-
   return (
     <Card>
       <CardContent className="p-0">
@@ -424,9 +413,6 @@ function TablaFinal({
               <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-gray-400" />
               <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Código, nombre, marca o categoría" className="pl-8" />
             </div>
-            <Button variant="outline" onClick={bajarExcel}>
-              <Download className="h-4 w-4 mr-1" /> Excel
-            </Button>
           </div>
           <div className="flex flex-wrap gap-1.5">
             {filtros.filter((f) => f === "todos" || cuenta[f] || f === filtro).map((f) => (
@@ -521,7 +507,7 @@ function TablaFinal({
         )}
         <p className="border-t px-4 py-2 text-xs text-gray-500">
           «Final» es la cantidad que vale para el inventario: lo contado si el reconteo lo confirmó, lo de Odoo si el reconteo dio lo de
-          Odoo, o lo que se decidió. El Excel trae todo, con quién contó y recontó cada producto.
+          Odoo, o lo que se decidió. El Excel trae el resumen, las diferencias (con quién contó y recontó) y el inventario completo.
         </p>
       </CardContent>
     </Card>
