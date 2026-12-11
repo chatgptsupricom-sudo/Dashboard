@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ORDEN_SEDES_INVENTARIO } from "@/lib/inventario-fisico/tipos";
 import { idValido, jornadaDeSesion, requireSupervisor, respuestaError, sedeDeSesion } from "@/lib/inventario-fisico/acceso";
 import {
   ErrorInventario,
@@ -40,10 +41,28 @@ export async function GET(request: NextRequest) {
       const j = await jornadaDeSesion(sesion!, id);
       return NextResponse.json({ jornada: publica(j) });
     }
-    const sede = sedeDeSesion(sesion!);
-    const [abierta, historial] = await Promise.all([jornadaAbierta(sede), listarJornadas(sede)]);
+    const sede = sedeDeSesion(sesion!, request.nextUrl.searchParams.get("sede"));
+    const [abierta, historial, abiertas] = await Promise.all([
+      jornadaAbierta(sede),
+      listarJornadas(sede),
+      // Solo quien elige sede (la inducción) ve cómo está cada una.
+      sesion!.eligeSede
+        ? Promise.all(
+            ORDEN_SEDES_INVENTARIO.filter((c) => sesion!.sedes.includes(c)).map(async (c) => ({
+              company_id: c,
+              abierta: await jornadaAbierta(c),
+            })),
+          )
+        : Promise.resolve(null),
+    ]);
     return NextResponse.json({
       sede,
+      sedes: abiertas
+        ? abiertas.map((a) => ({
+            company_id: a.company_id,
+            abierta: a.abierta ? { id: a.abierta.id, estado: a.abierta.estado, es_prueba: a.abierta.es_prueba } : null,
+          }))
+        : null,
       jornada: abierta ? publica(abierta) : null,
       historial: historial.map(publica),
       yo: sesion!.por,
@@ -61,7 +80,7 @@ export async function POST(request: NextRequest) {
     const accion = String(body?.accion || "");
     const por = sesion!.por;
     if (accion === "crear") {
-      const id = await crearJornada(body, sedeDeSesion(sesion!), por);
+      const id = await crearJornada(body, sedeDeSesion(sesion!, body?.sede), por);
       return NextResponse.json({ ok: true, id });
     }
     const id = idValido(body?.id);

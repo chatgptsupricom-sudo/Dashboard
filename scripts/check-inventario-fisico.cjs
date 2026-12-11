@@ -440,7 +440,19 @@ if (enDesarrollo.length) {
   const m2 = server.match(/const CORREOS_INVENTARIO_EN_DESARROLLO = (\[[^\]]*\]);/);
   assert.ok(m2, "server.js no tiene CORREOS_INVENTARIO_EN_DESARROLLO");
   assert.deepStrictEqual(JSON.parse(m2[1].replace(/'/g, '"').replace(/,\s*]/, "]")), enDesarrollo, "server.js y tipos.ts con correos distintos");
+  const m3 = server.match(/const CORREOS_INVENTARIO_ELIGEN_SEDE = (\[[^\]]*\]);/);
+  assert.ok(m3, "server.js no tiene CORREOS_INVENTARIO_ELIGEN_SEDE");
+  assert.deepStrictEqual(
+    JSON.parse(m3[1].replace(/'/g, '"').replace(/,\s*]/, "]")),
+    t.CORREOS_ELIGEN_SEDE,
+    "server.js y tipos.ts con correos distintos para elegir sede",
+  );
 }
+// Solo los de CORREOS_ELIGEN_SEDE eligen sede (la inducción, 11-dic-2026).
+assert.deepStrictEqual(t.CORREOS_ELIGEN_SEDE, ["lino@supricom.com.ve"]);
+assert.strictEqual(t.eligeSedeInventario(" LINO@supricom.com.ve "), true);
+assert.strictEqual(t.eligeSedeInventario("otro@supricom.com.ve"), false);
+assert.strictEqual(t.eligeSedeInventario(""), false);
 
 // Abierta (lista vacía): por rol y sede.
 t.CORREOS_EN_DESARROLLO.length = 0;
@@ -457,6 +469,7 @@ assert.strictEqual(t.puedeEntrarInventario("gerente de operaciones", 1, ""), fal
 assert.strictEqual(t.puedeEntrarInventario("gerente de operaciones", null, ""), false, "sin sede no");
 assert.strictEqual(t.puedeEntrarInventario("almacen", 9, ""), false, "Almacén cuenta con el QR, no dirige");
 assert.strictEqual(t.puedeEntrarInventario("", 9, ""), false);
+assert.strictEqual(t.puedeEntrarInventario("vendedor", null, "lino@supricom.com.ve"), true, "quien elige sede entra sin sede propia");
 t.CORREOS_EN_DESARROLLO.push(...enDesarrollo);
 
 // ─── La página del teléfono es pública (sin usuario del panel) ───────────

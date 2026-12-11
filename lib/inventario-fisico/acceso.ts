@@ -5,6 +5,7 @@ import {
   ORDEN_SEDES_INVENTARIO,
   ROLES_ADMIN_INVENTARIO,
   esDesarrolladorInventario,
+  eligeSedeInventario,
   seccionEnDesarrollo,
   sedeInventario,
 } from "@/lib/inventario-fisico/tipos";
@@ -35,11 +36,14 @@ export type Sesion = {
   por: string;
   rol: string;
   /**
-   * La sede de su `cids` (Valencia 9, Caracas 10, Panamá 7): nadie elige
-   * sede, tampoco el SuperAdmin; el inventario es del almacén de su sede.
-   * Vacío = su usuario no tiene sede del inventario.
+   * La sede de su `cids` (Valencia 9, Caracas 10, Panamá 7): el inventario es
+   * del almacén de su sede, también para el SuperAdmin. Vacío = su usuario no
+   * tiene sede del inventario. Quien elige sede (`CORREOS_ELIGEN_SEDE`) tiene
+   * las tres, la suya primero.
    */
   sedes: number[];
+  /** Elige la sede en la pantalla: solo `CORREOS_ELIGEN_SEDE` (la inducción). */
+  eligeSede: boolean;
 };
 
 function rolDe(payload: any): string {
@@ -48,11 +52,21 @@ function rolDe(payload: any): string {
 
 function sedesDe(payload: any): number[] {
   const propia = sedeInventario(payload?.cids);
+  if (eligeSedeInventario(payload?.email)) {
+    const todas = [...ORDEN_SEDES_INVENTARIO] as number[];
+    return propia ? [propia.company_id, ...todas.filter((c) => c !== propia.company_id)] : todas;
+  }
   return propia ? [propia.company_id] : [];
 }
 
 function sesionDe(payload: any): Sesion {
-  return { payload, por: quien(payload), rol: rolDe(payload), sedes: sedesDe(payload) };
+  return {
+    payload,
+    por: quien(payload),
+    rol: rolDe(payload),
+    sedes: sedesDe(payload),
+    eligeSede: eligeSedeInventario(payload?.email),
+  };
 }
 
 const SIN_SEDE = "El inventario físico es del almacén de tu sede (Valencia, Caracas o Panamá) y tu usuario no tiene una de esas sedes";
@@ -70,7 +84,7 @@ async function exigir(request: NextRequest, roles: string[]): Promise<{ sesion?:
     if (!esDesarrolladorInventario(auth.payload?.email)) {
       return { error: NextResponse.json({ error: "Permisos insuficientes" }, { status: 403 }) };
     }
-    if (!sedeInventario(auth.payload?.cids)) {
+    if (!sedesDe(auth.payload).length) {
       return { error: NextResponse.json({ error: SIN_SEDE }, { status: 403 }) };
     }
     await asegurarTablas();
@@ -78,7 +92,7 @@ async function exigir(request: NextRequest, roles: string[]): Promise<{ sesion?:
   }
   const auth = await requireRoles(request, roles);
   if (auth.error) return { error: auth.error };
-  if (!sedeInventario(auth.payload?.cids)) {
+  if (!sedesDe(auth.payload).length) {
     return { error: NextResponse.json({ error: SIN_SEDE }, { status: 403 }) };
   }
   await asegurarTablas();
@@ -101,9 +115,14 @@ export async function jornadaDeSesion(sesion: Sesion, id: number): Promise<Jorna
   return j;
 }
 
-/** La sede de la sesión (la de su `cids`). No se elige: la URL no la cambia. */
-export function sedeDeSesion(sesion: Sesion): number {
+/**
+ * La sede en que trabaja: la de su `cids`, que la URL no cambia. Solo quien
+ * elige sede (`CORREOS_ELIGEN_SEDE`) puede pedir otra (`?sede=` o `{sede}`).
+ */
+export function sedeDeSesion(sesion: Sesion, pedida?: unknown): number {
   if (!sesion.sedes.length) throw new ErrorInventario(SIN_SEDE, 403);
+  const n = Number(pedida);
+  if (sesion.eligeSede && sesion.sedes.includes(n)) return n;
   return sesion.sedes[0];
 }
 
