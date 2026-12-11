@@ -104,13 +104,23 @@ export function useInventarioEnVivo(alAvisar: (aviso: AvisoEnVivo, todos: AvisoE
   }, [esperaMs]);
 }
 
-/** Hora de Caracas, corta. */
+/**
+ * Zona horaria de las horas que se muestran: la de la sede que se está
+ * mirando (Panamá va una hora detrás de Venezuela). La fija la pantalla
+ * principal al cargar la sede (`fijarZonaInventario`).
+ */
+let zonaInventario = "America/Caracas";
+export function fijarZonaInventario(zona: string): void {
+  zonaInventario = zona || "America/Caracas";
+}
+
+/** Hora de la sede, corta. */
 export function fechaHora(iso: string | null | undefined, conFecha = true): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleString("es-VE", {
-    timeZone: "America/Caracas",
+    timeZone: zonaInventario,
     ...(conFecha ? { day: "2-digit", month: "2-digit" } : {}),
     hour: "2-digit",
     minute: "2-digit",

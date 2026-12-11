@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { idValido, requireSupervisor, respuestaError } from "@/lib/inventario-fisico/acceso";
+import { idValido, jornadaDeSesion, requireSupervisor, respuestaError } from "@/lib/inventario-fisico/acceso";
 import { ErrorInventario } from "@/lib/inventario-fisico/datos";
 import { armarExcel, libroExcel } from "@/lib/inventario-fisico/excel";
 import { movidosDurante, resultadoFinal } from "@/lib/inventario-fisico/resultado";
@@ -21,6 +21,7 @@ export async function GET(request: NextRequest) {
   try {
     const id = idValido(params.get("jornada"));
     if (!id) throw new ErrorInventario("Falta la jornada");
+    await jornadaDeSesion(sesion!, id);
     const conCosto = sesion!.rol === "superadmin" && params.get("costo") === "1";
     const r = await resultadoFinal(id, conCosto, sesion!.por);
     if (!r) throw new ErrorInventario("La jornada no existe", 404);

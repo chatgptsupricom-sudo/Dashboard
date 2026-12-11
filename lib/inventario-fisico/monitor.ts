@@ -7,6 +7,7 @@ import {
   type EstadoProducto,
   type EstadoTarea,
   type ProgresoTareas,
+  sedeDeJornada,
 } from "@/lib/inventario-fisico/tipos";
 import { fechaCol, filas, leerJornada, type Jornada } from "@/lib/inventario-fisico/datos";
 import { corteEnCurso } from "@/lib/inventario-fisico/corte";
@@ -255,8 +256,8 @@ export async function monitor(jornadaId: number): Promise<Monitor | null> {
 const cacheMovs = new Map<number, { at: number; datos: MovimientoOdoo[] }>();
 
 /**
- * Lo que se movió en Odoo en el Central después de la foto. Con el Central
- * congelado no debería haber nada; si hay, quien lea el resultado tiene que
+ * Lo que se movió en Odoo en el almacén de la sede después de la foto. Con
+ * el almacén congelado no debería haber nada; si hay, quien lea el resultado tiene que
  * tomarlo en cuenta. Un minuto en memoria.
  */
 export async function movimientosTrasCorte(j: Jornada, refrescar = false): Promise<MovimientoOdoo[]> {
@@ -264,7 +265,7 @@ export async function movimientosTrasCorte(j: Jornada, refrescar = false): Promi
   const c = cacheMovs.get(j.id);
   if (!refrescar && c && Date.now() - c.at < 60_000) return c.datos;
   const desde = j.corte_at.replace("T", " ").replace(/Z$/, "").slice(0, 19);
-  const datos = await movimientosDesde(desde, 300, new Set(j.ubicaciones));
+  const datos = await movimientosDesde(sedeDeJornada(j), desde, 300, new Set(j.ubicaciones));
   cacheMovs.set(j.id, { at: Date.now(), datos });
   return datos;
 }
