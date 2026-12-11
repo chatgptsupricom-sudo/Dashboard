@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { idValido, jornadaDeSesion, requireSupervisor, respuestaError, sedePedida } from "@/lib/inventario-fisico/acceso";
+import { idValido, jornadaDeSesion, requireSupervisor, respuestaError, sedeDeSesion } from "@/lib/inventario-fisico/acceso";
 import {
   ErrorInventario,
   accionJornada,
@@ -40,17 +40,10 @@ export async function GET(request: NextRequest) {
       const j = await jornadaDeSesion(sesion!, id);
       return NextResponse.json({ jornada: publica(j) });
     }
-    const sede = sedePedida(sesion!, request.nextUrl.searchParams.get("sede"));
-    const [abierta, historial, abiertas] = await Promise.all([
-      jornadaAbierta(sede),
-      listarJornadas(sede),
-      Promise.all(sesion!.sedes.map(async (c) => ({ company_id: c, abierta: await jornadaAbierta(c) }))),
-    ]);
+    const sede = sedeDeSesion(sesion!);
+    const [abierta, historial] = await Promise.all([jornadaAbierta(sede), listarJornadas(sede)]);
     return NextResponse.json({
       sede,
-      sedes: sesion!.eligeSede
-        ? abiertas.map((a) => ({ company_id: a.company_id, abierta: a.abierta ? { id: a.abierta.id, estado: a.abierta.estado, es_prueba: a.abierta.es_prueba } : null }))
-        : null,
       jornada: abierta ? publica(abierta) : null,
       historial: historial.map(publica),
       yo: sesion!.por,
@@ -68,7 +61,7 @@ export async function POST(request: NextRequest) {
     const accion = String(body?.accion || "");
     const por = sesion!.por;
     if (accion === "crear") {
-      const id = await crearJornada(body, sedePedida(sesion!, body?.sede), por);
+      const id = await crearJornada(body, sedeDeSesion(sesion!), por);
       return NextResponse.json({ ok: true, id });
     }
     const id = idValido(body?.id);

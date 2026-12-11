@@ -142,9 +142,10 @@ export function esDesarrolladorInventario(email: unknown): boolean {
 export function puedeEntrarInventario(rol: unknown, cids: unknown, email: unknown): boolean {
   if (seccionEnDesarrollo()) return esDesarrolladorInventario(email);
   const r = String(rol || "").toLowerCase().trim();
-  if (r === "superadmin") return true;
+  // El inventario es del almacén de la sede de su `cids`: sin sede, nadie
+  // (tampoco el SuperAdmin) tiene un almacén que contar.
   if (!sedeInventario(cids)) return false;
-  return ROLES_ADMIN_INVENTARIO.includes(r);
+  return r === "superadmin" || ROLES_ADMIN_INVENTARIO.includes(r);
 }
 
 /** Un teléfono que no da señal en este tiempo sale en alerta en el monitor. */
