@@ -14,6 +14,8 @@
 export const VENDEDORES_RETIRADOS: { userId: number; nombre: string; sede: number; desde: string }[] = [
   // Sus clientes pasaron a Daniel Espinoza, Maryori Villanueva y Arturo Aray.
   { userId: 367, nombre: "Bladimir Vasquez", sede: 9, desde: "2026-10-29" },
+  // Su cuota inflaba la meta de la sede en Cuota y Stoplight.
+  { userId: 372, nombre: "Arturo Aray", sede: 9, desde: "2026-12-11" },
 ];
 
 const normalizar = (s: string | null | undefined) =>
