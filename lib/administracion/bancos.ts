@@ -30,6 +30,7 @@ import {
   ajustePermitido,
   destinoPorApunte,
   saldosDelMes,
+  sinCopiasEntreArchivos,
   parejasDevueltas,
   posiblesDuplicados,
   aTasaUno,
@@ -2500,7 +2501,10 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
     query("SELECT huella, st_line_id, detalle, aprobado_por, created_at FROM banco_conciliaciones WHERE journal_id = ?", [cuenta.id]),
   ]);
   // Solo las lineas que siguen publicadas en Odoo (alguien pudo romper la conciliacion y borrarla o cancelarla alla).
-  const enSemanaHuellas = new Set(movs.rows.map((r: any) => r.huella));
+  // El mismo movimiento en dos estados de cuenta que se solapan va una vez: queda el ya conciliado o amarrado.
+  const tomadas = new Set<string>([...concs.rows, ...amarres.rows].map((r: any) => String(r.huella)));
+  const filasMov: any[] = sinCopiasEntreArchivos(movs.rows as any[], (r) => tomadas.has(r.huella));
+  const enSemanaHuellas = new Set(filasMov.map((r: any) => r.huella));
   const filasConc = concs.rows.filter((r: any) => enSemanaHuellas.has(r.huella));
   const idsLinea = filasConc.map((r: any) => Number(r.st_line_id));
   // id de la linea -> si ya esta conciliada (una "sin conciliar" pudo terminarse en Odoo) y su asiento.
@@ -2539,7 +2543,7 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
       ]),
   );
   const mercantil = !!(await credencialesMercantil(cuenta.id, cuenta.sede));
-  const movimientos: Movimiento[] = movs.rows.map((r: any) => ({
+  const movimientos: Movimiento[] = filasMov.map((r: any) => ({
     id: r.huella,
     fecha: r.fecha,
     referencia: r.referencia,
@@ -2550,7 +2554,7 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
   const excelIds = new Set(estados.rows.filter((e: any) => esExcel(e.archivo_nombre)).map((e: any) => e.id));
   const recortados = new Map<number, Movimiento[]>();
   for (const [i, m] of movimientos.entries()) {
-    const id = movs.rows[i].estado_id;
+    const id = filasMov[i].estado_id;
     if (m.referencia.length !== 60 || !excelIds.has(id)) continue;
     const grupo = recortados.get(id) ?? [];
     grupo.push(m);
@@ -2794,7 +2798,7 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
   const fin = finDeMes(mes);
   const [movs, estados, historial, deshechos, previo, ultimoAntes] = await Promise.all([
     query(
-      `SELECT DATE_FORMAT(m.fecha, '%Y-%m-%d') AS fecha, m.monto, m.saldo
+      `SELECT m.estado_id, DATE_FORMAT(m.fecha, '%Y-%m-%d') AS fecha, m.referencia, m.descripcion, m.monto, m.saldo
          FROM banco_movimientos m
          JOIN (SELECT MIN(id) AS id FROM banco_movimientos WHERE journal_id = ? AND fecha BETWEEN ? AND ? GROUP BY huella) u ON u.id = m.id
         ORDER BY m.fecha, m.id`,
@@ -2821,7 +2825,7 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
     ),
     query("SELECT DATE_FORMAT(MAX(fecha), '%Y-%m-%d') AS dia FROM banco_movimientos WHERE journal_id = ? AND fecha < ?", [cuenta.id, inicio]),
   ]);
-  const lista = movs.rows.map(filaMov);
+  const lista = sinCopiasEntreArchivos(movs.rows as any[]).map(filaMov);
   const saldos = saldosDelMes(lista);
   const cubierto = (dia: string) => estados.rows.some((e: any) => dia >= e.desde && dia <= e.hasta);
   const dias = Array.from({ length: Number(fin.slice(8)) }, (_, i) => sumarDias(inicio, i));
@@ -2834,11 +2838,13 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
   } else if (ultimoAntes.rows[0]?.dia) {
     const dia = String(ultimoAntes.rows[0].dia);
     const { rows } = await query(
-      `SELECT DATE_FORMAT(m.fecha, '%Y-%m-%d') AS fecha, m.monto, m.saldo FROM banco_movimientos m
-         JOIN (SELECT MIN(id) AS id FROM banco_movimientos WHERE journal_id = ? AND fecha = ? GROUP BY huella) u ON u.id = m.id`,
+      `SELECT m.estado_id, DATE_FORMAT(m.fecha, '%Y-%m-%d') AS fecha, m.referencia, m.descripcion, m.monto, m.saldo
+         FROM banco_movimientos m
+         JOIN (SELECT MIN(id) AS id FROM banco_movimientos WHERE journal_id = ? AND fecha = ? GROUP BY huella) u ON u.id = m.id
+        ORDER BY m.id`,
       [cuenta.id, dia],
     );
-    const s = saldosDelMes(rows.map(filaMov));
+    const s = saldosDelMes(sinCopiasEntreArchivos(rows as any[]).map(filaMov));
     if (s) anterior = { saldo: s.final, fuente: `estado de cuenta del ${dia.split("-").reverse().join("/")}` };
   }
 
@@ -2943,7 +2949,7 @@ export async function librosDelMes(cuenta: CuentaBanco, mes: string) {
   const cuentaId = Array.isArray(diario?.default_account_id) ? diario.default_account_id[0] : 0;
   if (!cuentaId) throw new Error("El diario no tiene cuenta del banco en Odoo");
   const monto = (l: any) => Math.round(Number(cuenta.moneda ? l.amount_currency : l.balance) * 100) / 100;
-  const [inicial, apuntes, { rows: movs }] = await Promise.all([
+  const [inicial, apuntes, { rows: movsGuardados }] = await Promise.all([
     saldoLibros(cuenta, sumarDias(inicio, -1)),
     leer(
       "account.move.line",
@@ -2952,11 +2958,14 @@ export async function librosDelMes(cuenta: CuentaBanco, mes: string) {
       { order: "date, id" },
     ),
     query(
-      `SELECT DATE_FORMAT(m.fecha, '%Y-%m-%d') AS fecha, m.monto FROM banco_movimientos m
-         JOIN (SELECT MIN(id) AS id FROM banco_movimientos WHERE journal_id = ? AND fecha BETWEEN ? AND ? GROUP BY huella) u ON u.id = m.id`,
+      `SELECT m.estado_id, DATE_FORMAT(m.fecha, '%Y-%m-%d') AS fecha, m.referencia, m.descripcion, m.monto, m.saldo
+         FROM banco_movimientos m
+         JOIN (SELECT MIN(id) AS id FROM banco_movimientos WHERE journal_id = ? AND fecha BETWEEN ? AND ? GROUP BY huella) u ON u.id = m.id
+        ORDER BY m.fecha, m.id`,
       [cuenta.id, inicio, fin],
     ),
   ]);
+  const movs = sinCopiasEntreArchivos(movsGuardados as any[]);
   // Contra que quedo cada asiento (las otras cuentas) y si su linea de extracto esta conciliada.
   const moveIds = [...new Set(apuntes.map((a) => a.move_id[0]))];
   const otras = moveIds.length
