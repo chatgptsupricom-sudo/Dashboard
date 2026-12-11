@@ -1046,3 +1046,49 @@ export function emparejarViejas<M extends MovPanel>(lineas: LineaOdooVieja[], mo
   }
   return res;
 }
+
+// ---------- Copias de un movimiento en dos estados de cuenta ----------
+
+type FilaGuardada = {
+  estado_id: number;
+  fecha: string;
+  referencia: string | null;
+  descripcion: string | null;
+  monto: number | string;
+  saldo: number | string | null;
+};
+
+/**
+ * Quita las copias de un movimiento que vino en dos estados de cuenta que se solapan. El banco no siempre lo exporta
+ * igual: Banesco 4182 de Valencia trae el 02/11/2026 en el estado de octubre con la referencia con ceros y con saldo
+ * (00000000118) y en el de noviembre sin ceros y sin saldo (118); con huellas distintas salian dos veces y noviembre
+ * descuadraba justo por su suma (dic-2026). Mismo dia, monto, descripcion y referencia sin ceros = el mismo movimiento.
+ * De cada uno quedan tantos como trae el archivo que mas trae (dos iguales en un mismo archivo son dos). Quedan primero
+ * los que pide `primero` (ya conciliados o amarrados), despues los que traen saldo, despues el de la fila mas vieja.
+ */
+export function sinCopiasEntreArchivos<T extends FilaGuardada>(filas: T[], primero: (f: T) => boolean = () => false): T[] {
+  const clave = (f: T) =>
+    [
+      f.fecha,
+      Number(f.monto).toFixed(2),
+      String(f.referencia || "").trim().replace(/^0+/, ""),
+      String(f.descripcion || "").replace(/\s+/g, " ").trim().toUpperCase(),
+    ].join("|");
+  const grupos = new Map<string, number[]>();
+  filas.forEach((f, i) => grupos.set(clave(f), [...(grupos.get(clave(f)) || []), i]));
+  const fuera = new Set<number>();
+  for (const idx of grupos.values()) {
+    const porArchivo = new Map<number, number>();
+    for (const i of idx) porArchivo.set(filas[i].estado_id, (porArchivo.get(filas[i].estado_id) || 0) + 1);
+    const quedan = Math.max(...porArchivo.values());
+    if (idx.length <= quedan) continue;
+    const orden = [...idx].sort(
+      (a, b) =>
+        Number(primero(filas[b])) - Number(primero(filas[a])) ||
+        Number(filas[b].saldo !== null) - Number(filas[a].saldo !== null) ||
+        a - b,
+    );
+    for (const i of orden.slice(quedan)) fuera.add(i);
+  }
+  return filas.filter((_, i) => !fuera.has(i));
+}
