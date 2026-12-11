@@ -118,22 +118,29 @@ function salasMercancia(sesion) {
 // Sala del inventario fisico (lib/inventario-fisico/datos.ts, `avisar`):
 // el aviso solo dice "algo cambio" y cada pantalla vuelve a pedir lo suyo
 // con su sesion. superadmin escucha `inventario_todas`; quien dirige
-// (Gerente de Operaciones) y quien cuenta (Almacen) escuchan los de su sede.
+// (Gerente de Operaciones) y Almacen escuchan solo los de su sede.
 // Mientras la seccion se desarrolla solo escuchan estos correos: copia de
 // CORREOS_EN_DESARROLLO de lib/inventario-fisico/tipos.ts (las dos listas
 // iguales, lo revisa scripts/check-inventario-fisico.cjs).
 const CORREOS_INVENTARIO_EN_DESARROLLO = ["lino@supricom.com.ve"];
 
+// Sedes con inventario fisico (SEDES_INVENTARIO de lib/inventario-fisico/tipos.ts):
+// Valencia, Caracas y Panama, cada una con su jornada y su sala.
+const SEDES_INVENTARIO_FISICO = [9, 10, 7];
+
 function salasInventario(sesion) {
+  const rol = String(sesion?.role || "").toLowerCase().trim();
+  const cids = Number(sesion?.cids);
+  const sedeValida = SEDES_INVENTARIO_FISICO.includes(cids);
   if (CORREOS_INVENTARIO_EN_DESARROLLO.length) {
     const correo = String(sesion?.email || "").toLowerCase().trim();
-    return correo && CORREOS_INVENTARIO_EN_DESARROLLO.includes(correo) ? ["inventario_todas"] : [];
+    if (!correo || !CORREOS_INVENTARIO_EN_DESARROLLO.includes(correo)) return [];
+    // Quien desarrolla escucha como lo haria su rol: asi se prueba la sede.
+    return rol === "superadmin" || !sedeValida ? ["inventario_todas"] : [`inventario_${cids}`];
   }
-  const rol = String(sesion?.role || "").toLowerCase().trim();
   if (rol === "superadmin") return ["inventario_todas"];
   if (rol !== "gerente de operaciones" && rol !== "almacen") return [];
-  const cids = Number(sesion?.cids);
-  if (!Number.isFinite(cids) || cids <= 0) return [];
+  if (!sedeValida) return [];
   return [`inventario_${cids}`];
 }
 
