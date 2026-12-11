@@ -161,6 +161,8 @@ export type Candidato = {
   notas: string;
   updated_by: string | null;
   updated_at: string | null;
+  /** Su CV en PDF (lib/seleccion/cv.ts), si se cargó; no es un campo editable. */
+  cv_id: number | null;
 };
 
 export type TipoCampo = "texto" | "textoLargo" | "fecha" | "opcion" | "fuente";

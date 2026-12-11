@@ -12,7 +12,7 @@ import {
   type Requisicion,
 } from "@/lib/seleccion/tipos";
 import { URGENCIAS, type OrigenSolicitud } from "@/lib/solicitudes-personal/tipos";
-import { Pencil, UserPlus } from "lucide-react";
+import { FileText, Pencil, UserPlus } from "lucide-react";
 import { CampoFecha, Dias, Pastilla, TONO, fechaCorta } from "./comunes";
 
 export type Grupo = { requisicion: Requisicion; estado: EstadoReq; candidatos: Candidato[] };
@@ -221,12 +221,26 @@ export function Matriz({
                   <tr key={c.id} className="hover:bg-blue-50/30">
                     {i === 0 && celdasVacante}
                     <td className={td}>
-                      <button
-                        onClick={() => onEditarCandidato(c)}
-                        className="whitespace-nowrap text-left text-xs font-semibold text-slate-900 hover:text-blue-700 hover:underline"
-                      >
-                        {c.nombre}
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          onClick={() => onEditarCandidato(c)}
+                          className="whitespace-nowrap text-left text-xs font-semibold text-slate-900 hover:text-blue-700 hover:underline"
+                        >
+                          {c.nombre}
+                        </button>
+                        {c.cv_id && (
+                          <a
+                            href={`/api/rrhh/seleccion/cv?candidato=${c.id}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="Ver CV"
+                            aria-label={`Ver CV de ${c.nombre}`}
+                            className="text-slate-400 hover:text-blue-700"
+                          >
+                            <FileText className="h-3.5 w-3.5" />
+                          </a>
+                        )}
+                      </div>
                     </td>
                     <td className={`${td} whitespace-nowrap text-xs text-slate-600`}>{c.telefono || "—"}</td>
                     <td className={`${td} max-w-[180px] truncate text-xs text-slate-600`} title={c.correo}>

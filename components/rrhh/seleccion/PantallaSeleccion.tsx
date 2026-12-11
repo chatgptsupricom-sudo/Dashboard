@@ -20,10 +20,11 @@ import {
 } from "@/lib/seleccion/tipos";
 import { diasEntre } from "@/lib/seleccion/tipos";
 import type { OrigenSolicitud } from "@/lib/solicitudes-personal/tipos";
-import { CircleHelp, ClipboardList, Loader2, UserPlus, X } from "lucide-react";
+import { CircleHelp, ClipboardList, FileUp, Loader2, UserPlus, X } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { CargarCV } from "./CargarCV";
 import { FormCandidato, FormRequisicion, MotivoNoElegible } from "./Formularios";
 import { Indicadores } from "./Indicadores";
 import { Matriz, type Grupo } from "./Matriz";
@@ -48,7 +49,7 @@ function pasosSeleccion(setVista: (v: Vista) => void): PasoRecorrido[] {
       selector: '[data-tour="sel-acciones"]',
       titulo: "De dónde salen las requisiciones",
       texto:
-        "No se crean aquí: nacen solas cuando el SuperAdmin aprueba una Solicitud de personal (botón azul). «Candidato» agrega a alguien a una requisición y Excel baja lo que estás viendo.",
+        "No se crean aquí: nacen solas cuando el SuperAdmin aprueba una Solicitud de personal (botón azul). «Cargar CV» sube los PDF que bajaste del portal: la IA lee nombre, teléfono y correo, los revisas y quedan como candidatos con su CV. «Candidato» agrega a uno a mano y Excel baja lo que estás viendo.",
       antes: matriz,
     },
     {
@@ -109,7 +110,7 @@ export default function PantallaSeleccion() {
   const [error, setError] = useState<string | null>(null);
 
   const [vista, setVista] = useState<Vista>("matriz");
-  const recorrido = useRecorrido("tour-seleccion-v2", !cargando, { cadaVez: true });
+  const recorrido = useRecorrido("tour-seleccion-v3", !cargando, { cadaVez: true });
   const pasosTour = useMemo(() => pasosSeleccion(setVista), []);
   const [sede, setSede] = useState("todas");
   const [estado, setEstado] = useState<FiltroEstado>("activas");
@@ -119,6 +120,7 @@ export default function PantallaSeleccion() {
   const [busqueda, setBusqueda] = useState("");
 
   const [formReq, setFormReq] = useState<{ abierto: boolean; req: Requisicion | null }>({ abierto: false, req: null });
+  const [cargarCV, setCargarCV] = useState(false);
   const [formCand, setFormCand] = useState<{ abierto: boolean; cand: Candidato | null; reqId: number | null }>({
     abierto: false,
     cand: null,
@@ -302,6 +304,13 @@ export default function PantallaSeleccion() {
         <div data-tour="sel-acciones" className="flex flex-wrap gap-2">
           <BotonExcel archivo={`seleccion-personal-${hoy}`} hojas={hojasExcel} />
           <button
+            onClick={() => setCargarCV(true)}
+            disabled={!requisiciones.length}
+            className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:border-blue-300 disabled:opacity-50"
+          >
+            <FileUp className="h-4 w-4" /> Cargar CV
+          </button>
+          <button
             onClick={() => setFormCand({ abierto: true, cand: null, reqId: null })}
             disabled={!requisiciones.length}
             className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:border-blue-300 disabled:opacity-50"
@@ -450,6 +459,17 @@ export default function PantallaSeleccion() {
         onCerrar={() => setFormReq({ abierto: false, req: null })}
         onGuardado={() => {
           setFormReq({ abierto: false, req: null });
+          cargar();
+        }}
+      />
+      <CargarCV
+        abierto={cargarCV}
+        requisiciones={requisiciones}
+        candidatos={candidatos}
+        requisicionInicial={grupos.length === 1 ? grupos[0].requisicion.id : null}
+        onCerrar={() => setCargarCV(false)}
+        onGuardado={() => {
+          setCargarCV(false);
           cargar();
         }}
       />
