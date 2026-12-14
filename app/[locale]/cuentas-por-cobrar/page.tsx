@@ -25,6 +25,7 @@ import {
   Download,
   Check,
 } from "lucide-react";
+import { VerEnOdoo } from "@/components/cxc/VerEnOdoo";
 import { descargarExcel } from "@/lib/excel";
 import { useAuthStore } from "@/lib/stores/auth.store";
 import DetalleDso from "@/components/cxc/DetalleDso";
@@ -802,6 +803,7 @@ export default function CxcDashboardPage() {
           <div className="text-center py-16 text-slate-400">Error al cargar</div>
         ) : (
           <div className="space-y-5">
+            <VerEnOdoo id={invoiceDetail.id} companyId={invoiceDetail.companyId} />
             {/* ── STATUS BANNER ── */}
             {(() => {
               const isPaid = invoiceDetail.paymentState === "paid" || Math.abs(invoiceDetail.amountResidual) < 0.005;

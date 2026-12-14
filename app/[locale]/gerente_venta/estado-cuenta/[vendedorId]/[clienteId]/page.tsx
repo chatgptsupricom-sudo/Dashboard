@@ -16,6 +16,7 @@ import {
   Target,
   X,
 } from "lucide-react";
+import { VerEnOdoo } from "@/components/cxc/VerEnOdoo";
 import { useAuthStore } from "@/lib/stores/auth.store";
 
 /**
@@ -48,6 +49,7 @@ type FacturaResumen = {
 type FacturaDetalle = {
   id: number;
   name: string;
+  companyId?: number;
   partnerId: number;
   partnerName: string;
   companyName: string;
@@ -322,6 +324,7 @@ export default function EstadoCuentaClientePage() {
           <div className="text-center py-16 text-slate-400">Error al cargar</div>
         ) : (
           <div className="space-y-5">
+            <VerEnOdoo id={detalle.id} companyId={detalle.companyId} />
             {/* Status banner */}
             {(() => {
               const isPaid = detalle.paymentState === "paid" || detalle.amountResidual <= 0;
