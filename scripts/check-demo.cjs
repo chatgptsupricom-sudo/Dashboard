@@ -21,6 +21,22 @@ function cargar(rel) {
 const { odooFalso } = cargar("lib/demo/odooFalso.ts");
 const { baseDemoValida } = cargar("lib/demo/modo.ts");
 
+// --- La cartera abierta es sobre todo reciente (no «98 % vencida») ---
+{
+  const abiertas = odooFalso("account.move", "search_read",
+    [[["move_type", "=", "out_invoice"], ["state", "=", "posted"], ["payment_state", "in", ["not_paid", "partial"]]]],
+    { fields: ["invoice_date_due", "amount_residual", "payment_state"] });
+  const todas = odooFalso("account.move", "search_count", [[["move_type", "=", "out_invoice"]]]);
+  assert.ok(abiertas.length > 0 && abiertas.length < todas * 0.4, `abiertas ${abiertas.length} de ${todas}`);
+  assert.ok(abiertas.every((f) => f.payment_state === "not_paid" || f.payment_state === "partial"));
+  const hoy = new Date().toISOString().slice(0, 10);
+  const saldo = (fs) => fs.reduce((t, f) => t + f.amount_residual, 0);
+  const vencido = saldo(abiertas.filter((f) => f.invoice_date_due < hoy)) / saldo(abiertas);
+  assert.ok(vencido < 0.75, `vencido ${Math.round(vencido * 100)} %`);
+  const pagadas = odooFalso("account.move", "search_count", [[["payment_state", "=", "paid"]]]);
+  assert.ok(pagadas > abiertas.length, "lo cobrado es la mayoría");
+}
+
 // --- Siempre lo mismo para el mismo registro ---
 const p1 = odooFalso("res.partner", "read", [[12]], { fields: ["name", "vat", "state_id", "user_id"] })[0];
 const p2 = odooFalso("res.partner", "read", [[12]], { fields: ["name", "vat"] })[0];
