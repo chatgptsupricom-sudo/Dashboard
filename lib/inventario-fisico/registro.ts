@@ -2,6 +2,9 @@ import crypto from "crypto";
 import { db } from "@/lib/db";
 import {
   MAX_PERSONAS,
+  MINUTOS_REINGRESO,
+  SEGUNDOS_SIN_SENAL,
+  aFechaOdoo,
   armarGrupos,
   errorMotivo,
   errorPersona,
@@ -83,6 +86,7 @@ export async function listarPersonas(jornadaId: number): Promise<PersonaVista[]>
     db,
     `SELECT p.id, p.nombre, p.rol, p.grupo_id, g.numero, ${fechaCol("p.entro_at", "entro_at")},
             ${fechaCol("p.nombre_at", "nombre_at")}, ${fechaCol("p.visto_at", "visto_at")},
+            ${fechaCol("p.sin_senal_desde", "sin_senal_desde")},
             ${fechaCol("p.sacada_at", "sacada_at")}, p.sacada_por, p.motivo_sacada,
             (SELECT COUNT(*) FROM inv_tareas t WHERE t.persona_id = p.id AND t.estado = 'tomada' AND t.anulada_at IS NULL) AS tomadas
        FROM inv_personas p LEFT JOIN inv_grupos g ON g.id = p.grupo_id
@@ -102,7 +106,8 @@ export async function listarPersonas(jornadaId: number): Promise<PersonaVista[]>
       entro_at: utcAIso(f.entro_at),
       nombre_at: utcAIso(f.nombre_at),
       visto_at: visto,
-      sin_senal: sinSenal(visto, ahora),
+      // Apagado por el vigía (quedó en el Historial) o ya pasó el tiempo.
+      sin_senal: !!f.sin_senal_desde || sinSenal(visto, ahora),
       sacada_at: utcAIso(f.sacada_at),
       sacada_por: f.sacada_por ?? null,
       motivo_sacada: f.motivo_sacada ?? null,
@@ -153,6 +158,7 @@ export type EstadoRegistro = {
 };
 
 export const rutaRegistro = (token: string) => `/es/conteo-inventario?r=${encodeURIComponent(token)}`;
+export const rutaReingreso = (token: string) => `/es/conteo-inventario?v=${encodeURIComponent(token)}`;
 
 export async function estadoRegistro(j: Jornada): Promise<EstadoRegistro> {
   const personas = await listarPersonas(j.id);
@@ -506,7 +512,11 @@ export async function entrarConQr(
   await conTransaccion(async (conn) => {
     const jor = await leerJornada(jornadaId, conn, true);
     if (!jor || !(ESTADOS_REGISTRO as readonly string[]).includes(jor.estado) || !jor.registro_abierto) {
-      throw new ErrorInventario("El registro de este inventario está cerrado. Habla con quien lo dirige.", 409, "registro_cerrado");
+      throw new ErrorInventario(
+        "El registro de este inventario está cerrado. Si ya estabas contando y se te cerró el navegador, pide a quien dirige tu código para volver a entrar.",
+        409,
+        "registro_cerrado",
+      );
     }
     const n = Number((await filas(conn, "SELECT COUNT(*) AS n FROM inv_personas WHERE jornada_id = ? AND sacada_at IS NULL", [jornadaId]))[0]?.n || 0);
     if (n >= MAX_PERSONAS) throw new ErrorInventario("Este inventario ya tiene demasiadas personas", 409, "lleno");
@@ -527,16 +537,169 @@ export type ContextoTelefono = {
 
 export type SinContexto = { motivo: "sin_llave" | "sacada" | "terminada"; mensaje: string };
 
+// ─── Señal de los teléfonos (el bombillo) ────────────────────────────────
+
 /**
- * La persona de esa llave, si sigue valiendo. Anota que dio señal (como
- * mucho una vez cada 30 s).
+ * Anota que el teléfono dio señal (como mucho una vez cada 4 s: pregunta
+ * cada 5). Si estaba apagado (o estuvo callado más de 15 s), deja en el
+ * Historial que volvió y cuánto estuvo sin señal: solo una de las
+ * peticiones que llegan juntas lo logra (el UPDATE con condición).
+ */
+async function anotarSenal(j: Jornada, p: any): Promise<void> {
+  const ahora = ahoraSql();
+  const visto = utcAIso(p.visto_at);
+  const volvio = !!p.sin_senal_desde || (!!visto && sinSenal(visto, new Date()));
+  if (j.estado === "conteo" && p.nombre && volvio) {
+    const n = await afectadas(
+      db,
+      `UPDATE inv_personas SET visto_at = ?, sin_senal_desde = NULL
+        WHERE id = ? AND (sin_senal_desde IS NOT NULL OR visto_at IS NULL OR visto_at < DATE_SUB(?, INTERVAL ${SEGUNDOS_SIN_SENAL} SECOND))`,
+      [ahora, p.id, ahora],
+    );
+    if (n && visto) {
+      const segundos = Math.round((Date.now() - new Date(visto).getTime()) / 1000);
+      await registrarEvento(db, j.id, "persona_volvio_senal", { nombre: p.nombre, desde: visto, segundos }, null, Number(p.id));
+      avisar({ jornada_id: j.id, tipo: "personas" });
+    }
+    return;
+  }
+  await db.execute(
+    `UPDATE inv_personas SET visto_at = ?, sin_senal_desde = NULL
+      WHERE id = ? AND (sin_senal_desde IS NOT NULL OR visto_at IS NULL OR visto_at < DATE_SUB(?, INTERVAL 4 SECOND))`,
+    [ahora, p.id, ahora],
+  );
+}
+
+/**
+ * Apaga el bombillo de quien lleva más de 15 s sin dar señal durante el
+ * conteo y lo deja en el Historial. Lo de antes del conteo (esperando en el
+ * registro, con la pantalla apagada) no se anota.
+ */
+export async function revisarSenal(): Promise<number> {
+  const ahora = ahoraSql();
+  const callados = await filas(
+    db,
+    `SELECT p.id, p.jornada_id, p.nombre, ${fechaCol("p.visto_at", "visto_at")}
+       FROM inv_personas p JOIN inv_jornadas j ON j.id = p.jornada_id
+      WHERE j.estado = 'conteo' AND j.abierta_company IS NOT NULL
+        AND p.nombre IS NOT NULL AND p.sacada_at IS NULL AND p.sin_senal_desde IS NULL
+        AND p.visto_at < DATE_SUB(?, INTERVAL ${SEGUNDOS_SIN_SENAL} SECOND)
+      LIMIT 500`,
+    [ahora],
+  );
+  const jornadas = new Set<number>();
+  for (const p of callados) {
+    const n = await afectadas(
+      db,
+      `UPDATE inv_personas SET sin_senal_desde = visto_at
+        WHERE id = ? AND sin_senal_desde IS NULL AND visto_at < DATE_SUB(?, INTERVAL ${SEGUNDOS_SIN_SENAL} SECOND)`,
+      [p.id, ahora],
+    );
+    if (!n) continue;
+    await registrarEvento(db, Number(p.jornada_id), "persona_sin_senal", { nombre: p.nombre, desde: utcAIso(p.visto_at) }, null, Number(p.id));
+    jornadas.add(Number(p.jornada_id));
+  }
+  for (const id of jornadas) avisar({ jornada_id: id, tipo: "personas" });
+  return callados.length;
+}
+
+/**
+ * El vigía corre en el proceso del servidor cada 3 s (el bombillo se apaga
+ * entre los 15 y los 18 s). Arranca con la primera petición de un teléfono o
+ * de quien dirige; uno solo por proceso.
+ */
+export function iniciarVigiaSenal(): void {
+  const g = globalThis as any;
+  if (g.__inventarioVigiaSenal) return;
+  let corriendo = false;
+  g.__inventarioVigiaSenal = setInterval(() => {
+    if (corriendo) return;
+    corriendo = true;
+    revisarSenal()
+      .catch((e) => console.error("[inventario] vigía de señal:", e?.message || e))
+      .finally(() => {
+        corriendo = false;
+      });
+  }, 3000);
+  g.__inventarioVigiaSenal.unref?.();
+}
+
+// ─── Volver a entrar (se cerró el navegador) ─────────────────────────────
+
+/**
+ * Quien dirige genera un QR para que una persona vuelva a entrar con otro
+ * navegador o teléfono, sin pasar por el registro (que ya puede estar
+ * cerrado). Sirve una vez y por MINUTOS_REINGRESO. Lo anotado y enviado y
+ * los productos que tiene en la mano siguen siendo suyos: son de la
+ * persona, no del teléfono.
+ */
+export async function crearReingreso(jornadaId: number, personaId: number, por: string): Promise<string> {
+  const token = crypto.randomBytes(32).toString("hex");
+  await conTransaccion(async (conn) => {
+    await exigirJornada(jornadaId, ["preparacion", "corte", "conteo"], conn, true);
+    const p = await personaDeJornada(conn, jornadaId, personaId);
+    if (p.sacada_at) throw new ErrorInventario("Esa persona está fuera del inventario: devuélvela primero");
+    if (!p.nombre) throw new ErrorInventario("Esa persona todavía no puso su nombre: que escanee el QR del registro");
+    const vence = new Date(Date.now() + MINUTOS_REINGRESO * 60_000);
+    await conn.execute("UPDATE inv_personas SET reingreso_hash = ?, reingreso_vence = ? WHERE id = ?", [
+      hashToken(token),
+      aFechaOdoo(vence),
+      personaId,
+    ]);
+    await registrarEvento(conn, jornadaId, "persona_reingreso_qr", { persona_id: personaId, nombre: p.nombre }, por, personaId);
+  });
+  return token;
+}
+
+/** El teléfono escanea el QR de «Volver a entrar»: recibe una llave nueva y la vieja deja de servir. */
+export async function volverAEntrar(tokenReingreso: unknown, agente: string | null): Promise<{ token: string; jornada_id: number }> {
+  const v = String(tokenReingreso || "");
+  const qrViejo = "Ese código para volver a entrar ya no sirve. Pide uno nuevo a quien dirige el inventario.";
+  if (!tokenTelefonoValido(v)) throw new ErrorInventario(qrViejo, 404, "reingreso_invalido");
+  const hash = hashToken(v);
+  const p = (
+    await filas(
+      db,
+      "SELECT id, jornada_id, nombre, sacada_at FROM inv_personas WHERE reingreso_hash = ? AND reingreso_vence > ?",
+      [hash, ahoraSql()],
+    )
+  )[0];
+  if (!p || p.sacada_at) throw new ErrorInventario(qrViejo, 404, "reingreso_invalido");
+  const jornadaId = Number(p.jornada_id);
+  const j = await leerJornada(jornadaId);
+  if (!j || !["preparacion", "corte", "conteo"].includes(j.estado)) {
+    throw new ErrorInventario("Este inventario ya terminó. ¡Gracias!", 409, "terminada");
+  }
+  const token = crypto.randomBytes(32).toString("hex");
+  const n = await afectadas(
+    db,
+    `UPDATE inv_personas SET token_hash = ?, reingreso_hash = NULL, reingreso_vence = NULL,
+            visto_at = ?, sin_senal_desde = NULL, agente = ?
+      WHERE id = ? AND reingreso_hash = ?`,
+    [hashToken(token), ahoraSql(), texto(agente, 300), p.id, hash],
+  );
+  if (!n) throw new ErrorInventario(qrViejo, 404, "reingreso_invalido");
+  await registrarEvento(db, jornadaId, "persona_reingreso", { nombre: p.nombre }, null, Number(p.id));
+  avisar({ jornada_id: jornadaId, tipo: "personas" });
+  return { token, jornada_id: jornadaId };
+}
+
+/**
+ * La persona de esa llave, si sigue valiendo. Anota que dio señal
+ * (`anotarSenal`).
  */
 export async function contextoTelefono(token: string | null | undefined): Promise<ContextoTelefono | SinContexto> {
   if (!token || !tokenTelefonoValido(token)) {
     return { motivo: "sin_llave", mensaje: "Este teléfono no está registrado. Escanea el QR del inventario." };
   }
   const p = (
-    await filas(db, "SELECT id, jornada_id, nombre, rol, grupo_id, sacada_at FROM inv_personas WHERE token_hash = ?", [hashToken(token)])
+    await filas(
+      db,
+      `SELECT id, jornada_id, nombre, rol, grupo_id, sacada_at, ${fechaCol("visto_at", "visto_at")},
+              ${fechaCol("sin_senal_desde", "sin_senal_desde")}
+         FROM inv_personas WHERE token_hash = ?`,
+      [hashToken(token)],
+    )
   )[0];
   if (!p) return { motivo: "sin_llave", mensaje: "Este teléfono no está registrado. Escanea el QR del inventario." };
   if (p.sacada_at) return { motivo: "sacada", mensaje: "Te sacaron de este inventario. Si es un error, habla con quien lo dirige." };
@@ -544,13 +707,8 @@ export async function contextoTelefono(token: string | null | undefined): Promis
   if (!j || !["preparacion", "corte", "conteo", "revision"].includes(j.estado)) {
     return { motivo: "terminada", mensaje: "Este inventario ya terminó. ¡Gracias!" };
   }
-  void db
-    .execute("UPDATE inv_personas SET visto_at = ? WHERE id = ? AND (visto_at IS NULL OR visto_at < DATE_SUB(?, INTERVAL 30 SECOND))", [
-      ahoraSql(),
-      p.id,
-      ahoraSql(),
-    ])
-    .catch(() => undefined);
+  iniciarVigiaSenal();
+  void anotarSenal(j, p).catch(() => undefined);
   return {
     jornada: j,
     persona: {

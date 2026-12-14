@@ -23,7 +23,15 @@
 --   inv_eventos        historial: quien hizo que y cuando
 --
 -- Se puede correr varias veces (CREATE TABLE IF NOT EXISTS). Al final:
---   SHOW TABLES FROM supricom_panel LIKE 'inv\_%';  -> tienen que salir 13
+--   SHOW TABLES FROM supricom_panel LIKE 'inv\_%';
+
+-- Si inv_personas ya existía (antes del 14-dic-2026), el panel le agrega solo
+-- estas columnas (asegurarColumnas en datos.ts). A mano, después de revisar con
+-- SHOW COLUMNS FROM supricom_panel.inv_personas que falten:
+-- ALTER TABLE supricom_panel.inv_personas ADD COLUMN sin_senal_desde DATETIME NULL AFTER visto_at;
+-- ALTER TABLE supricom_panel.inv_personas ADD COLUMN reingreso_hash CHAR(64) NULL AFTER sin_senal_desde;
+-- ALTER TABLE supricom_panel.inv_personas ADD COLUMN reingreso_vence DATETIME NULL AFTER reingreso_hash;
+-- SHOW COLUMNS FROM supricom_panel.inv_personas;  -> tienen que salir 13
 -- ============================================================
 
 CREATE TABLE IF NOT EXISTS supricom_panel.inv_jornadas (
@@ -84,6 +92,9 @@ CREATE TABLE IF NOT EXISTS supricom_panel.inv_personas (
   entro_at DATETIME NOT NULL,
   nombre_at DATETIME NULL,
   visto_at DATETIME NULL,
+  sin_senal_desde DATETIME NULL,
+  reingreso_hash CHAR(64) NULL,
+  reingreso_vence DATETIME NULL,
   sacada_at DATETIME NULL,
   sacada_por VARCHAR(200) NULL,
   motivo_sacada VARCHAR(500) NULL,
