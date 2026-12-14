@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { idValido, limiteTelefono, requireTelefono, respuestaError } from "@/lib/inventario-fisico/acceso";
 import { CABECERA_TELEFONO } from "@/lib/inventario-fisico/tipos";
 import { ErrorInventario, asegurarTablas } from "@/lib/inventario-fisico/datos";
-import { entrarConQr, ponerNombre } from "@/lib/inventario-fisico/registro";
+import { entrarConQr, ponerNombre, volverAEntrar } from "@/lib/inventario-fisico/registro";
 import {
   agregarEncontrado,
   estadoTelefono,
@@ -20,6 +20,7 @@ export const dynamic = "force-dynamic";
  * usuario del panel.
  * GET                       → su persona, su grupo y la lista de su grupo
  * POST {accion: "entrar", r} → (sin llave) se registra con el QR y recibe su llave
+ * POST {accion: "volver", v} → (sin llave) QR de «Volver a entrar»: llave nueva para la misma persona
  * POST {accion} con la cabecera x-inventario-telefono:
  *   nombre {nombre} | tomar {tarea_id} | soltar {tarea_id} | listo {tarea_id, creadas, anuladas, cero?}
  *   reabrir {tarea_id} | encontrado {product_id | descripcion}
@@ -46,6 +47,14 @@ export async function POST(request: NextRequest) {
       await asegurarTablas();
       const r = await entrarConQr(body?.r, request.headers.get(CABECERA_TELEFONO), request.headers.get("user-agent"));
       return NextResponse.json({ ok: true, token: r.token, nuevo: r.nuevo, jornada_id: r.jornada_id });
+    }
+    if (accion === "volver") {
+      // QR de «Volver a entrar» que generó quien dirige (se cerró el navegador).
+      const limite = limiteTelefono(request, "entrar", 300);
+      if (limite) return limite;
+      await asegurarTablas();
+      const r = await volverAEntrar(body?.v, request.headers.get("user-agent"));
+      return NextResponse.json({ ok: true, token: r.token, nuevo: true, jornada_id: r.jornada_id });
     }
     const { ctx, error } = await requireTelefono(request);
     if (error) return error;

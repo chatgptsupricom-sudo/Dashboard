@@ -163,8 +163,19 @@ export function puedeEntrarInventario(rol: unknown, cids: unknown, email: unknow
   return r === "superadmin" || ROLES_ADMIN_INVENTARIO.includes(r);
 }
 
-/** Un teléfono que no da señal en este tiempo sale en alerta en el monitor. */
+/**
+ * Un teléfono que no da señal en este tiempo sale en alerta en el monitor si
+ * tiene productos tomados.
+ */
 export const MINUTOS_SIN_SENAL = 10;
+/**
+ * El bombillo de cada persona (Registro y Monitor) se apaga a los 15 s sin
+ * señal y queda en el Historial (pedido del usuario, 14-dic-2026). El
+ * teléfono pregunta cada 5 s: 15 s son tres preguntas seguidas sin llegar.
+ */
+export const SEGUNDOS_SIN_SENAL = 15;
+/** Cuánto vale el QR de «Volver a entrar» de una persona. */
+export const MINUTOS_REINGRESO = 15;
 /**
  * Cabecera con la llave del teléfono (la recibe al escanear el QR). Es lo
  * único con que entra: los que cuentan no tienen usuario del panel.
@@ -1088,11 +1099,21 @@ export function totalesPorProducto(
   return [...mapa.values()];
 }
 
-/** El teléfono dejó de dar señal hace más de MINUTOS_SIN_SENAL. */
-export function sinSenal(vistoIso: string | null, ahora: Date): boolean {
+/** El teléfono no da señal hace más de `segundos` (por defecto, el bombillo: 15 s). */
+export function sinSenal(vistoIso: string | null, ahora: Date, segundos: number = SEGUNDOS_SIN_SENAL): boolean {
   if (!vistoIso) return true;
   const t = new Date(vistoIso).getTime();
-  return Number.isNaN(t) || ahora.getTime() - t > MINUTOS_SIN_SENAL * 60_000;
+  return Number.isNaN(t) || ahora.getTime() - t > segundos * 1000;
+}
+
+/** «42 s», «3 min 5 s», «1 h 12 min». */
+export function textoDuracion(segundos: number): string {
+  const s = Math.max(0, Math.round(segundos));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return s % 60 ? `${m} min ${s % 60} s` : `${m} min`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
 }
 
 // ─── Chat con quien dirige ───────────────────────────────────────────────

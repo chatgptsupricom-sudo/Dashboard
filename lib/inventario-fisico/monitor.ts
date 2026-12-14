@@ -3,6 +3,7 @@ import {
   ESTADOS_PRODUCTO,
   MINUTOS_SIN_SENAL,
   progresoTareas,
+  sinSenal,
   utcAIso,
   type EstadoProducto,
   type EstadoTarea,
@@ -194,7 +195,7 @@ export async function monitor(jornadaId: number): Promise<Monitor | null> {
       if (!g.contadores.length && quedan) alertas.push({ nivel: "aviso", texto: `El Grupo ${g.numero} no tiene contadores y le quedan productos.` });
       if (!g.almacenista) alertas.push({ nivel: "info", texto: `El Grupo ${g.numero} no tiene almacenista.` });
       for (const c of g.contadores) {
-        if (c.sin_senal && c.tomadas.length) {
+        if (sinSenal(c.visto_at, new Date(), MINUTOS_SIN_SENAL * 60) && c.tomadas.length) {
           alertas.push({
             nivel: "aviso",
             texto: `${c.nombre} (Grupo ${g.numero}) no da señal hace más de ${MINUTOS_SIN_SENAL} min y tiene ${c.tomadas.length} producto${c.tomadas.length === 1 ? "" : "s"} tomado${c.tomadas.length === 1 ? "" : "s"}.`,

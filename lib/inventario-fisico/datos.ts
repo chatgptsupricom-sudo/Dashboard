@@ -137,6 +137,9 @@ const TABLAS = [
     entro_at DATETIME NOT NULL,
     nombre_at DATETIME NULL,
     visto_at DATETIME NULL,
+    sin_senal_desde DATETIME NULL,
+    reingreso_hash CHAR(64) NULL,
+    reingreso_vence DATETIME NULL,
     sacada_at DATETIME NULL,
     sacada_por VARCHAR(200) NULL,
     motivo_sacada VARCHAR(500) NULL,
@@ -297,11 +300,30 @@ const TABLAS = [
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ];
 
+/**
+ * Columnas agregadas después (las tablas ya existían): `sin_senal_desde`
+ * (el bombillo apagado, 14-dic-2026) y el QR de «Volver a entrar».
+ */
+const COLUMNAS_NUEVAS: Array<[tabla: string, columna: string, definicion: string]> = [
+  ["inv_personas", "sin_senal_desde", "DATETIME NULL AFTER visto_at"],
+  ["inv_personas", "reingreso_hash", "CHAR(64) NULL AFTER sin_senal_desde"],
+  ["inv_personas", "reingreso_vence", "DATETIME NULL AFTER reingreso_hash"],
+];
+
+async function asegurarColumnas(): Promise<void> {
+  for (const [tabla, columna, definicion] of COLUMNAS_NUEVAS) {
+    // SHOW COLUMNS no acepta parámetros: tabla y columna son constantes de arriba.
+    const [hay] = await db.query(`SHOW COLUMNS FROM ${tabla} LIKE '${columna}'`);
+    if (!(hay as any[]).length) await db.execute(`ALTER TABLE ${tabla} ADD COLUMN ${columna} ${definicion}`);
+  }
+}
+
 let tablasListas: Promise<void> | null = null;
 export function asegurarTablas(): Promise<void> {
   if (!tablasListas) {
     tablasListas = (async () => {
       for (const sql of TABLAS) await db.execute(sql);
+      await asegurarColumnas();
     })().catch((e) => {
       tablasListas = null; // reintentar en la próxima llamada
       throw e;
