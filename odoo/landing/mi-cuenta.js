@@ -2071,7 +2071,11 @@
 
     /* ---------------------------------------------------------------- Servicio técnico */
     const asistente = $(".rma-asistente");
-    const rma = { factura: null, productos: [], elegidos: new Set(), pagina: 1, subidas: new Map() };
+    // tipo: "garantia" (lo de siempre) o "con_costo" (servicio con costo: cualquier equipo de la factura, aunque esté
+    // fuera de garantía; el cliente acepta que se cobra). Un caso es de un solo tipo, como en el portal.
+    const rma = { factura: null, productos: [], elegidos: new Set(), pagina: 1, subidas: new Map(), tipo: "garantia" };
+    const conCosto = () => rma.tipo === "con_costo";
+    const bloqueadoRma = (p) => !conCosto() && p.garantia.estado === "vencida";
     const GARANTIA = {
         en_garantia: (g) => ["ok", g.vence ? `En garantía hasta ${fecha(g.vence)}` : "En garantía"],
         vencida: (g) => ["vencida", g.vence ? `Garantía vencida el ${fecha(g.vence)}` : "Garantía vencida"],
@@ -2095,17 +2099,31 @@
             if (k === n) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
         }
     };
-    const abrirAsistente = () => {
+    // Cambia el tipo de servicio: en garantía se sueltan los equipos vencidos; los productos se vuelven a pintar.
+    const ponerTipoRma = (tipo) => {
+        rma.tipo = tipo === "con_costo" ? "con_costo" : "garantia";
+        for (const b of $$(".rma-tipo [data-tipo]", asistente)) b.setAttribute("aria-checked", String(b.dataset.tipo === rma.tipo));
+        $(".rma-costo-aviso", asistente).hidden = !conCosto();
+        $(".rma-acepta", asistente).hidden = !conCosto();
+        $("#rma-titulo").textContent = conCosto() ? "Servicio con costo" : "Reportar una falla";
+        for (const p of rma.productos) if (bloqueadoRma(p)) rma.elegidos.delete(p.id);
+        if (rma.productos.length) pintarProductosRma();
+    };
+    const abrirAsistente = (tipo) => {
         asistente.hidden = false;
-        rma.factura = null; rma.elegidos.clear(); rma.subidas.clear();
+        rma.factura = null; rma.productos = []; rma.elegidos.clear(); rma.subidas.clear();
+        $('input[name="acepta_costo"]', asistente).checked = false;
+        ponerTipoRma(tipo);
         pasoRma(1);
         cargarFacturasRma();
         asistente.scrollIntoView({ behavior: P.QUIETO ? "auto" : "smooth", block: "start" });
         $("#rma-q").focus({ preventScroll: true });
     };
-    $(".rma-nuevo").addEventListener("click", abrirAsistente);
+    $(".rma-nuevo").addEventListener("click", () => abrirAsistente("garantia"));
+    $(".rma-nuevo-costo").addEventListener("click", () => abrirAsistente("con_costo"));
+    for (const b of $$(".rma-tipo [data-tipo]", asistente)) b.addEventListener("click", () => ponerTipoRma(b.dataset.tipo));
     $(".rma-cancelar").addEventListener("click", () => { asistente.hidden = true; $(".rma-nuevo").focus(); });
-    $(".rma-otro").addEventListener("click", abrirAsistente);
+    $(".rma-otro").addEventListener("click", () => abrirAsistente(rma.tipo));
     for (const b of $$(".rma-atras", asistente)) b.addEventListener("click", () => pasoRma(Number(b.dataset.a)));
 
     let esperaRma = 0;
@@ -2140,15 +2158,25 @@
         const r = await llamar(`rma/productos?factura=${f.id}`);
         if (!r.ok) { if (r.status !== 401) cont.replaceChildren(crear("p", { class: "lista-vacia", text: r.datos.error || "No pudimos leer los equipos de esa factura." })); return; }
         rma.productos = r.datos.productos;
+        pintarProductosRma();
+    };
+    const pintarProductosRma = () => {
+        const cont = $(".rma-productos");
         cont.replaceChildren(...(rma.productos.length ? rma.productos.map((p) => {
             const [tono, texto] = (GARANTIA[p.garantia.estado] || GARANTIA.indeterminada)(p.garantia);
+            const bloqueado = bloqueadoRma(p);
             const casilla = crear("input", { type: "checkbox", value: p.id });
+            casilla.checked = rma.elegidos.has(p.id);
+            casilla.disabled = bloqueado;
+            // Fuera de garantía no se reporta por garantía: se ofrece pasarlo a servicio con costo, ya elegido.
+            const pasarACosto = crear("button", { type: "button", class: "enlace-chico enlace-acento rma-pasar-costo", text: "Pedirlo con costo" });
+            pasarACosto.addEventListener("click", (ev) => { ev.preventDefault(); rma.elegidos.add(p.id); ponerTipoRma("con_costo"); pintarCuentaRma(); });
             casilla.addEventListener("change", () => {
                 if (casilla.checked) { if (rma.elegidos.size >= 10) { casilla.checked = false; return; } rma.elegidos.add(p.id); } else rma.elegidos.delete(p.id);
                 tarjeta.classList.toggle("elegido", casilla.checked);
                 pintarCuentaRma();
             });
-            const tarjeta = crear("label", { class: "rma-producto" }, [
+            const tarjeta = crear("label", { class: `rma-producto${casilla.checked ? " elegido" : ""}${bloqueado ? " bloqueado" : ""}` }, [
                 casilla,
                 fotoProducto(p.productoId),
                 crear("span", { class: "rma-producto-texto" }, [
@@ -2159,10 +2187,12 @@
                 crear("span", { class: "rma-producto-estado" }, [
                     crear("span", { class: `garantia garantia-${tono}`, text: texto }),
                     ...(p.yaReportado ? [crear("span", { class: "ya-reportado", text: `Ya tiene el caso ${p.caso || ""}`.trim() })] : []),
+                    ...(bloqueado ? [crear("span", { class: "rma-fuera" }, ["Fuera de garantía: ", pasarACosto])] : []),
                 ]),
             ]);
             return tarjeta;
         }) : [crear("p", { class: "lista-vacia", text: "Esta factura no tiene equipos para reportar." })]));
+        pintarCuentaRma();
     };
     const pintarCuentaRma = () => {
         const n = rma.elegidos.size;
@@ -2241,14 +2271,19 @@
         }
         const telefono = $("#rma-telefono").value.trim();
         if (telefono.replace(/\D/g, "").length < 7) { fallo(formRma, "Escribe un teléfono para coordinar la entrega del equipo."); $("#rma-telefono").focus(); return; }
+        const acepta = $('input[name="acepta_costo"]', formRma);
+        if (conCosto() && !acepta.checked) { fallo(formRma, "Confirma que entiendes que el servicio tiene un costo."); acepta.focus(); return; }
+        const cuerpo = { factura: rma.factura.id, telefono, productos };
+        if (conCosto()) Object.assign(cuerpo, { tipo_servicio: "con_costo", acepta_costo: true });
         ocupado(formRma, true, "Enviando…");
-        const r = await llamar("rma", { metodo: "POST", cuerpo: { factura: rma.factura.id, telefono, productos } });
+        const r = await llamar("rma", { metodo: "POST", cuerpo });
         ocupado(formRma, false, "Enviar reporte");
         if (!r.ok) { if (r.status !== 401) fallo(formRma, r.datos.error || "No pudimos enviar tu reporte."); return; }
         for (const p of $$(".rma-paso", asistente)) p.hidden = true;
         $(".rma-barra .rma-pasos", asistente).hidden = true;
         const listo = $(".rma-listo", asistente);
         $(".rma-listo-titulo", listo).textContent = `Listo: abrimos el caso N.º ${r.datos.numero}`;
+        $(".rma-listo-costo", listo).hidden = !conCosto();
         const seguir = $(".rma-seguir", listo);
         seguir.hidden = !r.datos.seguimiento;
         if (r.datos.seguimiento) seguir.href = r.datos.seguimiento;
@@ -2271,7 +2306,10 @@
                 crear("small", { text: [x.productos[0] && x.productos[0].serial ? `Serial ${x.productos[0].serial}` : "", x.productos.length > 1 ? `y ${x.productos.length - 1} más` : ""].filter(Boolean).join(" · ") }),
             ])]),
             celda("c-sede", [x.sede.nombre]),
-            celda("c-estado", [crear("span", { class: `insignia insignia-rma-${x.tono}`, text: x.estadoTexto })]),
+            celda("c-estado", [crear("span", { class: "rma-estado-caso" }, [
+                crear("span", { class: `insignia insignia-rma-${x.tono}`, text: x.estadoTexto }),
+                ...(x.conCosto ? [crear("span", { class: "insignia insignia-costo", text: "Servicio con costo" })] : []),
+            ])]),
             celda("c-ir", x.seguimiento ? [crear("a", { class: "enlace-chico enlace-acento", href: x.seguimiento, target: "_blank", rel: "noopener", text: "Seguir", "aria-label": `Seguir el caso ${x.numero}` })] : []),
         ])) : [crear("p", { class: "lista-vacia", text: "Todavía no tienes casos de servicio técnico." })]));
     };

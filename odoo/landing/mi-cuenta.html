@@ -370,9 +370,12 @@
                     <header class="vista-cabeza">
                         <div>
                             <h1 class="vista-titulo">Servicio técnico</h1>
-                            <p class="vista-nota">Reporta una falla con los equipos que compraste, sin buscar la factura ni escribir tu RIF, y sigue cada caso.</p>
+                            <p class="vista-nota">Reporta una falla con los equipos que compraste, sin buscar la factura ni escribir tu RIF, y sigue cada caso. Si a tu equipo se le venció la garantía, pide el servicio con costo.</p>
                         </div>
-                        <button type="button" class="boton boton-tinta rma-nuevo"><svg class="icono-mas" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Reportar una falla</button>
+                        <div class="rma-botones">
+                            <button type="button" class="boton boton-claro rma-nuevo-costo">Servicio con costo</button>
+                            <button type="button" class="boton boton-tinta rma-nuevo"><svg class="icono-mas" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Reportar una falla</button>
+                        </div>
                     </header>
 
                     <!-- Reportar: 1 factura, 2 productos, 3 detalles -->
@@ -404,6 +407,11 @@
                             <div class="rma-paso-cabeza">
                                 <button type="button" class="acceso-volver rma-atras" data-a="1"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Otra factura</button>
                                 <p class="rma-ayuda rma-factura-elegida"></p>
+                                <div class="rma-tipo" role="radiogroup" aria-label="Tipo de servicio">
+                                    <button type="button" role="radio" data-tipo="garantia" aria-checked="true">Por garantía</button>
+                                    <button type="button" role="radio" data-tipo="con_costo" aria-checked="false">Servicio con costo</button>
+                                </div>
+                                <p class="rma-costo-aviso" hidden><strong>Este servicio tiene un costo.</strong> Sirve para cualquier equipo de la factura, aunque esté fuera de garantía. Lo diagnosticamos, te enviamos el presupuesto y no hacemos ningún trabajo sin tu aprobación.</p>
                             </div>
                             <div class="rma-productos" role="group" aria-label="Equipos de la factura"></div>
                             <div class="rma-pie">
@@ -425,6 +433,7 @@
                                 </div>
                                 <p class="rma-ayuda">Te avisamos por correo cada vez que el caso avance.</p>
                             </div>
+                            <label class="recordar rma-acepta" hidden><input type="checkbox" name="acepta_costo"> Entiendo que el servicio no está cubierto por la garantía y que tiene un costo que me informarán después del diagnóstico.</label>
                             <p class="cuenta-fallo" role="alert" hidden></p>
                             <div class="rma-pie">
                                 <span></span>
@@ -435,6 +444,7 @@
                         <div class="rma-listo" hidden tabindex="-1">
                             <div class="cuenta-listo-check" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></div>
                             <h3 class="rma-listo-titulo"></h3>
+                            <p class="rma-ayuda rma-listo-costo" hidden>Como el servicio no está cubierto por la garantía, primero diagnosticamos el equipo y te enviamos el presupuesto. No hacemos ningún trabajo sin tu aprobación.</p>
                             <p class="rma-ayuda">Lleva el equipo a la sucursal o coordina el envío con tu vendedor. Te avisamos por correo cada vez que el caso avance.</p>
                             <div class="acciones">
                                 <a class="boton boton-tinta rma-seguir" target="_blank" rel="noopener" hidden>Ver el seguimiento</a>

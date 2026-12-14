@@ -5,8 +5,9 @@ import { conCors, jsonTienda, opcionesTienda } from "@/lib/tienda-web/respuesta"
 
 /**
  * POST /api/tienda-web/clientes/rma {factura: <account.move id>, telefono, productos: [{item_id, serial_manual,
- * falla, upload_token}]} — reporta una falla desde «Mi cuenta», sin número de factura ni RIF. Mismas reglas y
- * mismo caso que el portal de servicio técnico (lib/tienda-web/clientes/rma.ts).
+ * falla, upload_token}], tipo_servicio?: "con_costo", acepta_costo?: true} — reporta una falla desde «Mi cuenta», sin número de factura ni RIF. Mismas reglas y
+ * mismo caso que el portal de servicio técnico (lib/tienda-web/clientes/rma.ts). Con `tipo_servicio: "con_costo"` es
+ * servicio con costo (cualquier equipo de la factura, aunque esté fuera de garantía) y exige `acepta_costo: true`.
  */
 export async function POST(request: Request) {
   const bloqueo = aplicarLimites(request, "tienda-cliente-rma", [{ max: 10, ventanaSegundos: 3600 }]);
@@ -24,7 +25,10 @@ export async function POST(request: Request) {
     }));
     const telefono = String(c?.telefono ?? "").trim().slice(0, 50);
     if (telefono.replace(/\D/g, "").length < 7) return jsonTienda({ error: "Escribe un teléfono para coordinar la entrega del equipo" }, { status: 400 });
-    const r = await reportarFalla(s.cliente, factura, pedidos, telefono);
+    const r = await reportarFalla(s.cliente, factura, pedidos, telefono, {
+      conCosto: c?.tipo_servicio === "con_costo",
+      aceptaCosto: c?.acepta_costo === true,
+    });
     if (!r.ok) return jsonTienda({ error: r.error, codigo: r.codigo, enlace: r.enlace }, { status: r.status || 400 });
     return jsonTienda({ ok: true, numero: r.numero, seguimiento: r.seguimiento }, { status: 201 });
   });
