@@ -23,6 +23,7 @@ import {
   Target,
   X,
 } from "lucide-react";
+import { VerEnOdoo } from "@/components/cxc/VerEnOdoo";
 import { useCallback, useState } from "react";
 import useSWR from "swr";
 import { useAuthStore } from "@/lib/stores/auth.store";
@@ -116,6 +117,7 @@ function InvoiceDetailTrigger({ item, onRenderSub }: { item: any; onRenderSub?: 
             <div className="text-center py-16 text-slate-400">Error al cargar</div>
           ) : (
             <>
+              <VerEnOdoo id={detail.id} companyId={detail.companyId} />
               {/* STATUS BANNER */}
               <div className={`flex items-center justify-between px-5 py-3.5 rounded-xl border ${
                 detail.paymentState === "paid" ? "bg-emerald-50 border-emerald-200"
