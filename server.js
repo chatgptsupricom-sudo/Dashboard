@@ -43,8 +43,52 @@
 const { createServer } = require("http");
 const { Server } = require("socket.io");
 const next = require("next");
-const cron = require("node-cron");
 const jwt = require("jsonwebtoken");
+
+// ==========================================
+// MODO DEMO (lib/demo/modo.ts)
+// ==========================================
+// El deploy de demo (DEMO_MODE=1) muestra el panel con datos inventados. Ahí
+// no corre ningún cron (avisos, cierres, correos) y el servidor no puede
+// salir a internet: si a ese deploy se le copiaron por error claves reales
+// (Meta, OpenAI, n8n, Binance…), igual no llega a usarlas. Odoo no se llama
+// (lib/odoo.ts contesta con lib/demo/odooFalso.ts) y la MySQL tiene que ser
+// una base cuyo nombre diga «demo» (lib/db.ts).
+const MODO_DEMO = process.env.DEMO_MODE === "1";
+const cron = MODO_DEMO ? { schedule: () => null } : require("node-cron");
+if (MODO_DEMO) {
+  const LOCALES = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
+  const hostDe = (destino) => {
+    try {
+      if (typeof destino === "string") return new URL(destino).hostname;
+      if (destino instanceof URL) return destino.hostname;
+      if (destino && typeof destino === "object") return destino.hostname || destino.host || "localhost";
+    } catch {}
+    return "localhost";
+  };
+  const bloqueado = (host) => !LOCALES.has(String(host || "localhost").replace(/:\d+$/, ""));
+  const errorDemo = (host) => new Error(`[demo] sin salida a internet (${host})`);
+
+  for (const mod of [require("http"), require("https")]) {
+    for (const nombre of ["request", "get"]) {
+      const original = mod[nombre];
+      mod[nombre] = function (destino, ...resto) {
+        const host = hostDe(destino);
+        if (bloqueado(host)) throw errorDemo(host);
+        return original.call(this, destino, ...resto);
+      };
+    }
+  }
+  const fetchOriginal = globalThis.fetch;
+  if (fetchOriginal) {
+    globalThis.fetch = (destino, ...resto) => {
+      const host = hostDe(destino instanceof Request ? destino.url : destino);
+      if (bloqueado(host)) return Promise.reject(errorDemo(host));
+      return fetchOriginal(destino, ...resto);
+    };
+  }
+  console.log("> MODO DEMO: datos inventados, sin cron y sin salida a internet.");
+}
 
 const dev = process.env.NODE_ENV !== "production";
 const app = next({ dev });

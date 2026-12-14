@@ -2,18 +2,25 @@
 
 import { motion } from "framer-motion";
 import Image from "next/image";
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { AnimatedBackground } from "./animated-background";
+import { EntradaDemo, type InfoDemo } from "./EntradaDemo";
 import { LoginForm } from "./login-form";
 
 export function LoginPage() {
   const [mounted, setMounted] = useState(false);
+  // En el deploy de demo (lib/demo/modo.ts) el login es «Entrar a la demo».
+  const [demo, setDemo] = useState<InfoDemo | null | undefined>(undefined);
 
   useEffect(() => {
     setMounted(true);
+    fetch("/api/auth/demo")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => setDemo(d?.activo ? d : null))
+      .catch(() => setDemo(null));
   }, []);
 
-  if (!mounted) return null;
+  if (!mounted || demo === undefined) return null;
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#f8fafc]">
@@ -48,7 +55,13 @@ export function LoginPage() {
           </motion.div>
 
           <div className="w-full">
-            <LoginForm />
+            {demo ? (
+              <Suspense>
+                <EntradaDemo info={demo} />
+              </Suspense>
+            ) : (
+              <LoginForm />
+            )}
           </div>
 
           {/* Selector de idioma mejor ubicado (abajo de la card) */}
