@@ -387,9 +387,23 @@ assert.deepStrictEqual(
   [["p1", 15, 5, 2], ["d:caja sin etiqueta", 3, 0, 2]],
 );
 
-assert.strictEqual(t.sinSenal(null, ahora), true);
-assert.strictEqual(t.sinSenal("2026-12-12T14:55:00Z", ahora), false);
-assert.strictEqual(t.sinSenal("2026-12-12T14:40:00Z", ahora), true);
+// El bombillo: 15 s sin señal (14-dic-2026); la alerta del monitor, 10 min.
+{
+  const ya = new Date("2026-12-14T15:00:00Z");
+  assert.strictEqual(t.SEGUNDOS_SIN_SENAL, 15);
+  assert.strictEqual(t.sinSenal(null, ya), true);
+  assert.strictEqual(t.sinSenal("2026-12-14T14:59:50Z", ya), false, "10 s: sigue prendido");
+  assert.strictEqual(t.sinSenal("2026-12-14T14:59:45Z", ya), false, "justo 15 s: todavía prendido");
+  assert.strictEqual(t.sinSenal("2026-12-14T14:59:44Z", ya), true, "16 s: se apaga");
+  assert.strictEqual(t.sinSenal("2026-12-14T14:55:00Z", ya, t.MINUTOS_SIN_SENAL * 60), false, "la alerta de 10 min no salta a los 5");
+  assert.strictEqual(t.sinSenal("2026-12-14T14:40:00Z", ya, t.MINUTOS_SIN_SENAL * 60), true);
+  assert.strictEqual(t.sinSenal("no es fecha", ya), true);
+  assert.strictEqual(t.textoDuracion(42), "42 s");
+  assert.strictEqual(t.textoDuracion(185), "3 min 5 s");
+  assert.strictEqual(t.textoDuracion(120), "2 min");
+  assert.strictEqual(t.textoDuracion(3600 + 12 * 60 + 30), "1 h 12 min");
+  assert.strictEqual(t.textoDuracion(-3), "0 s");
+}
 
 // ─── Quién dirige (middleware, menú y APIs) ──────────────────────────────
 // Los que cuentan no pasan por aquí: entran con el QR a /conteo-inventario.

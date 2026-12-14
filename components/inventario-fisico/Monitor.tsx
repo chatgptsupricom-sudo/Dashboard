@@ -16,7 +16,8 @@ import {
   ESTADOS_PRODUCTO,
   ETIQUETA_ESTADO,
   ETIQUETA_PRODUCTO,
-  MINUTOS_SIN_SENAL,
+  SEGUNDOS_SIN_SENAL,
+  textoDuracion,
   type EstadoJornada,
   type EstadoProducto,
   type EstadoTarea,
@@ -281,7 +282,7 @@ function Senal({ sinSenal, visto }: { sinSenal: boolean; visto?: string | null }
   return (
     <span
       className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${sinSenal ? "bg-slate-300" : "bg-emerald-500"}`}
-      title={sinSenal ? `Sin señal hace más de ${MINUTOS_SIN_SENAL} min${visto ? ` (visto ${haceCuanto(visto)})` : ""}` : `Visto ${haceCuanto(visto)}`}
+      title={sinSenal ? `Sin señal hace más de ${SEGUNDOS_SIN_SENAL} s${visto ? ` (visto ${haceCuanto(visto)})` : ""}` : `Visto ${haceCuanto(visto)}`}
     />
   );
 }
@@ -1052,6 +1053,10 @@ const EVENTOS: Record<string, string> = {
   persona_rol: "Cambió el papel de una persona",
   persona_sacada: "Sacó a una persona",
   persona_devuelta: "Devolvió a una persona",
+  persona_sin_senal: "Se quedó sin señal",
+  persona_volvio_senal: "Volvió la señal",
+  persona_reingreso_qr: "Dio el código para volver a entrar",
+  persona_reingreso: "Volvió a entrar con otro navegador",
   persona_movida: "Cambió a una persona de grupo",
   grupos_armados: "Armó los grupos",
   grupos_deshechos: "Deshizo los grupos",
@@ -1087,6 +1092,7 @@ export function Historial({ jornadaId }: { jornadaId: number }) {
   const [m, setM] = useState<DatosMonitor | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [soloQuienDirige, setSoloQuienDirige] = useState(false);
+  const [soloSenal, setSoloSenal] = useState(false);
 
   const leer = useCallback(async () => {
     try {
@@ -1131,6 +1137,10 @@ export function Historial({ jornadaId }: { jornadaId: number }) {
     else if (d.descripcion) p.push(String(d.descripcion));
     if (typeof d.nombre === "string" && ev.tipo.startsWith("persona_")) p.push(d.nombre);
     if (ev.tipo === "persona_rol" && d.rol) p.push(`ahora ${d.rol}`);
+    if (ev.tipo === "persona_sin_senal" && d.desde) p.push(`última señal ${fechaHora(String(d.desde))}`);
+    if (ev.tipo === "persona_volvio_senal" && typeof d.segundos === "number") {
+      p.push(`estuvo ${textoDuracion(d.segundos)} sin señal${d.desde ? ` (desde ${fechaHora(String(d.desde))})` : ""}`);
+    }
     if (ev.tipo === "persona_renombrada") p.push(`${d.antes ?? "sin nombre"} → ${d.despues}`);
     if (ev.tipo === "persona_movida") p.push(d.hacia ? `al Grupo ${d.grupo ?? nombres.grupo.get(Number(d.hacia)) ?? "?"}` : "sin grupo");
     if (ev.tipo === "jornada_creada" || ev.tipo === "jornada_editada") {
@@ -1166,13 +1176,42 @@ export function Historial({ jornadaId }: { jornadaId: number }) {
   };
 
   if (!eventos) return error ? <p className="text-sm text-red-600">{error}</p> : <Cargando />;
-  const DE_TELEFONO = new Set(["persona_entro", "persona_nombre", "tarea_tomada", "tarea_soltada", "tarea_lista", "producto_encontrado"]);
-  const lista = soloQuienDirige ? eventos.filter((e) => !DE_TELEFONO.has(e.tipo) && !(e.tipo === "tarea_reabierta" && e.persona_id)) : eventos;
+  const DE_TELEFONO = new Set([
+    "persona_entro",
+    "persona_nombre",
+    "tarea_tomada",
+    "tarea_soltada",
+    "tarea_lista",
+    "producto_encontrado",
+    "persona_sin_senal",
+    "persona_volvio_senal",
+    "persona_reingreso",
+  ]);
+  const SENAL = new Set(["persona_sin_senal", "persona_volvio_senal", "persona_reingreso_qr", "persona_reingreso"]);
+  const lista = soloSenal
+    ? eventos.filter((e) => SENAL.has(e.tipo))
+    : soloQuienDirige
+      ? eventos.filter((e) => !DE_TELEFONO.has(e.tipo) && !(e.tipo === "tarea_reabierta" && e.persona_id))
+      : eventos;
   return (
     <div className="space-y-2">
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={soloQuienDirige} onChange={(e) => setSoloQuienDirige(e.target.checked)} className="h-4 w-4" />
+        <input
+          type="checkbox"
+          checked={soloQuienDirige}
+          onChange={(e) => (setSoloQuienDirige(e.target.checked), e.target.checked && setSoloSenal(false))}
+          className="h-4 w-4"
+        />
         Solo lo que hizo quien dirige (sin lo de los teléfonos)
+      </label>
+      <label className="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={soloSenal}
+          onChange={(e) => (setSoloSenal(e.target.checked), e.target.checked && setSoloQuienDirige(false))}
+          className="h-4 w-4"
+        />
+        Solo la señal de los teléfonos (quién se quedó sin señal y cuánto)
       </label>
       <Card>
         <CardContent className="p-0">
