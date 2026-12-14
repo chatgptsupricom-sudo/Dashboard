@@ -129,8 +129,18 @@ export type ResultadoReporte =
 
 const MAX_PRODUCTOS = 10;
 
-/** Mismas reglas del portal: producto de esa factura, serial a mano si Odoo no lo tiene, falla y al menos un adjunto. */
-export async function reportarFalla(c: ClienteOdoo, facturaId: number, pedidos: PedidoReporte[], telefono: string): Promise<ResultadoReporte> {
+/**
+ * Mismas reglas del portal: producto de esa factura, serial a mano si Odoo no lo tiene, falla y al menos un adjunto.
+ * Por garantía (lo de siempre) o servicio con costo (`conCosto`): el cliente pide reparar pagando un equipo que
+ * compró aquí, porque se le venció la garantía o porque la falla no la cubre; tiene que aceptar el costo. Un caso es
+ * de un solo tipo, como en el portal (`tipo_servicio: "con_costo"` + `acepta_costo`).
+ */
+export async function reportarFalla(
+  c: ClienteOdoo, facturaId: number, pedidos: PedidoReporte[], telefono: string,
+  opciones: { conCosto?: boolean; aceptaCosto?: boolean } = {},
+): Promise<ResultadoReporte> {
+  const conCosto = !!opciones.conCosto;
+  if (conCosto && !opciones.aceptaCosto) return { ok: false, error: "Confirma que entiendes que el servicio tiene un costo." };
   if (!pedidos.length || pedidos.length > MAX_PRODUCTOS) return { ok: false, error: `Elige de 1 a ${MAX_PRODUCTOS} productos.` };
   if (new Set(pedidos.map((p) => p.itemId)).size !== pedidos.length || new Set(pedidos.map((p) => p.uploadToken)).size !== pedidos.length) {
     return { ok: false, error: "Hay un producto repetido en el reporte." };
@@ -142,13 +152,13 @@ export async function reportarFalla(c: ClienteOdoo, facturaId: number, pedidos: 
     const matched = f.resultado.items.find((i) => i.id === p.itemId);
     if (!matched) return { ok: false, error: "Ese producto no es de esta factura. Vuelve a elegirlo." };
     // Igual que el portal: fuera de garantía no se reporta por garantía, se pide como servicio con costo.
-    if (matched.garantia?.estado === "vencida") {
+    if (!conCosto && matched.garantia?.estado === "vencida") {
       const enlace = enlaceServicioConCosto(f.cid);
       return {
         ok: false,
         codigo: "fuera_de_garantia",
         enlace,
-        error: `${matched.nombre} está fuera de garantía. Puedes solicitar el servicio técnico con costo${enlace ? ` en ${enlace}` : ""}.`,
+        error: `${matched.nombre} está fuera de garantía. Puedes pedirlo como servicio con costo.`,
       };
     }
     if (p.falla.length < 10) return { ok: false, error: `Cuéntanos con más detalle qué le pasa a ${matched.nombre}.` };
@@ -164,6 +174,7 @@ export async function reportarFalla(c: ClienteOdoo, facturaId: number, pedidos: 
     telefono: telefono || null,
     facturaEscrita: f.resultado.factura.numero,
     nota: "Caso creado desde Mi cuenta (tienda web)",
+    conCosto,
   });
   return { ok: true, numero: caso.caseNumber, seguimiento: enlaceSeguimiento(f.cid, caso.trackingToken) };
 }
@@ -178,11 +189,13 @@ export async function casosDe(c: ClienteOdoo) {
   const partners = (ids || []).filter((x) => Number.isInteger(x));
   if (!partners.length) return [];
   const marcas = partners.map(() => "?").join(",");
-  const r = await query(
-    `SELECT id, case_number, status, created_at, model, hardware, serial, invoice_number, company_id, origen, tracking_token
+  const consulta = (conCosto: boolean) => query(
+    `SELECT id, case_number, status, created_at, model, hardware, serial, invoice_number, company_id, origen, tracking_token${conCosto ? ", servicio_con_costo" : ""}
        FROM rma_cases WHERE odoo_partner_id IN (${marcas}) ORDER BY created_at DESC, id DESC LIMIT 40`,
     partners,
   );
+  // servicio_con_costo la agrega sola el portal al crear un caso (asegurarColumnasPortal); sin ella, sin la marca.
+  const r = await consulta(true).catch(() => consulta(false));
   const filas = (r.rows as any[]) || [];
   return Promise.all(filas.map(async (x) => {
     const productos = await productosPublicos(Number(x.id));
@@ -196,6 +209,7 @@ export async function casosDe(c: ClienteOdoo) {
       factura: String(x.invoice_number || ""),
       sede: SEDE_DE_COMPANIA[Number(x.company_id)] || { id: "", nombre: "" },
       productos: (productos.length ? productos : [{ nombre: x.model || x.hardware || "", serial: x.serial || null }]).map((p) => ({ nombre: p.nombre, serial: p.serial })),
+      conCosto: Number(x.servicio_con_costo) === 1,
       seguimiento: x.origen === "portal" ? enlaceSeguimiento(Number(x.company_id), x.tracking_token) : null,
     };
   }));

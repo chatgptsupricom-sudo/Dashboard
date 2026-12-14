@@ -688,6 +688,23 @@ button.fila:hover .fotos-pila > * { transform: none; }
 .insignia-rma-listo { background: color-mix(in srgb, var(--ok) 13%, transparent); color: var(--ok); }
 .insignia-rma-alerta { background: color-mix(in srgb, var(--aviso) 16%, transparent); color: var(--aviso); }
 .enlace-acento { color: var(--acento); font-weight: 800; }
+/* Servicio con costo: botón de la cabecera, tipo de servicio, equipos fuera de garantía y la marca del caso */
+.rma-botones { display: flex; flex-wrap: wrap; gap: 10px; }
+.rma-tipo { display: inline-flex; justify-self: start; gap: 4px; padding: 4px; border-radius: 999px; background: var(--superficie-2); }
+.rma-tipo button { min-height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: transparent; color: var(--gris); font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+.rma-tipo button[aria-checked="true"] { background: var(--superficie); color: var(--tinta); box-shadow: 0 1px 3px rgb(0 0 0 / 0.12); }
+.rma-tipo button:focus-visible { outline: 2px solid var(--acento); outline-offset: 2px; }
+.rma-costo-aviso { padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--aviso) 12%, transparent); color: var(--tinta); font-size: 14px; line-height: 1.45; }
+.rma-costo-aviso[hidden], .rma-acepta[hidden] { display: none; }
+.rma-producto.bloqueado { cursor: default; }
+.rma-producto.bloqueado:hover { border-color: var(--linea); }
+.rma-producto.bloqueado > img, .rma-producto.bloqueado > .foto-vacia, .rma-producto.bloqueado .rma-producto-texto { opacity: .6; }
+.rma-fuera { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; color: var(--gris); }
+.rma-pasar-costo { padding: 0; border: 0; background: none; font: inherit; font-weight: 800; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+.rma-acepta { margin: 0 20px 16px; align-items: flex-start; line-height: 1.45; }
+.rma-acepta input { flex: none; margin-top: 2px; }
+.rma-estado-caso { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.insignia-costo { background: color-mix(in srgb, var(--aviso) 16%, transparent); color: var(--aviso); }
 
 /* ------------------------------------------------------------------ Perfil */
 .perfil-rejilla { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
