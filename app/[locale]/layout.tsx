@@ -1,5 +1,6 @@
 // app/[locale]/layout.tsx
 import { AuthProvider } from "@/components/providers/auth-provider";
+import { AvisoDemo } from "@/components/demo/ModoDemo";
 import { esHostNC } from "@/lib/notas-credito/hostCliente";
 import { routing } from "@/i18n.config";
 import { NextIntlClientProvider } from "next-intl";
@@ -28,6 +29,8 @@ export default async function LocaleLayout({
   // NOTA: Aquí ya NO van <html> ni <body>
   return (
     <NextIntlClientProvider locale={locale} messages={messages}>
+      {/* Franja «Modo demostración» (solo en el deploy de demo, lib/demo/modo.ts). */}
+      <AvisoDemo />
       <AuthProvider publico={dominioPublico}>{children}</AuthProvider>
     </NextIntlClientProvider>
   );

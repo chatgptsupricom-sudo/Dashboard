@@ -4,9 +4,24 @@
     {
       "name": "Dashboard",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["server.js"],
+      "runtimeArgs": [
+        "server.js"
+      ],
       "port": 3000,
       "url": "http://localhost:3000"
+    },
+    {
+      "name": "Dashboard (demo)",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "DEMO_MODE=1",
+        "DB_NAME=supricom_demo",
+        "PORT=3100",
+        "node",
+        "server.js"
+      ],
+      "port": 3100,
+      "url": "http://localhost:3100"
     }
   ]
 }
