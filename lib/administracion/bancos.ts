@@ -1767,14 +1767,17 @@ export async function conciliarEnOdoo(
     const lineas = [...lineasPagos, ...apuntes];
     lineasPago = lineas.map((l) => l.id);
     if (enBolivares) {
+      // Bolivares cargados como dolares (tasa 1): la linea del banco sale con la tasa de lo elegido y el banco queda
+      // inflado en USD (Caracas dic-2026: asiento 2117, 201.250 Bs = $201.250). Se mira cada linea, no el total:
+      // junto con un cobro bien cargado la tasa media no baja de 10 (Caracas, IVA25/2026/10/0045 Bs 20.500,03 =
+      // $20.500,03 con PBANES de Bs 512.500,80: tasa 25,28, BANES/2026/02352 quedo en $21.081,73 en vez de $604,95).
+      const aUno = lineas.find((l) => aTasaUno({ monto: Number(l.amount_currency) || 0, usd: Number(l.balance) || 0 }));
+      if (aUno) {
+        return { error: `${aUno.move_id?.[1] || "Lo elegido"} está en Odoo a tasa 1 (bolívares cargados como dólares): corrige su tasa en Odoo y vuelve a intentarlo` };
+      }
       const bs = lineas.reduce((t, l) => t + Math.abs(Number(l.amount_currency) || 0), 0);
       const usd = lineas.reduce((t, l) => t + Math.abs(Number(l.balance) || 0), 0);
       tasa = usd > 0 ? bs / usd : null;
-      // Bolivares cargados como dolares (tasa 1): la linea del banco saldria igual y el banco quedaria inflado en USD
-      // (Caracas dic-2026: asiento 2117, 201.250 Bs = $201.250). Se corrige el asiento en Odoo antes de conciliar.
-      if (tasa !== null && tasa < 10) {
-        return { error: `Lo elegido está en Odoo a tasa ${tasa.toFixed(2)} (bolívares cargados como dólares): corrige la tasa del asiento o cobro en Odoo y vuelve a intentarlo` };
-      }
     }
     const importesPendientes = lineas.map((l) => Math.abs(Number(l.amount_residual_currency) || 0));
     errorPendiente = errorPagos(monto, importesPendientes);
