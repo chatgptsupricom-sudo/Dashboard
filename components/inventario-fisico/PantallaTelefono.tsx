@@ -80,8 +80,28 @@ export default function PantallaTelefono() {
       }
       const url = new URL(window.location.href);
       const r = url.searchParams.get("r");
+      const v = url.searchParams.get("v");
       let s = cola.leerSesion();
-      if (r) {
+      if (v) {
+        // QR de «Volver a entrar» (se le cerró el navegador): llave nueva para la
+        // misma persona; lo que tenía en la mano sigue siendo suyo.
+        try {
+          const res = await pedir<{ token: string; jornada_id: number }>("/api/inventario-fisico/telefono", {
+            method: "POST",
+            json: { accion: "volver", v },
+          });
+          if (s && s.token !== res.token) setHuerfanas((h) => [...h, ...cola.abandonarSesion()]);
+          s = { token: res.token, jornada_id: res.jornada_id, entro_at: new Date().toISOString() };
+          cola.guardarSesion(s);
+        } catch (e: any) {
+          if (!s) {
+            setFatal(e instanceof ErrorApi ? e.message : "Sin señal: conéctate al wifi del galpón y vuelve a escanear el código.");
+            return;
+          }
+        }
+        url.searchParams.delete("v");
+        window.history.replaceState(null, "", url.toString());
+      } else if (r) {
         try {
           const res = await pedir<{ token: string; nuevo: boolean; jornada_id: number }>("/api/inventario-fisico/telefono", {
             method: "POST",
@@ -152,6 +172,19 @@ export default function PantallaTelefono() {
       window.removeEventListener("online", alVolver);
     };
   }, [sesion, refrescar]);
+
+  // Si quedan anotaciones sin enviar, el navegador pregunta antes de cerrar la
+  // página (en el teléfono no siempre lo hace, pero cuando puede, salva lo anotado).
+  useEffect(() => {
+    if (!sesion) return;
+    const alSalir = (e: BeforeUnloadEvent) => {
+      if (!cola.leerCola(sesion.token).length) return;
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", alSalir);
+    return () => window.removeEventListener("beforeunload", alSalir);
+  }, [sesion]);
 
   // ─── Envío de la cola ──────────────────────────────────────────────────
   const enviando = useRef(false);
@@ -241,6 +274,10 @@ export default function PantallaTelefono() {
       <Marco>
         <Mensaje icono={<QrCode className="h-10 w-10 text-slate-500" />} titulo="Escanea el QR del inventario">
           Abre la cámara del teléfono y apunta al código QR que muestra quien dirige el inventario.
+          <span className="mt-3 block">
+            ¿Ya estabas contando y se te cerró el navegador? Pide a quien dirige tu código para <b>volver a entrar</b>: lo que ya
+            enviaste y lo que tienes en la mano sigue siendo tuyo.
+          </span>
         </Mensaje>
         <ListaHuerfanas lista={huerfanas} onOlvidar={() => (cola.olvidarHuerfanas(), setHuerfanas([]))} />
       </Marco>

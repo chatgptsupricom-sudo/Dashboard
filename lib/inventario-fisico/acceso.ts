@@ -10,7 +10,7 @@ import {
   sedeInventario,
 } from "@/lib/inventario-fisico/tipos";
 import { ErrorInventario, asegurarTablas, leerJornada, type Jornada } from "@/lib/inventario-fisico/datos";
-import { contextoTelefono, esContexto, type ContextoTelefono } from "@/lib/inventario-fisico/registro";
+import { contextoTelefono, esContexto, iniciarVigiaSenal, type ContextoTelefono } from "@/lib/inventario-fisico/registro";
 import { aplicarLimites, limitar, respuesta429 } from "@/lib/servicio-tecnico/limites";
 
 /**
@@ -88,6 +88,7 @@ async function exigir(request: NextRequest, roles: string[]): Promise<{ sesion?:
       return { error: NextResponse.json({ error: SIN_SEDE }, { status: 403 }) };
     }
     await asegurarTablas();
+    iniciarVigiaSenal();
     return { sesion: sesionDe(auth.payload) };
   }
   const auth = await requireRoles(request, roles);
@@ -96,6 +97,7 @@ async function exigir(request: NextRequest, roles: string[]): Promise<{ sesion?:
     return { error: NextResponse.json({ error: SIN_SEDE }, { status: 403 }) };
   }
   await asegurarTablas();
+  iniciarVigiaSenal();
   return { sesion: sesionDe(auth.payload) };
 }
 
