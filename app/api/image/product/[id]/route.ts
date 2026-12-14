@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { odooApiKey } from "@/lib/secretos";
+import { esDemo } from "@/lib/demo/modo";
 
 export const runtime = "nodejs";
 
@@ -14,6 +15,8 @@ export async function GET(
   _req: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
+  // En la demo no hay fotos de Odoo (lib/demo/modo.ts).
+  if (esDemo()) return new NextResponse(null, { status: 404 });
   try {
     const id = parseInt((await params).id);
     if (!id) return new NextResponse(null, { status: 400 });

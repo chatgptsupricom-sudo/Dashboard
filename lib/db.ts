@@ -1,9 +1,22 @@
 // lib/db.ts
 import mysql from "mysql2/promise";
 import { capturarAntes, detectarAccion, registrarMutacion } from "@/lib/audit/logger";
+import { baseDemoValida, esDemo } from "@/lib/demo/modo";
+
+// Modo demo (lib/demo/modo.ts): solo con una base cuyo nombre diga «demo».
+// Con cualquier otra el pool apunta a un puerto cerrado y toda consulta falla
+// al instante: así un deploy de demo mal configurado nunca escribe sus datos
+// inventados en la base real.
+const demoSinBase = esDemo() && !baseDemoValida(process.env.DB_NAME);
+if (demoSinBase) {
+  console.error(
+    `[demo] DB_NAME=${process.env.DB_NAME || "(vacío)"} no es una base de demo: la MySQL queda desconectada.`,
+  );
+}
 
 export const db = mysql.createPool({
-  host: process.env.DB_HOST,
+  host: demoSinBase ? "127.0.0.1" : process.env.DB_HOST,
+  port: demoSinBase ? 1 : undefined,
   user: process.env.DB_USER,
   password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME,
