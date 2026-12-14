@@ -115,6 +115,41 @@ export interface CheckCierre {
   detalle: string;
   cantidad: number | null;
   enlace: string | null;
+  /** Asientos de Odoo que hay que corregir (se abren alla). */
+  asientos?: { id: number; nombre: string; usd: number }[];
+}
+
+/**
+ * Asientos del periodo con una linea en bolivares cuyo monto en Bs es el mismo que en $ (tasa 1): Bs escritos en
+ * la columna de $ o una linea en $ marcada en Bs. Caracas dic-2026: 1823/1824/1826, Bs 5.000.000 como $5.000.000;
+ * IVA25/2026/10/0045, que el panel concilio y dejo el banco en $21.081,73.
+ */
+async function asientosATasaUno(companyIds: number[], desde: string, hasta: string) {
+  const lineas = await leerTodo(
+    "account.move.line",
+    [
+      ["company_id", "in", companyIds],
+      ["parent_state", "=", "posted"],
+      ["date", ">=", desde],
+      ["date", "<=", hasta],
+      ["currency_id.name", "in", ["VEF", "VES"]],
+      "|",
+      ["balance", ">=", 1],
+      ["balance", "<=", -1],
+    ],
+    ["move_id", "balance", "amount_currency"],
+    companyIds,
+  );
+  const porAsiento = new Map<number, { id: number; nombre: string; usd: number }>();
+  for (const l of lineas) {
+    const usd = Math.abs(Number(l.balance) || 0);
+    if (Math.abs(Math.abs(Number(l.amount_currency) || 0) - usd) >= 0.01) continue;
+    const id = Array.isArray(l.move_id) ? l.move_id[0] : 0;
+    const a = porAsiento.get(id) ?? { id, nombre: Array.isArray(l.move_id) ? String(l.move_id[1]) : String(id), usd: 0 };
+    a.usd = Math.max(a.usd, redondear(usd));
+    porAsiento.set(id, a);
+  }
+  return [...porAsiento.values()].sort((a, b) => b.usd - a.usd);
 }
 
 export interface DatosContabilidad {
@@ -539,6 +574,18 @@ async function fetchCierre(companyIds: number[], hoy: string, desde: string, has
           ? `Última tasa del período: ${String((tasas as any[]).map((t) => t.name).sort().pop()).slice(0, 10)}.`
           : "No hay tasa del USD cargada en los últimos días del período.",
       enlace: "/administracion/tesoreria",
+    });
+    const tasaUno = await asientosATasaUno(ve, desde, hasta);
+    checks.push({
+      id: "tasa_uno",
+      titulo: "Sin asientos en bolívares a tasa 1",
+      estado: tasaUno.length ? "pendiente" : "ok",
+      cantidad: tasaUno.length,
+      detalle: tasaUno.length
+        ? "Tienen el mismo número en Bs y en $: o los bolívares quedaron como dólares (el saldo en $ sale inflado) o una línea en dólares quedó marcada en bolívares. En Odoo, el monto en Bs va en «Importe en moneda» y el $ debe ser Bs ÷ tasa."
+        : "Todas las líneas en bolívares del mes tienen su tasa.",
+      enlace: null,
+      asientos: tasaUno,
     });
   }
 

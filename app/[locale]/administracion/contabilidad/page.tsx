@@ -20,6 +20,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Fragment, useState } from "react";
 
+const ODOO_URL = (process.env.NEXT_PUBLIC_ODOO_URL || "https://supricom2.odoo.com").replace(/\/$/, "");
+
 type Respuesta = DatosContabilidad & { success: true; hoy: string; mes: string };
 type Vista = "cierre" | "resultados" | "balance";
 
@@ -237,6 +239,25 @@ function FilaCierre({ check, locale }: { check: CheckCierre; locale: string }) {
           )}
         </div>
         <p className="text-xs text-gray-500 mt-0.5 break-words">{check.detalle}</p>
+        {check.asientos && check.asientos.length > 0 && (
+          <p className="text-xs mt-1 break-words">
+            {check.asientos.slice(0, 30).map((a, i) => (
+              <Fragment key={a.id}>
+                {i > 0 && " · "}
+                <a
+                  href={`${ODOO_URL}/web#id=${a.id}&model=account.move&view_type=form`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-blue-600 hover:underline"
+                >
+                  {a.nombre}
+                </a>{" "}
+                <span className="text-gray-500">({money(a.usd)})</span>
+              </Fragment>
+            ))}
+            {check.asientos.length > 30 && <span className="text-gray-500"> y {check.asientos.length - 30} más</span>}
+          </p>
+        )}
       </div>
       {check.enlace && check.estado === "pendiente" && (
         <Link href={`/${locale}${check.enlace}`} className="text-xs text-blue-600 hover:underline shrink-0 mt-0.5">
