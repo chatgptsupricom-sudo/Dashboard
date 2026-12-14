@@ -458,6 +458,10 @@ export function Sidebar({
     { id: "crear_cliente", label: t("crear_cliente"), icon: UserPlus, slug: "/crear-cliente" },
     // Casos de RMA de los clientes del vendedor, solo lectura (lib/rma/vendedor).
     { id: "rma_seller", label: t("rma_clientes"), icon: Wrench, slug: "/casos-rma" },
+    // Tickets de sus clientes cuyo equipo no llega; avisa a los 3 días hábiles (lib/rma/porLlegarVendedor).
+    { id: "rma_por_llegar_seller", label: t("rma_por_llegar_clientes"), icon: Inbox, slug: "/equipos-por-llegar" },
+    // Buscar factura de RMA, solo la sede de su cids (app/api/rma/buscar-factura).
+    { id: "buscar_factura_seller", label: t("rma_buscar_factura_vendedor"), icon: FileSearch, slug: "/buscar-factura" },
     { id: "rma", label: t("rma"), icon: Wrench, slug: "/rma", absoluteHref: true },
     // Inventario de RMA separado por procedencia del equipo.
     // Tickets abiertos cuyo equipo todavía no llegó (lib/rma/plazos.ts).

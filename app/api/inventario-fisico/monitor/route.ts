@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { idValido, requireSupervisor, respuestaError } from "@/lib/inventario-fisico/acceso";
+import { idValido, jornadaDeSesion, requireSupervisor, respuestaError } from "@/lib/inventario-fisico/acceso";
 import { ErrorInventario, leerJornada, listarEventos } from "@/lib/inventario-fisico/datos";
 import { detalleTarea, monitor, movimientosTrasCorte } from "@/lib/inventario-fisico/monitor";
 import {
@@ -25,12 +25,13 @@ export const dynamic = "force-dynamic";
  *   anular {entrada_uuid, motivo} | decidir {product_id, cantidad, motivo}
  */
 export async function GET(request: NextRequest) {
-  const { error } = await requireSupervisor(request);
+  const { sesion, error } = await requireSupervisor(request);
   if (error) return error;
   try {
     const sp = request.nextUrl.searchParams;
     const jornada = idValido(sp.get("jornada"));
     if (!jornada) throw new ErrorInventario("Falta la jornada");
+    await jornadaDeSesion(sesion!, jornada);
 
     const tarea = idValido(sp.get("tarea"));
     if (tarea) {
@@ -61,6 +62,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}));
     const jornada = idValido(body?.jornada);
     if (!jornada) throw new ErrorInventario("Falta la jornada");
+    await jornadaDeSesion(sesion!, jornada);
     const por = sesion!.por;
     const tarea = () => {
       const id = idValido(body?.tarea_id);

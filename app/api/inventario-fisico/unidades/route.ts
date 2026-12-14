@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { idValido, requireSupervisor, respuestaError } from "@/lib/inventario-fisico/acceso";
+import { idValido, jornadaDeSesion, requireSupervisor, respuestaError } from "@/lib/inventario-fisico/acceso";
 import { ErrorInventario, borrarUnidad, guardarUnidad, listarUnidades } from "@/lib/inventario-fisico/datos";
 import { buscarProductosOdoo } from "@/lib/inventario-fisico/odoo";
+import { sedeDeJornada } from "@/lib/inventario-fisico/tipos";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,15 +14,16 @@ export const dynamic = "force-dynamic";
  * POST {jornada, accion: guardar | borrar, product_id, codigo?, nombre?, nota?}
  */
 export async function GET(request: NextRequest) {
-  const { error } = await requireSupervisor(request);
+  const { sesion, error } = await requireSupervisor(request);
   if (error) return error;
   try {
     const sp = request.nextUrl.searchParams;
     const jornada = idValido(sp.get("jornada"));
     if (!jornada) throw new ErrorInventario("Falta la jornada");
+    const j = await jornadaDeSesion(sesion!, jornada);
     const buscar = (sp.get("buscar") || "").trim();
     if (buscar) {
-      const productos = await buscarProductosOdoo(buscar.slice(0, 80));
+      const productos = await buscarProductosOdoo(sedeDeJornada(j), buscar.slice(0, 80));
       return NextResponse.json({
         productos: productos.map((p) => ({ id: p.id, codigo: p.codigo, nombre: p.nombre, unidad: p.unidad, activo: p.activo })),
       });
@@ -39,6 +41,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}));
     const jornada = idValido(body?.jornada);
     if (!jornada) throw new ErrorInventario("Falta la jornada");
+    await jornadaDeSesion(sesion!, jornada);
     if (body?.accion === "borrar") {
       const producto = idValido(body?.product_id);
       if (!producto) throw new ErrorInventario("Falta el producto");

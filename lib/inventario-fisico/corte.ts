@@ -5,7 +5,9 @@ import {
   SIN_MARCA,
   aFechaOdoo,
   pesoProducto,
+  nombreAlmacen,
   repartirProductos,
+  sedeDeJornada,
   texto,
   type CargaGrupo,
   type ProductoReparto,
@@ -31,13 +33,13 @@ import {
 } from "@/lib/inventario-fisico/odoo";
 
 /**
- * El corte: la foto de la existencia de Odoo en el Central contra la que se
+ * El corte: la foto de la existencia de Odoo en el almacén de la sede contra la que se
  * compara el conteo. Corre en segundo plano (son ~12.000 quants y ~4.000
  * productos) y la pantalla sigue el avance por el estado de la jornada.
  *
  * Para que la foto sea la existencia de un instante exacto (`corte_at`):
  *   1. se toma la hora, 2. se leen los quants y el catálogo, 3. se buscan
- *   movimientos hechos que tocaron el Central desde 2 minutos antes de esa
+ *   movimientos hechos que tocaron ese almacén desde 2 minutos antes de esa
  *   hora hasta después de leer. Si hay alguno, la foto puede tener una mitad
  *   de antes y otra de después: se espera y se vuelve a leer, hasta
  *   INTENTOS_CORTE veces. En una práctica se acepta igual y se anota.
@@ -103,15 +105,17 @@ export async function pedirCorte(jornadaId: number, por: string, confirmoAvisos:
   avisar({ jornada_id: jornadaId, tipo: "corte" });
 
   // En segundo plano: la respuesta no espera la lectura de Odoo.
-  void tomarFoto(jornadaId, por, j.es_prueba);
+  void tomarFoto(jornadaId, j.company_id, por, j.es_prueba);
 }
 
-async function tomarFoto(jornadaId: number, por: string, esPrueba: boolean): Promise<void> {
+async function tomarFoto(jornadaId: number, companyId: number, por: string, esPrueba: boolean): Promise<void> {
   if (enCurso.has(jornadaId)) return;
   enCurso.add(jornadaId);
   let ultimoError = "";
   try {
-    const ubicaciones = await ubicacionesAlcance();
+    const sede = sedeDeJornada({ company_id: companyId });
+    const almacen = nombreAlmacen(companyId);
+    const ubicaciones = await ubicacionesAlcance(sede);
     const ids = new Set(ubicaciones.map((u) => u.id));
     for (let intento = 1; intento <= INTENTOS_CORTE; intento++) {
       await db.execute("UPDATE inv_jornadas SET corte_intentos = ? WHERE id = ? AND estado = 'corte'", [intento, jornadaId]);
@@ -119,14 +123,14 @@ async function tomarFoto(jornadaId: number, por: string, esPrueba: boolean): Pro
       const corteSql = aFechaOdoo(corte);
       const desde = aFechaOdoo(new Date(corte.getTime() - SILENCIO_CORTE_SEG * 1000));
 
-      const quants = await leerQuants();
-      const catalogo = await leerCatalogo(quants.filter((q) => q.cantidad > 0).map((q) => q.product_id));
-      const movidos = await movimientosDesde(desde, 50, ids);
+      const quants = await leerQuants(sede);
+      const catalogo = await leerCatalogo(sede, quants.filter((q) => q.cantidad > 0).map((q) => q.product_id));
+      const movidos = await movimientosDesde(sede, desde, 50, ids);
 
       if (movidos.length && !esPrueba) {
         ultimoError =
-          `Hubo ${movidos.length}${movidos.length === 50 ? " o más" : ""} movimientos en el Central durante la foto ` +
-          `(o en los 2 minutos de antes): ${resumenMovs(movidos)}. Para todo movimiento del Central en Odoo y vuelve a intentar.`;
+          `Hubo ${movidos.length}${movidos.length === 50 ? " o más" : ""} movimientos en el ${almacen} durante la foto ` +
+          `(o en los 2 minutos de antes): ${resumenMovs(movidos)}. Para todo movimiento del ${almacen} en Odoo y vuelve a intentar.`;
         await registrarEvento(db, jornadaId, "corte_movimientos", { intento, movimientos: movidos.slice(0, 20) }, null);
         if (intento < INTENTOS_CORTE) await dormir(ESPERA_ENTRE_INTENTOS_MS);
         continue;

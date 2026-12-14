@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import QRCode from "qrcode";
-import { idValido, requireSupervisor, respuestaError } from "@/lib/inventario-fisico/acceso";
+import { idValido, jornadaDeSesion, requireSupervisor, respuestaError } from "@/lib/inventario-fisico/acceso";
 import { ErrorInventario, leerJornada } from "@/lib/inventario-fisico/datos";
 import {
   abrirRegistro,
@@ -8,12 +8,14 @@ import {
   cambiarRol,
   cerrarRegistro,
   configurarRegistro,
+  crearReingreso,
   desarmarGrupos,
   devolverPersona,
   estadoRegistro,
   moverPersona,
   nuevaLlave,
   renombrarPersona,
+  rutaReingreso,
   sacarPersona,
 } from "@/lib/inventario-fisico/registro";
 import { getPublicOrigin } from "@/lib/publicOrigin";
@@ -28,15 +30,16 @@ export const dynamic = "force-dynamic";
  *   abrir | cerrar | nueva_llave | configurar {esperadas?, num_grupos?}
  *   rol {persona_id, rol} | nombre {persona_id, nombre} | sacar {persona_id, motivo} | devolver {persona_id}
  *   armar {num_grupos?, confirmar_avisos?} | desarmar | mover {persona_id, grupo_id|null}
+ *   reingreso {persona_id} → {enlace, qr}: QR de un solo uso para que vuelva
+ *     a entrar si se le cerró el navegador (la llave vieja deja de servir)
  */
 export async function GET(request: NextRequest) {
-  const { error } = await requireSupervisor(request);
+  const { sesion, error } = await requireSupervisor(request);
   if (error) return error;
   try {
     const jornada = idValido(request.nextUrl.searchParams.get("jornada"));
     if (!jornada) throw new ErrorInventario("Falta la jornada");
-    const j = await leerJornada(jornada);
-    if (!j) throw new ErrorInventario("La jornada no existe", 404);
+    const j = await jornadaDeSesion(sesion!, jornada);
     const registro = await estadoRegistro(j);
     let enlace: string | null = null;
     let qr: string | null = null;
@@ -57,6 +60,7 @@ export async function POST(request: NextRequest) {
     const body = await request.json().catch(() => ({}));
     const jornada = idValido(body?.jornada);
     if (!jornada) throw new ErrorInventario("Falta la jornada");
+    await jornadaDeSesion(sesion!, jornada);
     const por = sesion!.por;
     const persona = () => {
       const id = idValido(body?.persona_id);
@@ -88,6 +92,11 @@ export async function POST(request: NextRequest) {
       case "devolver":
         await devolverPersona(jornada, persona(), por);
         break;
+      case "reingreso": {
+        const enlace = `${getPublicOrigin(request)}${rutaReingreso(await crearReingreso(jornada, persona(), por))}`;
+        const qr = await QRCode.toString(enlace, { type: "svg", errorCorrectionLevel: "M", margin: 1 });
+        return NextResponse.json({ ok: true, enlace, qr });
+      }
       case "armar":
         await armarGruposJornada(jornada, { num_grupos: body?.num_grupos, confirmar_avisos: body?.confirmar_avisos }, por);
         break;

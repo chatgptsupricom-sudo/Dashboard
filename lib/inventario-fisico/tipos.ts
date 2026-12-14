@@ -3,9 +3,12 @@
  * sin imports, así las usan la API, las pantallas (también el teléfono, sin
  * señal) y el chequeo `node scripts/check-inventario-fisico.cjs`.
  *
- * Alcance decidido el 7-dic-2026: solo Valencia, solo el almacén Central
- * (CENT1: Existencia y Entrada, que cuelga de Existencia). Mal Estado,
- * Exhibición, Consumo Interno, Demo y RMA no se cuentan.
+ * Alcance (decidido el 7-dic-2026 para Valencia; el 11-dic-2026 se sumaron
+ * Caracas y Panamá, que cuentan el mismo día): en cada sede, solo su almacén
+ * principal (Existencias y Entrada). Mal Estado, Exhibición, Consumo Interno,
+ * Demo, RMA y los demás almacenes no se cuentan; en Panamá tampoco Colón.
+ * Cada sede tiene su jornada (una abierta a la vez por sede), su gente y su
+ * QR; quien dirige solo ve la de su sede y el SuperAdmin ve las tres.
  *
  * Cómo va una jornada:
  *   preparacion ─► corte (se lee la foto de Odoo) ─► conteo ─► revision
@@ -21,22 +24,96 @@
  * y el inventario final quedan en el panel (pestaña «Resultado»).
  */
 
-/** Valencia. El alcance es solo esta sede. */
-export const SEDE_INVENTARIO = 9;
-export const NOMBRE_SEDE_INVENTARIO = "Valencia";
-/** stock.warehouse "Central" (CENT1) de Valencia. */
-export const ALMACEN_INVENTARIO = 9;
 /**
- * stock.location "CENT1/Existencia". La Entrada (93) cuelga de ella, así que
- * todo se lee con `child_of` de esta ubicación.
+ * Lo que se cuenta en cada sede. `raices` se lee con `child_of`: en Valencia
+ * la Entrada (93) cuelga de Existencia (92); en Caracas y Panamá la Entrada
+ * es hermana de Existencias, así que van las dos. Ids de Odoo de producción
+ * (stock.warehouse / stock.location), revisados el 11-dic-2026.
  */
-export const UBICACION_INVENTARIO = 92;
-export const NOMBRE_UBICACION_INVENTARIO = "CENT1/Existencia";
+export type SedeInventario = {
+  company_id: number;
+  nombre: string;
+  /** Cómo le dicen al almacén: «Central», «Principal». */
+  almacen: string;
+  /** stock.warehouse */
+  almacen_id: number;
+  /** stock.location de Existencia(s) y de la Entrada (recepción en 2 pasos). */
+  existencia: number;
+  entrada: number;
+  raices: number[];
+  /** Las ubicaciones en palabras (pantallas, acta, Excel). */
+  lugar: string;
+  /** Zona horaria de las horas que se muestran y se imprimen. */
+  zona: string;
+};
+
+export const SEDES_INVENTARIO: Record<number, SedeInventario> = {
+  9: {
+    company_id: 9,
+    nombre: "Valencia",
+    almacen: "Central",
+    almacen_id: 9,
+    existencia: 92,
+    entrada: 93,
+    raices: [92],
+    lugar: "CENT1/Existencia y su Entrada",
+    zona: "America/Caracas",
+  },
+  10: {
+    company_id: 10,
+    nombre: "Caracas",
+    almacen: "Principal",
+    almacen_id: 10,
+    existencia: 102,
+    entrada: 103,
+    raices: [102, 103],
+    lugar: "PRIN1/Existencias y PRIN1/Entrada",
+    zona: "America/Caracas",
+  },
+  7: {
+    company_id: 7,
+    nombre: "Panamá",
+    almacen: "Central",
+    almacen_id: 7,
+    existencia: 72,
+    entrada: 73,
+    raices: [72, 73],
+    lugar: "CENT1/Existencias y CENT1/Entrada",
+    zona: "America/Panama",
+  },
+};
+
+/** Orden en que se muestran las sedes. */
+export const ORDEN_SEDES_INVENTARIO = [9, 10, 7] as const;
+
+export function sedeInventario(companyId: unknown): SedeInventario | null {
+  return SEDES_INVENTARIO[Number(companyId)] ?? null;
+}
+
+/** La sede de una jornada. Una jornada de otra compañía no debería existir: es un error. */
+export function sedeDeJornada(j: { company_id: number }): SedeInventario {
+  const s = sedeInventario(j.company_id);
+  if (!s) throw new Error(`La jornada es de una compañía sin inventario físico (${j.company_id})`);
+  return s;
+}
+
+/** Zona horaria de una sede (la de Caracas si no se sabe). */
+export function zonaSede(companyId: unknown): string {
+  return sedeInventario(companyId)?.zona || "America/Caracas";
+}
+
+/** «Central de Valencia», «Principal de Caracas». */
+export function nombreAlmacen(companyId: unknown): string {
+  const s = sedeInventario(companyId);
+  return s ? `${s.almacen} de ${s.nombre}` : "almacén";
+}
 
 /**
  * Quién maneja la jornada (registro, grupos, corte, monitor): el SuperAdmin
- * (entra siempre) y el Gerente de Operaciones de Valencia. Los que cuentan no
- * usan el panel: entran con el QR de la jornada (`/conteo-inventario`).
+ * (entra siempre, a las tres sedes) y el Gerente de Operaciones de cada sede
+ * (solo la suya; dic-2026, falta confirmar quién dirige en Caracas y Panamá).
+ * Los que cuentan no usan el panel: entran con el QR de la jornada
+ * (`/conteo-inventario`).
  */
 export const ROLES_ADMIN_INVENTARIO = ["gerente de operaciones"];
 
@@ -51,6 +128,20 @@ export const CORREOS_EN_DESARROLLO: string[] = ["lino@supricom.com.ve"];
 
 export const seccionEnDesarrollo = (): boolean => CORREOS_EN_DESARROLLO.length > 0;
 
+/**
+ * Los únicos que eligen la sede del inventario (pedido del usuario,
+ * 11-dic-2026: lino@ hace la inducción en las tres sedes). Todos los demás,
+ * también el SuperAdmin, trabajan en la sede de su `cids`. Copia en
+ * `CORREOS_INVENTARIO_ELIGEN_SEDE` de server.js (el chequeo revisa que sean
+ * iguales).
+ */
+export const CORREOS_ELIGEN_SEDE: string[] = ["lino@supricom.com.ve"];
+
+export function eligeSedeInventario(email: unknown): boolean {
+  const correo = String(email || "").toLowerCase().trim();
+  return !!correo && CORREOS_ELIGEN_SEDE.some((c) => c.toLowerCase().trim() === correo);
+}
+
 export function esDesarrolladorInventario(email: unknown): boolean {
   const correo = String(email || "").toLowerCase().trim();
   return !!correo && CORREOS_EN_DESARROLLO.some((c) => c.toLowerCase().trim() === correo);
@@ -58,20 +149,33 @@ export function esDesarrolladorInventario(email: unknown): boolean {
 
 /**
  * Quién entra a `/inventario-fisico` (middleware y menú): el SuperAdmin y el
- * Gerente de Operaciones de Valencia. Mientras está en desarrollo, solo
+ * Gerente de Operaciones de una sede del inventario. Mientras está en desarrollo, solo
  * `CORREOS_EN_DESARROLLO`. Las APIs lo vuelven a revisar
  * (lib/inventario-fisico/acceso.ts).
  */
 export function puedeEntrarInventario(rol: unknown, cids: unknown, email: unknown): boolean {
   if (seccionEnDesarrollo()) return esDesarrolladorInventario(email);
+  if (eligeSedeInventario(email)) return true;
   const r = String(rol || "").toLowerCase().trim();
-  if (r === "superadmin") return true;
-  if (Number(cids) !== SEDE_INVENTARIO) return false;
-  return ROLES_ADMIN_INVENTARIO.includes(r);
+  // El inventario es del almacén de la sede de su `cids`: sin sede, nadie
+  // (tampoco el SuperAdmin) tiene un almacén que contar.
+  if (!sedeInventario(cids)) return false;
+  return r === "superadmin" || ROLES_ADMIN_INVENTARIO.includes(r);
 }
 
-/** Un teléfono que no da señal en este tiempo sale en alerta en el monitor. */
+/**
+ * Un teléfono que no da señal en este tiempo sale en alerta en el monitor si
+ * tiene productos tomados.
+ */
 export const MINUTOS_SIN_SENAL = 10;
+/**
+ * El bombillo de cada persona (Registro y Monitor) se apaga a los 15 s sin
+ * señal y queda en el Historial (pedido del usuario, 14-dic-2026). El
+ * teléfono pregunta cada 5 s: 15 s son tres preguntas seguidas sin llegar.
+ */
+export const SEGUNDOS_SIN_SENAL = 15;
+/** Cuánto vale el QR de «Volver a entrar» de una persona. */
+export const MINUTOS_REINGRESO = 15;
 /**
  * Cabecera con la llave del teléfono (la recibe al escanear el QR). Es lo
  * único con que entra: los que cuentan no tienen usuario del panel.
@@ -995,11 +1099,21 @@ export function totalesPorProducto(
   return [...mapa.values()];
 }
 
-/** El teléfono dejó de dar señal hace más de MINUTOS_SIN_SENAL. */
-export function sinSenal(vistoIso: string | null, ahora: Date): boolean {
+/** El teléfono no da señal hace más de `segundos` (por defecto, el bombillo: 15 s). */
+export function sinSenal(vistoIso: string | null, ahora: Date, segundos: number = SEGUNDOS_SIN_SENAL): boolean {
   if (!vistoIso) return true;
   const t = new Date(vistoIso).getTime();
-  return Number.isNaN(t) || ahora.getTime() - t > MINUTOS_SIN_SENAL * 60_000;
+  return Number.isNaN(t) || ahora.getTime() - t > segundos * 1000;
+}
+
+/** «42 s», «3 min 5 s», «1 h 12 min». */
+export function textoDuracion(segundos: number): string {
+  const s = Math.max(0, Math.round(segundos));
+  if (s < 60) return `${s} s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return s % 60 ? `${m} min ${s % 60} s` : `${m} min`;
+  const h = Math.floor(m / 60);
+  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
 }
 
 // ─── Chat con quien dirige ───────────────────────────────────────────────

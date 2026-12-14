@@ -285,7 +285,7 @@ export function DetalleSolicitud({
                   </ul>
                 ) : (
                   <p className="text-xs text-slate-400">
-                    Aparecen aquí cuando RRHH los pasa por las evaluaciones; entonces te toca la entrevista técnica.
+                    Aparecen aquí cuando pasan la entrevista formal de RRHH (paso 4); entonces te toca la entrevista técnica de área (paso 5).
                   </p>
                 )}
               </div>

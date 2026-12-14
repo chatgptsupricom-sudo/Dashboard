@@ -1,7 +1,8 @@
 import {
   ETIQUETA_PRODUCTO,
-  NOMBRE_SEDE_INVENTARIO,
-  NOMBRE_UBICACION_INVENTARIO,
+  nombreAlmacen,
+  sedeInventario,
+  zonaSede,
   diferenciaFinal,
   nombreResponsable,
   textoMovido,
@@ -27,6 +28,8 @@ import {
 
 export type JornadaActa = {
   id: number;
+  /** La sede (9 Valencia, 10 Caracas, 7 Panamá). Sin ella, Valencia (jornadas de antes). */
+  company_id?: number;
   nombre: string;
   estado: EstadoJornada;
   es_prueba: boolean;
@@ -101,22 +104,23 @@ const usdSigno = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${usd(Math.a
 
 const CARACAS = "America/Caracas";
 
-export function fechaActa(iso: string | null | undefined, conHora = true): string {
+/** Fecha y hora en la zona de la sede (Panamá va una hora detrás de Venezuela). */
+export function fechaActa(iso: string | null | undefined, conHora = true, zona = CARACAS): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  const fecha = d.toLocaleDateString("es-VE", { timeZone: CARACAS, day: "2-digit", month: "2-digit", year: "numeric" });
+  const fecha = d.toLocaleDateString("es-VE", { timeZone: zona, day: "2-digit", month: "2-digit", year: "numeric" });
   if (!conHora) return fecha;
-  const hora = d.toLocaleTimeString("es-VE", { timeZone: CARACAS, hour: "2-digit", minute: "2-digit", hour12: true });
+  const hora = d.toLocaleTimeString("es-VE", { timeZone: zona, hour: "2-digit", minute: "2-digit", hour12: true });
   return `${fecha} ${hora}`;
 }
 
 /** «el 8 de diciembre de 2026». */
-function fechaLarga(iso: string | null): string {
+function fechaLarga(iso: string | null, zona: string): string {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("es-VE", { timeZone: CARACAS, day: "numeric", month: "long", year: "numeric" });
+  return d.toLocaleDateString("es-VE", { timeZone: zona, day: "numeric", month: "long", year: "numeric" });
 }
 
 function duracion(desde: string | null, hasta: string | null): string | null {
@@ -209,7 +213,12 @@ export function htmlActa(d: DatosActa): string {
   const j = d.jornada;
   const r = d.resumen;
   const situacion = situacionActa(j.estado);
-  const lugar = `Central de ${NOMBRE_SEDE_INVENTARIO} (${NOMBRE_UBICACION_INVENTARIO} y su Entrada)`;
+  const cid = j.company_id ?? 9;
+  const sede = sedeInventario(cid);
+  const zona = zonaSede(cid);
+  const fa = (iso: string | null | undefined, conHora = true) => fechaActa(iso, conHora, zona);
+  const almacen = nombreAlmacen(cid);
+  const lugar = `${almacen} (${sede?.lugar ?? ""})`;
   const difs = diferenciasActa(d.filas, d.conCosto);
   const sinCodigo = d.filas.filter((f) => f.estado === "sin_codigo");
   const danados = d.filas.filter((f) => f.danadas > 0).sort((a, b) => b.danadas - a.danadas);
@@ -242,9 +251,9 @@ export function htmlActa(d: DatosActa): string {
 
   // ── Declaración
   const declaracion = `
-    <p>En ${esc(NOMBRE_SEDE_INVENTARIO)}, ${esc(fechaLarga(j.corte_at))}, se realizó el conteo físico del ${esc(lugar)}.
+    <p>En ${esc(sede?.nombre ?? "")}, ${esc(fechaLarga(j.corte_at, zona))}, se realizó el conteo físico del ${esc(lugar)}.
     Las cantidades contadas se compararon con la existencia que registraba Odoo en la foto tomada al empezar
-    (${esc(fechaActa(j.corte_at))}). Se contó a ciegas, por grupos; toda diferencia la recontó otro grupo sin ver el
+    (${esc(fa(j.corte_at))}). Se contó a ciegas, por grupos; toda diferencia la recontó otro grupo sin ver el
     primer conteo, y cuando conteo, reconteo y Odoo dieron números distintos decidió quien dirigió el inventario.
     <b>Este inventario no modifica Odoo</b>: el resultado queda en el panel y en esta acta.</p>`;
 
@@ -252,7 +261,7 @@ export function htmlActa(d: DatosActa): string {
   const congelado = j.es_prueba
     ? "No (práctica)"
     : j.congelar
-      ? "Sí: el panel no movió el Central en Odoo durante el conteo"
+      ? `Sí: el panel no movió el ${almacen} en Odoo durante el conteo`
       : `No${j.congelar_motivo ? `: ${esc(j.congelar_motivo)}` : ""}`;
   const dur = duracion(j.corte_at, j.terminado_at);
   const grupos = new Set(d.participantes.map((p) => p.grupo).filter((g) => g !== null)).size;
@@ -260,16 +269,16 @@ export function htmlActa(d: DatosActa): string {
     <h2>Datos del inventario</h2>
     <table class="datos">
       ${filaDato("Dirigió", esc(persona(j.corte_por ?? j.creada_por)))}
-      ${filaDato("Foto de Odoo (corte)", `${esc(fechaActa(j.corte_at))}`)}
-      ${filaDato("Fin del conteo", `${esc(fechaActa(j.terminado_at))}${dur ? ` · duró ${esc(dur)}` : ""}${j.terminado_por ? ` · ${esc(persona(j.terminado_por))}` : ""}`)}
-      ${situacion === "cerrada" ? filaDato("Cierre", `${esc(fechaActa(j.cerrada_at))} · ${esc(persona(j.cerrada_por))}`) : ""}
+      ${filaDato("Foto de Odoo (corte)", `${esc(fa(j.corte_at))}`)}
+      ${filaDato("Fin del conteo", `${esc(fa(j.terminado_at))}${dur ? ` · duró ${esc(dur)}` : ""}${j.terminado_por ? ` · ${esc(persona(j.terminado_por))}` : ""}`)}
+      ${situacion === "cerrada" ? filaDato("Cierre", `${esc(fa(j.cerrada_at))} · ${esc(persona(j.cerrada_por))}`) : ""}
       ${
         situacion === "cancelada"
-          ? filaDato("Cancelación", `${esc(fechaActa(j.cancelada_at))} · ${esc(persona(j.cancelada_por))}${j.motivo_cancelacion ? ` · ${esc(j.motivo_cancelacion)}` : ""}`)
+          ? filaDato("Cancelación", `${esc(fa(j.cancelada_at))} · ${esc(persona(j.cancelada_por))}${j.motivo_cancelacion ? ` · ${esc(j.motivo_cancelacion)}` : ""}`)
           : ""
       }
       ${filaDato("Participantes", `${num(d.participantes.length)} persona${d.participantes.length === 1 ? "" : "s"} en ${num(grupos)} grupo${grupos === 1 ? "" : "s"}`)}
-      ${filaDato("Central congelado", congelado)}
+      ${filaDato(`${sede?.almacen ?? "Almacén"} congelado`, congelado)}
       ${
         productosMovidos === null
           ? ""
@@ -442,7 +451,7 @@ export function htmlActa(d: DatosActa): string {
         .join("")}</div></div>`
     : "";
 
-  const pie = `<div class="pie">Generada desde el panel SUPRICOM el ${esc(fechaActa(d.generada.at))} por ${esc(persona(d.generada.por))}.
+  const pie = `<div class="pie">Generada desde el panel SUPRICOM el ${esc(fa(d.generada.at))} por ${esc(persona(d.generada.por))}.
     Jornada N.º ${j.id}. Todo se compara contra la foto de Odoo del corte; este inventario no modifica Odoo.</div>`;
 
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8">

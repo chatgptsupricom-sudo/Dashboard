@@ -1,7 +1,7 @@
 "use client";
 
-import type { Indicadores as Datos } from "@/lib/seleccion/tipos";
-import { AlertTriangle } from "lucide-react";
+import { REGISTROS, type Indicadores as Datos } from "@/lib/seleccion/tipos";
+import { Pastilla } from "./comunes";
 
 function Tarjeta({ titulo, valor, detalle }: { titulo: string; valor: string; detalle?: string }) {
   return (
@@ -40,23 +40,39 @@ export function Indicadores({ datos, espera }: { datos: Datos; espera?: { promed
         )}
       </div>
 
-      {datos.porCerrar > 0 && (
-        <p className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
-          <AlertTriangle className="h-4 w-4 shrink-0" />
-          {datos.porCerrar === 1
-            ? "1 candidato no pasó una fase y sigue «En proceso»: márcale"
-            : `${datos.porCerrar} candidatos no pasaron una fase y siguen «En proceso»: márcales`}{" "}
-          el estatus final (descalificado o banco de elegibles).
-        </p>
-      )}
+      <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <h3 className="text-sm font-bold text-slate-800">Registros de candidatos</h3>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {REGISTROS.map((r) => (
+            <span key={r.valor} title={r.ayuda}>
+              <Pastilla tono={r.tono}>
+                {r.etiqueta}: {datos.porRegistro[r.valor]}
+              </Pastilla>
+            </span>
+          ))}
+        </div>
+        {datos.noElegiblesPorPaso.length > 0 && (
+          <div className="mt-4">
+            <p className="text-xs font-semibold text-slate-600">Dónde quedan fuera los No elegibles</p>
+            <ul className="mt-2 space-y-1 text-sm">
+              {datos.noElegiblesPorPaso.map((n) => (
+                <li key={n.donde} className="flex justify-between gap-3 border-t border-slate-100 pt-1 text-slate-700">
+                  <span>{n.donde}</span>
+                  <span className="font-semibold tabular-nums">{n.cantidad}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
 
       <div className="grid gap-6 xl:grid-cols-2">
         <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <h3 className="text-sm font-bold text-slate-800">Embudo del proceso</h3>
-          <p className="text-xs text-slate-500">Candidatos que pasaron cada fase, en el orden del flujograma</p>
+          <p className="text-xs text-slate-500">Candidatos que quedaron Elegibles en cada paso, en orden</p>
           <div className="mt-4 space-y-2">
             {datos.embudo.map((e) => (
-              <div key={e.etiqueta} className="grid grid-cols-[130px_1fr_70px] items-center gap-2 text-xs" title={`${e.etiqueta}: ${e.cantidad}`}>
+              <div key={e.etiqueta} className="grid grid-cols-[190px_1fr_70px] items-center gap-2 text-xs" title={`${e.etiqueta}: ${e.cantidad}`}>
                 <span className="truncate text-slate-600">{e.etiqueta}</span>
                 <div className="h-4 rounded-r bg-slate-50">
                   <div className="h-full rounded-r bg-blue-600" style={{ width: `${(e.cantidad / tope) * 100}%` }} />

@@ -11,6 +11,7 @@ import {
   RefreshCw,
   Search,
   Shuffle,
+  Smartphone,
   Undo2,
   UserMinus,
   Users,
@@ -24,7 +25,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Aviso } from "@/components/administracion/comunes";
 import type { Jornada } from "@/lib/inventario-fisico/datos";
 import type { EstadoRegistro, PersonaVista } from "@/lib/inventario-fisico/registro";
-import { ETIQUETA_ROL, MAX_GRUPOS, MAX_PERSONAS, type RolPersona } from "@/lib/inventario-fisico/tipos";
+import { ETIQUETA_ROL, MAX_GRUPOS, MAX_PERSONAS, MINUTOS_REINGRESO, type RolPersona } from "@/lib/inventario-fisico/tipos";
 import { SalaRegistro } from "@/components/inventario-fisico/SalaRegistro";
 import {
   DialogoMotivo,
@@ -118,6 +119,17 @@ export function TabRegistro({ jornada, datos, recargar }: Props) {
   const [sacar, setSacar] = useState<PersonaVista | null>(null);
   const [renombrar, setRenombrar] = useState<PersonaVista | null>(null);
   const [nombreNuevo, setNombreNuevo] = useState("");
+  // QR de «Volver a entrar» de una persona (se le cerró el navegador).
+  const [reingreso, setReingreso] = useState<{ persona: PersonaVista; enlace: string; qr: string } | null>(null);
+  const daReingreso = ["preparacion", "corte", "conteo"].includes(jornada.estado);
+  const pedirReingreso = (p: PersonaVista) =>
+    correr(`re-${p.id}`, async () => {
+      const r = await pedir<{ enlace: string; qr: string }>("/api/inventario-fisico/registro", {
+        method: "POST",
+        json: { jornada: jornada.id, accion: "reingreso", persona_id: p.id },
+      });
+      setReingreso({ persona: p, enlace: r.enlace, qr: r.qr });
+    });
   const puedeAbrir = ESTADOS_ABRE.includes(jornada.estado);
   const editaPersonas = ["preparacion", "conteo", "revision"].includes(jornada.estado);
 
@@ -327,7 +339,12 @@ export function TabRegistro({ jornada, datos, recargar }: Props) {
                   />
                   <div className="min-w-0 flex-1">
                     {p.nombre ? (
-                      <p className="font-medium truncate">{p.nombre}</p>
+                      <p className="font-medium truncate">
+                        {p.nombre}
+                        {p.sin_senal && jornada.estado === "conteo" && (
+                          <span className="ml-2 text-xs font-normal text-red-600">Sin señal · visto {haceCuanto(p.visto_at)}</span>
+                        )}
+                      </p>
                     ) : (
                       <p className="italic text-gray-500">Escaneó, falta su nombre</p>
                     )}
@@ -368,6 +385,19 @@ export function TabRegistro({ jornada, datos, recargar }: Props) {
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>
+                      {daReingreso && p.nombre && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-8 w-8"
+                          aria-label="Volver a entrar"
+                          title="Volver a entrar: un QR para que entre de nuevo si se le cerró el navegador o cambió de teléfono"
+                          disabled={ocupado === `re-${p.id}`}
+                          onClick={() => void pedirReingreso(p)}
+                        >
+                          {ocupado === `re-${p.id}` ? <Loader2 className="h-4 w-4 animate-spin" /> : <Smartphone className="h-4 w-4" />}
+                        </Button>
+                      )}
                       <Button size="icon" variant="ghost" className="h-8 w-8 text-red-600" aria-label="Sacar" onClick={() => setSacar(p)}>
                         <UserMinus className="h-4 w-4" />
                       </Button>
@@ -441,6 +471,38 @@ export function TabRegistro({ jornada, datos, recargar }: Props) {
         }}
       >
         <Input value={nombreNuevo} onChange={(e) => setNombreNuevo(e.target.value)} maxLength={80} placeholder="Nombre y apellido" autoFocus />
+      </DialogoMotivo>
+      <DialogoMotivo
+        abierto={!!reingreso}
+        titulo={`Volver a entrar: ${reingreso?.persona.nombre ?? ""}`}
+        descripcion={
+          <>
+            Que escanee este código con su teléfono. Sirve una sola vez y por {MINUTOS_REINGRESO} minutos. Lo que ya envió y los
+            productos que tiene en la mano siguen siendo suyos. Si su teléfono viejo todavía tenía anotaciones sin enviar, esas ya no
+            entran.
+          </>
+        }
+        accion="Listo"
+        sinMotivo
+        onCerrar={() => setReingreso(null)}
+        onConfirmar={async () => undefined}
+      >
+        {reingreso && (
+          <div className="space-y-2">
+            <Qr svg={reingreso.qr} className="mx-auto h-56 w-56" />
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full"
+              onClick={() => {
+                void navigator.clipboard?.writeText(reingreso.enlace);
+                toast({ title: "Enlace copiado", description: "Mándaselo por WhatsApp si no puede escanear." });
+              }}
+            >
+              <Copy className="h-4 w-4 mr-1" /> Copiar el enlace
+            </Button>
+          </div>
+        )}
       </DialogoMotivo>
       <DialogoMotivo
         abierto={dialogo === "llave"}
@@ -533,7 +595,7 @@ export function TabGrupos({ jornada, datos, recargar }: Props) {
             <p className="text-sm text-gray-700">
               Cuando estén todos registrados y marcados los almacenistas, arma los grupos: cada grupo lleva <b>un almacenista</b> y los
               contadores se reparten <b>al azar y parejo</b>. Después, al hacer el corte, el panel le reparte a cada grupo los productos del
-              Central <b>por marca</b>, con el mismo trabajo para todos.
+              almacén <b>por marca</b>, con el mismo trabajo para todos.
             </p>
             <div className="flex flex-wrap items-end gap-4">
               <div className="space-y-1.5">

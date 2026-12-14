@@ -1,7 +1,8 @@
 import { query } from "@/lib/db";
 import { urlWebhookRma } from "@/lib/rma/webhook";
 import { casosConPlazo, type CasoConPlazo } from "@/lib/rma/plazosCasos";
-import { PLAZOS, type Plazo } from "@/lib/rma/plazos";
+import { PLAZOS, sumarHorasHabiles, type Plazo } from "@/lib/rma/plazos";
+import { DIAS_AVISO_VENDEDOR, vendedoresDeCasos } from "@/lib/rma/porLlegarVendedor";
 import { etiquetaEstado } from "@/components/rma/estados";
 import { emailDeContacto, origenPortal, resolverEmailCliente } from "@/lib/rma/emailReparado";
 import { productosParaCorreo } from "@/lib/rma/items";
@@ -13,6 +14,8 @@ import { NOMBRES_SUCURSAL, SLUGS_SUCURSAL } from "@/lib/servicio-tecnico/sucursa
  * quien le toca y con los casos de UNA sede:
  *
  *   equipo que no llega (5 días hábiles)  → al cliente           rma_plazo_por_llegar
+ *   equipo que no llega (3 días hábiles)  → al vendedor del
+ *                                           cliente               rma_plazo_vendedor
  *   diagnóstico de más de 48 h hábiles    → al RMA de la sede    rma_plazo_diagnostico
  *   7.º día hábil sin salir               → al RMA de la sede
  *                                           y a los Super Admin  rma_plazo_taller
@@ -23,14 +26,14 @@ import { NOMBRES_SUCURSAL, SLUGS_SUCURSAL } from "@/lib/servicio-tecnico/sucursa
  * buzón de RMA de cada sede (destinatario de los avisos internos, `para:
  * "rma_sede"`) también se define allá.
  *
- * Los tres primeros salen una sola vez por vencimiento: se anotan en
+ * Los cuatro primeros salen una sola vez por vencimiento: se anotan en
  * `rma_avisos_plazo` (se crea sola) antes de mandarse; si n8n falla, se borra
  * la marca y se reintenta en la próxima pasada. El resumen no se anota: es el
  * recordatorio diario de lo que sigue sin moverse.
  */
 
 export type ModoAviso = "avisos" | "resumen";
-type TipoAviso = "por_llegar" | "diagnostico" | "taller";
+type TipoAviso = "por_llegar" | "diagnostico" | "taller" | "vendedor";
 
 /**
  * Al cliente solo se le recuerda un vencimiento reciente: la primera pasada
@@ -188,6 +191,69 @@ async function envioCliente(c: CasoConPlazo, vence: string, base: string): Promi
   };
 }
 
+/**
+ * Correo al vendedor: equipos de sus clientes que llevan `DIAS_AVISO_VENDEDOR`
+ * (3) días hábiles por llegar, para que se lo recuerde al cliente (la misma
+ * lista sale en /vendedores/equipos-por-llegar y en la campana del panel).
+ * Uno por vendedor y sede, con los casos nuevos; cada caso una sola vez. Si
+ * Odoo no responde, esta pasada no avisa a vendedores (la próxima lo intenta).
+ */
+async function enviosVendedores(casos: CasoConPlazo[], base: string, ahora: Date): Promise<Envio[]> {
+  const candidatos: { caso: CasoConPlazo; vence: string }[] = [];
+  for (const c of casos) {
+    const pl = c.plazo.porLlegar;
+    // Solo el estado nuevo (no los "recibido" de antes), como el aviso al cliente.
+    if (!pl || c.status !== "por_llegar" || pl.dias < DIAS_AVISO_VENDEDOR) continue;
+    const vence = sumarHorasHabiles(new Date(pl.desde), DIAS_AVISO_VENDEDOR * 24).toISOString();
+    if (ahora.getTime() - new Date(vence).getTime() > DIAS_MAX_AVISO_CLIENTE * 86_400_000) continue;
+    const ya = await query(`SELECT 1 FROM rma_avisos_plazo WHERE case_id = ? AND tipo = 'vendedor' AND vence = ? LIMIT 1`, [
+      c.id,
+      sqlFecha(vence),
+    ]);
+    if (!(ya.rows as any[]).length) candidatos.push({ caso: c, vence });
+  }
+  if (!candidatos.length) return [];
+
+  let vendedores: Awaited<ReturnType<typeof vendedoresDeCasos>>;
+  try {
+    vendedores = await vendedoresDeCasos(candidatos.map((x) => x.caso));
+  } catch (e: any) {
+    console.error("[rma/alertasCorreo] vendedores de los casos por llegar:", e?.message);
+    return [];
+  }
+
+  const grupos = new Map<string, { email: string; nombre: string; sede: number; lista: typeof candidatos }>();
+  for (const x of candidatos) {
+    const v = vendedores.get(x.caso.id);
+    if (!v) continue;
+    const sede = x.caso.company_id ?? 9;
+    const k = `${v.email.toLowerCase()}|${sede}`;
+    const g = grupos.get(k) ?? { email: v.email, nombre: v.nombre, sede, lista: [] };
+    g.lista.push(x);
+    grupos.set(k, g);
+  }
+
+  return [...grupos.values()].map((g) => ({
+    payload: {
+      evento: "rma_plazo_vendedor",
+      company_id: g.sede,
+      correo: {
+        destinatario: g.email,
+        nombre_vendedor: g.nombre,
+        sede: NOMBRES_SUCURSAL[g.sede] || String(g.sede),
+        dias: DIAS_AVISO_VENDEDOR,
+        casos: g.lista.map(({ caso }) => ({
+          ...filaCaso(caso, base),
+          telefono: caso.client_phone,
+          link: `${base}/es/vendedores/casos-rma/${caso.id}`,
+        })),
+        link_panel: `${base}/es/vendedores/equipos-por-llegar`,
+      },
+    },
+    marcas: g.lista.map((x) => ({ caseId: x.caso.id, tipo: "vendedor" as const, vence: x.vence })),
+  }));
+}
+
 /** Los correos de la pasada, sin mandarlos todavía. */
 async function armarEnvios(modo: ModoAviso, base: string, ahora = new Date()): Promise<Envio[]> {
   const casos = await casosConPlazo();
@@ -219,7 +285,7 @@ async function armarEnvios(modo: ModoAviso, base: string, ahora = new Date()): P
   }
 
   await asegurarTabla();
-  const nuevos: Record<TipoAviso, { caso: CasoConPlazo; vence: string }[]> = { por_llegar: [], diagnostico: [], taller: [] };
+  const nuevos: Record<TipoAviso, { caso: CasoConPlazo; vence: string }[]> = { por_llegar: [], diagnostico: [], taller: [], vendedor: [] };
   for (const c of casos) {
     for (const tipo of ["por_llegar", "diagnostico", "taller"] as TipoAviso[]) {
       const vence = vencio(c.plazo, tipo);
@@ -242,6 +308,8 @@ async function armarEnvios(modo: ModoAviso, base: string, ahora = new Date()): P
     const e = await envioCliente(caso, vence, base);
     if (e) envios.push(e);
   }
+
+  envios.push(...(await enviosVendedores(casos, base, ahora)));
 
   const cc = nuevos.taller.length ? (await superAdmins()).map((a) => a.email) : [];
   for (const tipo of ["diagnostico", "taller"] as const) {

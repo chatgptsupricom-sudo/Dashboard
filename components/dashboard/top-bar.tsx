@@ -1,6 +1,8 @@
 "use client";
 
 import { LanguageSwitcher } from "@/components/auth/language-switcher";
+import { AvisoPorLlegar } from "@/components/vendedores/rma/AvisoPorLlegar";
+import { BotonModoDemo } from "@/components/demo/ModoDemo";
 import { useAuthStore } from "@/lib/stores/auth.store";
 import { motion } from "framer-motion";
 import { LogOut, Menu } from "lucide-react";
@@ -48,6 +50,10 @@ export function TopBar({ onToggleSidebar }: TopBarProps) {
 
       {/* Right side */}
       <div className="flex items-center gap-6">
+        {/* Equipos de RMA de sus clientes que no llegan (solo vendedores). */}
+        <AvisoPorLlegar />
+        {/* SuperAdmin: abre la demo con datos ficticios (lib/demo/modo.ts). */}
+        <BotonModoDemo />
         <LanguageSwitcher className="flex-shrink-0" />
 
         {user && (

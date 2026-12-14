@@ -4,7 +4,8 @@ import {
   nivelSegunJornada,
   normalizarSerial,
   resumenChequeo,
-  UBICACION_INVENTARIO,
+  nombreAlmacen,
+  sedeDeJornada,
   type ItemChequeo,
   type NivelChequeo,
 } from "@/lib/inventario-fisico/tipos";
@@ -106,21 +107,23 @@ export async function chequeoPrevio(j: Jornada): Promise<ResultadoChequeo> {
   }
 
   // ─── Odoo ─────────────────────────────────────────────────────────────
+  const sede = sedeDeJornada(j);
+  const almacen = nombreAlmacen(j.company_id);
   const [ubicaciones, quants, fantasmas, aMedias, pendientes] = await Promise.all([
-    ubicacionesAlcance(),
-    leerQuants(),
-    reservasSinExistencia(),
-    ajustesAMedias(),
-    transferenciasPendientes(),
+    ubicacionesAlcance(sede),
+    leerQuants(sede),
+    reservasSinExistencia(sede),
+    ajustesAMedias(sede),
+    transferenciasPendientes(sede),
   ]);
   const productos = new Map(
-    (await productosPorId([...quants.map((q) => q.product_id), ...aMedias.map((q) => q.product_id)])).map((p) => [p.id, p]),
+    (await productosPorId(sede, [...quants.map((q) => q.product_id), ...aMedias.map((q) => q.product_id)])).map((p) => [p.id, p]),
   );
   const nombreUbicacion = new Map(ubicaciones.map((u) => [u.id, u.nombre]));
   const p = (id: number) => etiquetaProducto(productos.get(id), id);
 
-  // Mercancía fuera de CENT1/Existencia (la Entrada): tiene que quedar vacía.
-  const fuera = quants.filter((q) => q.location_id !== UBICACION_INVENTARIO && q.cantidad > 0);
+  // Mercancía fuera de Existencia (la Entrada): tiene que quedar vacía.
+  const fuera = quants.filter((q) => q.location_id !== sede.existencia && q.cantidad > 0);
   if (fuera.length) {
     const porProducto = new Map<string, number>();
     for (const q of fuera) {
@@ -199,7 +202,7 @@ export async function chequeoPrevio(j: Jornada): Promise<ResultadoChequeo> {
       id: "reservas_fantasma",
       titulo: "Reservas sin existencia",
       nivel: "info",
-      detalle: "Hay pedidos reservando unidades que Odoo no tiene en el Central. No cambian el conteo; se arreglan aparte.",
+      detalle: `Hay pedidos reservando unidades que Odoo no tiene en el ${almacen}. No cambian el conteo; se arreglan aparte.`,
       lista: lista(fantasmas.map((q) => `${p(q.product_id)}: reservado ${fmt(q.reservado)}`)),
     });
   }
@@ -238,7 +241,12 @@ export async function chequeoPrevio(j: Jornada): Promise<ResultadoChequeo> {
       id: "papel_sin_nota",
       titulo: "Papel sin «cómo se cuenta»",
       nivel: "aviso",
-      detalle: "En Odoo el papel va por bulto (1 bulto = 10 resmas). Escribe la nota para que nadie cuente resmas u hojas.",
+      // Que 1 unidad de papel sea un bulto es la costumbre de Valencia (recepción); en las otras
+      // sedes no se sabe: que lo confirmen antes de contar.
+      detalle:
+        j.company_id === 9
+          ? "En Odoo el papel va por bulto (1 bulto = 10 resmas). Escribe la nota para que nadie cuente resmas u hojas."
+          : "En Odoo estos productos dicen «Unidades», pero no dice si 1 unidad es un bulto, una resma o un paquete. Confírmalo con quien recibe el papel en la sede y escríbelo en la nota, para que nadie cuente distinto.",
       lista: lista(papelSinNota.map(p)),
     });
   }
@@ -253,7 +261,7 @@ export async function chequeoPrevio(j: Jornada): Promise<ResultadoChequeo> {
       titulo: "Transferencias sin validar en Odoo",
       nivel: "info",
       detalle:
-        `${pendientes.length} transferencias del Central siguen sin validar (${listas.length} despachos listos, ${entradas.length} recepciones). ` +
+        `${pendientes.length} transferencias del ${almacen} siguen sin validar (${listas.length} despachos listos, ${entradas.length} recepciones). ` +
         "Lo que ya salió físicamente tiene que estar validado antes del corte; lo que no salió no se mueve hasta terminar el conteo.",
       lista: lista(
         [...listas, ...entradas.filter((t) => t.estado === "assigned")].map(
@@ -264,17 +272,17 @@ export async function chequeoPrevio(j: Jornada): Promise<ResultadoChequeo> {
   }
 
   const haceUnaHora = aFechaOdoo(new Date(Date.now() - 3600_000));
-  const recientes = await movimientosDesde(haceUnaHora, 30, new Set(ubicaciones.map((u) => u.id)));
+  const recientes = await movimientosDesde(sede, haceUnaHora, 30, new Set(ubicaciones.map((u) => u.id)));
   items.push(
     recientes.length
       ? {
           id: "movimientos",
           titulo: "Movimientos en la última hora",
           nivel: "info",
-          detalle: `${recientes.length}${recientes.length === 30 ? " o más" : ""} movimientos tocaron el Central en la última hora. El corte pide 2 minutos sin movimientos.`,
+          detalle: `${recientes.length}${recientes.length === 30 ? " o más" : ""} movimientos tocaron el ${almacen} en la última hora. El corte pide 2 minutos sin movimientos.`,
           lista: recientes.map((m) => `${m.referencia || "—"} · ${m.producto ?? ""} · ${m.entra ? "+" : "−"}${fmt(m.cantidad)}`),
         }
-      : { id: "movimientos", titulo: "Central quieto", nivel: "ok", detalle: "Ningún movimiento en la última hora." },
+      : { id: "movimientos", titulo: `${almacen} quieto`, nivel: "ok", detalle: "Ningún movimiento en la última hora." },
   );
 
   // ─── Panel ────────────────────────────────────────────────────────────
@@ -317,7 +325,7 @@ export async function chequeoPrevio(j: Jornada): Promise<ResultadoChequeo> {
       [j.company_id],
     );
     if (egresos.length) {
-      const estados = await estadoPickings(egresos.map((e) => Number(e.odoo_picking_id)).filter(Boolean));
+      const estados = await estadoPickings(sede, egresos.map((e) => Number(e.odoo_picking_id)).filter(Boolean));
       const enPorton = egresos.filter((e) => estados.get(Number(e.odoo_picking_id))?.estado === "done");
       items.push({
         id: "egresos_panel",
@@ -345,11 +353,11 @@ export async function chequeoPrevio(j: Jornada): Promise<ResultadoChequeo> {
 
   items.push({
     id: "congelamiento",
-    titulo: j.es_prueba ? "Práctica: el Central sigue funcionando" : "Congelamiento del Central",
+    titulo: j.es_prueba ? `Práctica: el ${almacen} sigue funcionando` : `Congelamiento del ${almacen}`,
     nivel: "info",
     detalle: j.es_prueba
       ? "Una práctica no congela nada ni cambia Odoo."
-      : "Desde el corte y hasta terminar, el panel no carga en Odoo recepciones que entran al Central, no valida ni deja salir despachos del Central (tampoco «salió con novedades») y el Agente IA no cambia inventario de la sede. Se puede apagar con motivo. En Odoo directo no hay candado: que nadie mueva el Central.",
+      : `Desde el corte y hasta terminar, el panel no carga en Odoo recepciones que entran al ${almacen}, no valida ni deja salir despachos del ${almacen} (tampoco «salió con novedades») y el Agente IA no cambia inventario de la sede. Se puede apagar con motivo. En Odoo directo no hay candado: que nadie mueva el ${almacen}.`,
   });
 
   return { items, ...resumenChequeo(items), revisado_at: new Date().toISOString() };

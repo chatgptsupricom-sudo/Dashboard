@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { idValido, requireSupervisor, requireTelefono, respuestaError } from "@/lib/inventario-fisico/acceso";
+import { idValido, jornadaDeSesion, requireSupervisor, requireTelefono, respuestaError } from "@/lib/inventario-fisico/acceso";
 import { CABECERA_TELEFONO } from "@/lib/inventario-fisico/tipos";
 import { ErrorInventario } from "@/lib/inventario-fisico/datos";
 import { MAX_FOTO_BYTES, guardarFoto, leerFoto } from "@/lib/inventario-fisico/tareas";
@@ -28,6 +28,7 @@ export async function GET(request: NextRequest) {
       const s = await requireSupervisor(request);
       if (s.error) return s.error;
       jornada = idValido(sp.get("jornada"));
+      if (jornada) await jornadaDeSesion(s.sesion!, jornada);
     }
     if (!jornada) throw new ErrorInventario("Falta la jornada");
     const f = await leerFoto(jornada, id, persona);

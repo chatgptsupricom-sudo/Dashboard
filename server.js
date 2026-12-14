@@ -43,8 +43,52 @@
 const { createServer } = require("http");
 const { Server } = require("socket.io");
 const next = require("next");
-const cron = require("node-cron");
 const jwt = require("jsonwebtoken");
+
+// ==========================================
+// MODO DEMO (lib/demo/modo.ts)
+// ==========================================
+// El deploy de demo (DEMO_MODE=1) muestra el panel con datos inventados. Ahí
+// no corre ningún cron (avisos, cierres, correos) y el servidor no puede
+// salir a internet: si a ese deploy se le copiaron por error claves reales
+// (Meta, OpenAI, n8n, Binance…), igual no llega a usarlas. Odoo no se llama
+// (lib/odoo.ts contesta con lib/demo/odooFalso.ts) y la MySQL tiene que ser
+// una base cuyo nombre diga «demo» (lib/db.ts).
+const MODO_DEMO = process.env.DEMO_MODE === "1";
+const cron = MODO_DEMO ? { schedule: () => null } : require("node-cron");
+if (MODO_DEMO) {
+  const LOCALES = new Set(["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"]);
+  const hostDe = (destino) => {
+    try {
+      if (typeof destino === "string") return new URL(destino).hostname;
+      if (destino instanceof URL) return destino.hostname;
+      if (destino && typeof destino === "object") return destino.hostname || destino.host || "localhost";
+    } catch {}
+    return "localhost";
+  };
+  const bloqueado = (host) => !LOCALES.has(String(host || "localhost").replace(/:\d+$/, ""));
+  const errorDemo = (host) => new Error(`[demo] sin salida a internet (${host})`);
+
+  for (const mod of [require("http"), require("https")]) {
+    for (const nombre of ["request", "get"]) {
+      const original = mod[nombre];
+      mod[nombre] = function (destino, ...resto) {
+        const host = hostDe(destino);
+        if (bloqueado(host)) throw errorDemo(host);
+        return original.call(this, destino, ...resto);
+      };
+    }
+  }
+  const fetchOriginal = globalThis.fetch;
+  if (fetchOriginal) {
+    globalThis.fetch = (destino, ...resto) => {
+      const host = hostDe(destino instanceof Request ? destino.url : destino);
+      if (bloqueado(host)) return Promise.reject(errorDemo(host));
+      return fetchOriginal(destino, ...resto);
+    };
+  }
+  console.log("> MODO DEMO: datos inventados, sin cron y sin salida a internet.");
+}
 
 const dev = process.env.NODE_ENV !== "production";
 const app = next({ dev });
@@ -117,23 +161,38 @@ function salasMercancia(sesion) {
 
 // Sala del inventario fisico (lib/inventario-fisico/datos.ts, `avisar`):
 // el aviso solo dice "algo cambio" y cada pantalla vuelve a pedir lo suyo
-// con su sesion. superadmin escucha `inventario_todas`; quien dirige
-// (Gerente de Operaciones) y quien cuenta (Almacen) escuchan los de su sede.
+// con su sesion. Cada uno (superadmin, quien dirige y Almacen) escucha
+// solo la sala de la sede de su cids: nadie elige sede.
 // Mientras la seccion se desarrolla solo escuchan estos correos: copia de
 // CORREOS_EN_DESARROLLO de lib/inventario-fisico/tipos.ts (las dos listas
 // iguales, lo revisa scripts/check-inventario-fisico.cjs).
 const CORREOS_INVENTARIO_EN_DESARROLLO = ["lino@supricom.com.ve"];
 
+// Sedes con inventario fisico (SEDES_INVENTARIO de lib/inventario-fisico/tipos.ts):
+// Valencia, Caracas y Panama, cada una con su jornada y su sala.
+const SEDES_INVENTARIO_FISICO = [9, 10, 7];
+
+// Quien elige la sede del inventario (la induccion en las tres sedes): copia
+// de CORREOS_ELIGEN_SEDE de lib/inventario-fisico/tipos.ts (las dos listas
+// iguales, lo revisa scripts/check-inventario-fisico.cjs). Escucha las tres.
+const CORREOS_INVENTARIO_ELIGEN_SEDE = ["lino@supricom.com.ve"];
+
 function salasInventario(sesion) {
-  if (CORREOS_INVENTARIO_EN_DESARROLLO.length) {
-    const correo = String(sesion?.email || "").toLowerCase().trim();
-    return correo && CORREOS_INVENTARIO_EN_DESARROLLO.includes(correo) ? ["inventario_todas"] : [];
-  }
   const rol = String(sesion?.role || "").toLowerCase().trim();
-  if (rol === "superadmin") return ["inventario_todas"];
-  if (rol !== "gerente de operaciones" && rol !== "almacen") return [];
   const cids = Number(sesion?.cids);
-  if (!Number.isFinite(cids) || cids <= 0) return [];
+  const sedeValida = SEDES_INVENTARIO_FISICO.includes(cids);
+  const correo = String(sesion?.email || "").toLowerCase().trim();
+  const elige = !!correo && CORREOS_INVENTARIO_ELIGEN_SEDE.includes(correo);
+  if (CORREOS_INVENTARIO_EN_DESARROLLO.length) {
+    if (!correo || !CORREOS_INVENTARIO_EN_DESARROLLO.includes(correo)) return [];
+    if (elige) return SEDES_INVENTARIO_FISICO.map((c) => `inventario_${c}`);
+    // Quien desarrolla escucha la de su sede, como la escucharia su rol.
+    return sedeValida ? [`inventario_${cids}`] : [];
+  }
+  if (elige) return SEDES_INVENTARIO_FISICO.map((c) => `inventario_${c}`);
+  // Cada uno, tambien el superadmin, escucha solo la sede de su cids.
+  if (!sedeValida) return [];
+  if (rol !== "superadmin" && rol !== "gerente de operaciones" && rol !== "almacen") return [];
   return [`inventario_${cids}`];
 }
 

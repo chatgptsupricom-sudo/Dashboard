@@ -99,7 +99,7 @@ function pasosSolicitudes(perfil: Perfil): PasoRecorrido[] {
       selector: '[data-tour="sp-lista"]',
       titulo: "Tu entrevista técnica",
       texto:
-        "Abre una solicitud aprobada: cuando RRHH pasa a un candidato por las evaluaciones aparece ahí. Anota la fecha, si es apto o no y tu concepto; RRHH lo ve en su matriz.",
+        "Abre una solicitud aprobada: cuando un candidato pasa la entrevista formal de RRHH aparece ahí. Anota la fecha, si es elegible o no y tu concepto; RRHH lo ve en su matriz.",
     });
   }
   return [...pasos, fin];

@@ -9,6 +9,7 @@ import { useParams } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
 import type { CasoDelSerial, ReportePortal } from "@/lib/rma/reportePortal";
 import { Conclusion, FotoEtiqueta, LecturaFoto, type LecturaEtiqueta } from "@/components/rma/AsistenteSerial";
+import { useAuthStore } from "@/lib/stores/auth.store";
 
 /**
  * Buscar Factura (rol RMA): valida si un equipo se compró en la empresa.
@@ -83,6 +84,8 @@ type Respuesta = {
   portal: ReportePortal | null;
   /** Casos de RMA que ya tienen el serial buscado, de cualquier factura. */
   casosSerial: CasoDelSerial[] | null;
+  /** Sede a la que la API limitó la búsqueda (vendedor). */
+  sedeFija?: number | null;
 };
 
 const comparable = (s: string) => s.trim().toUpperCase();
@@ -102,8 +105,15 @@ const GARANTIA: Record<string, string> = {
   vida_util: "bg-blue-50 text-blue-700 border-blue-200",
 };
 
-export function BuscarFactura() {
+/**
+ * `vendedor`: la versión de /vendedores/buscar-factura. Busca solo en la sede
+ * de su `cids` (lo impone la API), sin selector de sede, sin «Crear caso» y
+ * sin enlaces a los casos de RMA (no es su pantalla).
+ */
+export function BuscarFactura({ vendedor = false }: { vendedor?: boolean } = {}) {
   const t = useTranslations("rma.buscar_factura");
+  const { user } = useAuthStore();
+  const sedePropia = vendedor ? Number((user as any)?.cids) || null : null;
   const [factura, setFactura] = useState("");
   const [serial, setSerial] = useState("");
   const [producto, setProducto] = useState("");
@@ -225,6 +235,11 @@ export function BuscarFactura() {
         </label>
         <label className="space-y-1.5">
           <span className="text-xs font-medium text-slate-500">{t("sede")}</span>
+          {vendedor ? (
+            <div className="h-9 flex items-center rounded-md border border-input bg-slate-50 px-3 text-sm text-slate-700">
+              {NOMBRES_SUCURSAL[res?.sedeFija ?? sedePropia ?? 0] ?? "—"}
+            </div>
+          ) : (
           <select
             value={sede}
             onChange={(e) => setSede(e.target.value)}
@@ -237,6 +252,7 @@ export function BuscarFactura() {
               </option>
             ))}
           </select>
+          )}
         </label>
         <button
           type="submit"
@@ -271,6 +287,7 @@ export function BuscarFactura() {
           portal={res.portal}
           casos={res.casosSerial}
           locale={locale}
+          vendedor={vendedor}
         />
       )}
 

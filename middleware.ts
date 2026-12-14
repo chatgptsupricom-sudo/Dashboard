@@ -215,7 +215,7 @@ export default async function middleware(request: NextRequest) {
     pathname.includes("/precios-tienda") ||
     // Mapa de clientes (solo cantidades): Diseñador, AdminLeads y SuperAdmin (lib/mapaClientes/acceso.ts).
     /^\/[a-z]{2}\/mapa-clientes(\/|$)/.test(pathname) ||
-    // Inventario físico de Valencia: lo dirige Gerente de Operaciones (lib/inventario-fisico/tipos.ts).
+    // Inventario físico de Valencia, Caracas y Panamá: lo dirige Gerente de Operaciones de cada sede (lib/inventario-fisico/tipos.ts).
     // Los que cuentan usan /conteo-inventario, público: entran con el QR de la jornada.
     /^\/[a-z]{2}\/inventario-fisico(\/|$)/.test(pathname);
 

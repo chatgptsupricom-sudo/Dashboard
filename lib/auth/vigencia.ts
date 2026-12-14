@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { esDemo } from "@/lib/demo/modo";
 import { NextResponse } from "next/server";
 
 /**
@@ -65,6 +66,8 @@ export function olvidarSesion(userId: number | string) {
 }
 
 export async function sesionVigente(payload: any): Promise<boolean> {
+  // En la demo los usuarios no están en users_config: entran con /api/auth/demo.
+  if (esDemo()) return true;
   const userId = Number(payload?.sub || payload?.userId || 0);
   // Un token sin usuario no sale del login; no hay contra qué compararlo.
   if (!userId) return true;

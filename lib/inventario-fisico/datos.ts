@@ -2,11 +2,10 @@ import type { PoolConnection } from "mysql2/promise";
 import { db, getConnection } from "@/lib/db";
 import {
   ESTADOS_ABIERTOS,
-  SEDE_INVENTARIO,
-  UBICACION_INVENTARIO,
   aFechaOdoo,
   errorMotivo,
   esEstadoJornada,
+  sedeInventario,
   texto,
   transicion,
   utcAIso,
@@ -138,6 +137,9 @@ const TABLAS = [
     entro_at DATETIME NOT NULL,
     nombre_at DATETIME NULL,
     visto_at DATETIME NULL,
+    sin_senal_desde DATETIME NULL,
+    reingreso_hash CHAR(64) NULL,
+    reingreso_vence DATETIME NULL,
     sacada_at DATETIME NULL,
     sacada_por VARCHAR(200) NULL,
     motivo_sacada VARCHAR(500) NULL,
@@ -298,11 +300,30 @@ const TABLAS = [
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 ];
 
+/**
+ * Columnas agregadas después (las tablas ya existían): `sin_senal_desde`
+ * (el bombillo apagado, 14-dic-2026) y el QR de «Volver a entrar».
+ */
+const COLUMNAS_NUEVAS: Array<[tabla: string, columna: string, definicion: string]> = [
+  ["inv_personas", "sin_senal_desde", "DATETIME NULL AFTER visto_at"],
+  ["inv_personas", "reingreso_hash", "CHAR(64) NULL AFTER sin_senal_desde"],
+  ["inv_personas", "reingreso_vence", "DATETIME NULL AFTER reingreso_hash"],
+];
+
+async function asegurarColumnas(): Promise<void> {
+  for (const [tabla, columna, definicion] of COLUMNAS_NUEVAS) {
+    // SHOW COLUMNS no acepta parámetros: tabla y columna son constantes de arriba.
+    const [hay] = await db.query(`SHOW COLUMNS FROM ${tabla} LIKE '${columna}'`);
+    if (!(hay as any[]).length) await db.execute(`ALTER TABLE ${tabla} ADD COLUMN ${columna} ${definicion}`);
+  }
+}
+
 let tablasListas: Promise<void> | null = null;
 export function asegurarTablas(): Promise<void> {
   if (!tablasListas) {
     tablasListas = (async () => {
       for (const sql of TABLAS) await db.execute(sql);
+      await asegurarColumnas();
     })().catch((e) => {
       tablasListas = null; // reintentar en la próxima llamada
       throw e;
@@ -349,18 +370,35 @@ export type AvisoInventario = {
   tarea_id?: number;
 };
 
+/** De qué sede es cada jornada (no cambia nunca), para avisar solo a esa sede. */
+const sedeDeJornadaId: Map<number, number> = ((globalThis as any).__inventarioSedeJornada ??= new Map<number, number>());
+
+async function companyDeJornada(id: number): Promise<number | null> {
+  const guardada = sedeDeJornadaId.get(id);
+  if (guardada) return guardada;
+  const r = await filas(db, "SELECT company_id FROM inv_jornadas WHERE id = ?", [id]);
+  const c = r[0] ? Number(r[0].company_id) : null;
+  if (c) sedeDeJornadaId.set(id, c);
+  return c;
+}
+
 /**
  * Aviso en vivo (Socket.io): "algo cambió en la jornada". Quien lo recibe
- * vuelve a pedir sus datos. Las salas las arma server.js desde el JWT.
+ * vuelve a pedir sus datos. Va solo a la sala de la sede de la jornada: el
+ * gerente de Caracas no recibe los de Valencia. Las
+ * salas las arma server.js desde el JWT.
  */
 export function avisar(aviso: AvisoInventario): void {
   const io = (global as any).io;
   if (!io) return;
-  try {
-    io.to(["inventario_todas", `inventario_${SEDE_INVENTARIO}`]).emit(EVENTO_INVENTARIO, aviso);
-  } catch (e: any) {
-    console.error("[inventario] no se pudo emitir el aviso:", e?.message);
-  }
+  void (async () => {
+    try {
+      const c = await companyDeJornada(aviso.jornada_id);
+      if (c) io.to(`inventario_${c}`).emit(EVENTO_INVENTARIO, aviso);
+    } catch (e: any) {
+      console.error("[inventario] no se pudo emitir el aviso:", e?.message);
+    }
+  })();
 }
 
 export type EventoInventario = {
@@ -551,15 +589,15 @@ export async function leerJornada(id: number, ej: Ejecutor = db, bloquear = fals
   return r[0] ? aJornada(r[0]) : null;
 }
 
-/** La jornada abierta de la sede (una a la vez), o null. */
-export async function jornadaAbierta(companyId: number = SEDE_INVENTARIO): Promise<Jornada | null> {
+/** La jornada abierta de la sede (una a la vez por sede), o null. */
+export async function jornadaAbierta(companyId: number): Promise<Jornada | null> {
   const r = await filas(db, `SELECT ${COLS_JORNADA} FROM inv_jornadas WHERE abierta_company = ? LIMIT 1`, [
     companyId,
   ]);
   return r[0] ? aJornada(r[0]) : null;
 }
 
-export async function listarJornadas(companyId: number = SEDE_INVENTARIO, limite = 30): Promise<Jornada[]> {
+export async function listarJornadas(companyId: number, limite = 30): Promise<Jornada[]> {
   const n = Math.max(1, Math.min(200, Math.floor(limite)));
   const r = await filas(
     db,
@@ -596,7 +634,9 @@ export type NuevaJornada = {
   copiar_de?: unknown;
 };
 
-export async function crearJornada(datos: NuevaJornada, por: string): Promise<number> {
+export async function crearJornada(datos: NuevaJornada, companyId: number, por: string): Promise<number> {
+  const sede = sedeInventario(companyId);
+  if (!sede) throw new ErrorInventario("Esa sede no tiene inventario físico", 400);
   const nombre = texto(datos.nombre, 120);
   if (!nombre || nombre.length < 3) throw new ErrorInventario("Ponle un nombre a la jornada (ej. Inventario de cierre 2026)");
   const esPrueba = datos.es_prueba === true;
@@ -610,12 +650,12 @@ export async function crearJornada(datos: NuevaJornada, por: string): Promise<nu
         `INSERT INTO inv_jornadas
           (company_id, nombre, estado, es_prueba, congelar, ubicacion_id, notas, abierta_company, creada_por, creada_at)
          VALUES (?, ?, 'preparacion', ?, ?, ?, ?, ?, ?, ?)`,
-        [SEDE_INVENTARIO, nombre, esPrueba ? 1 : 0, esPrueba ? 0 : 1, UBICACION_INVENTARIO, notas, SEDE_INVENTARIO, por, ahoraSql()],
+        [sede.company_id, nombre, esPrueba ? 1 : 0, esPrueba ? 0 : 1, sede.existencia, notas, sede.company_id, por, ahoraSql()],
       );
       id = Number((r as any).insertId);
     } catch (e: any) {
       if (e?.code === "ER_DUP_ENTRY") {
-        throw new ErrorInventario("Ya hay una jornada abierta en Valencia: termínala o cancélala antes", 409, "ya_abierta");
+        throw new ErrorInventario(`Ya hay una jornada abierta en ${sede.nombre}: termínala o cancélala antes`, 409, "ya_abierta");
       }
       throw e;
     }
@@ -623,7 +663,7 @@ export async function crearJornada(datos: NuevaJornada, por: string): Promise<nu
     let unidades = 0;
     if (copiarDe) {
       const origen = await leerJornada(copiarDe, conn);
-      if (!origen || origen.company_id !== SEDE_INVENTARIO) throw new ErrorInventario("La jornada de donde copiar no existe");
+      if (!origen || origen.company_id !== sede.company_id) throw new ErrorInventario("La jornada de donde copiar no existe");
       const [r] = await conn.execute(
         `INSERT INTO inv_unidades (jornada_id, product_id, codigo, nombre, nota, por, at)
          SELECT ?, product_id, codigo, nombre, nota, ?, ? FROM inv_unidades WHERE jornada_id = ?`,
@@ -632,7 +672,7 @@ export async function crearJornada(datos: NuevaJornada, por: string): Promise<nu
       unidades = Number((r as any).affectedRows || 0);
     }
 
-    await registrarEvento(conn, id, "jornada_creada", { nombre, es_prueba: esPrueba, copiar_de: copiarDe, unidades }, por);
+    await registrarEvento(conn, id, "jornada_creada", { nombre, sede: sede.nombre, es_prueba: esPrueba, copiar_de: copiarDe, unidades }, por);
     return id;
   });
 }
@@ -752,14 +792,14 @@ export async function accionJornada(
 }
 
 /**
- * Prender o apagar el congelamiento del Central (cargas de recepción y
+ * Prender o apagar el congelamiento del almacén (cargas de recepción y
  * validación de despachos desde el panel). Apagarlo pide motivo: es la
  * válvula para no parar la operación si el resultado tarda.
  */
 export async function cambiarCongelar(id: number, congelar: boolean, motivo: unknown, por: string): Promise<void> {
   await conTransaccion(async (conn) => {
     const j = await exigirJornada(id, ESTADOS_ABIERTOS, conn, true);
-    if (j.es_prueba && congelar) throw new ErrorInventario("Una jornada de práctica no congela el Central", 409);
+    if (j.es_prueba && congelar) throw new ErrorInventario("Una jornada de práctica no congela el almacén", 409);
     if (j.congelar === congelar) return;
     const e = errorMotivo(motivo);
     if (e) throw new ErrorInventario(e);

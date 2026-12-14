@@ -166,7 +166,7 @@ async function conAvance(lista: Solicitud[]): Promise<Solicitud[]> {
       vacantes: req.vacantes,
       contratados: e.contratados,
       candidatos: enProceso.length,
-      fase: max >= 0 ? (FASES[max]?.etiqueta ?? "Listo para ingresar") : null,
+      fase: max >= 0 ? (FASES[max] ? `Paso ${FASES[max].numero}: ${FASES[max].etiqueta}` : "Contratable") : null,
       dias: e.dias,
       meta: req.meta_dias,
     };
@@ -381,9 +381,13 @@ export async function revisarCubierta(requisicionId: number, usuario: string) {
 
 /* ---------------------------------------------- candidatos que ve el gerente */
 
-/** Desde que pasó las evaluaciones (le toca la entrevista técnica) y mientras no lo descalificaron. */
+/**
+ * Desde que pasó la entrevista formal de RRHH (paso 4: le toca la entrevista
+ * técnica, el paso 5) en adelante. Si queda No elegible en la técnica lo sigue
+ * viendo, porque lo decidió él; si quedó fuera antes, no.
+ */
 const veGerente = (c: Candidato) =>
-  c.estatus !== "descalificado" && (c.evaluacion === "favorable" || !!c.entrevista_tecnica || c.terna === "si" || c.estatus === "contratado");
+  situacion(c).avance >= 4 || !!c.entrevista_tecnica || c.terna === "si" || c.estatus === "contratado";
 
 export async function candidatosParaGerente(requisicionId: number): Promise<CandidatoGerente[]> {
   const { candidatos } = await listarMatriz();

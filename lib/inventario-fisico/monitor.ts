@@ -3,10 +3,12 @@ import {
   ESTADOS_PRODUCTO,
   MINUTOS_SIN_SENAL,
   progresoTareas,
+  sinSenal,
   utcAIso,
   type EstadoProducto,
   type EstadoTarea,
   type ProgresoTareas,
+  sedeDeJornada,
 } from "@/lib/inventario-fisico/tipos";
 import { fechaCol, filas, leerJornada, type Jornada } from "@/lib/inventario-fisico/datos";
 import { corteEnCurso } from "@/lib/inventario-fisico/corte";
@@ -193,7 +195,7 @@ export async function monitor(jornadaId: number): Promise<Monitor | null> {
       if (!g.contadores.length && quedan) alertas.push({ nivel: "aviso", texto: `El Grupo ${g.numero} no tiene contadores y le quedan productos.` });
       if (!g.almacenista) alertas.push({ nivel: "info", texto: `El Grupo ${g.numero} no tiene almacenista.` });
       for (const c of g.contadores) {
-        if (c.sin_senal && c.tomadas.length) {
+        if (sinSenal(c.visto_at, new Date(), MINUTOS_SIN_SENAL * 60) && c.tomadas.length) {
           alertas.push({
             nivel: "aviso",
             texto: `${c.nombre} (Grupo ${g.numero}) no da señal hace más de ${MINUTOS_SIN_SENAL} min y tiene ${c.tomadas.length} producto${c.tomadas.length === 1 ? "" : "s"} tomado${c.tomadas.length === 1 ? "" : "s"}.`,
@@ -255,8 +257,8 @@ export async function monitor(jornadaId: number): Promise<Monitor | null> {
 const cacheMovs = new Map<number, { at: number; datos: MovimientoOdoo[] }>();
 
 /**
- * Lo que se movió en Odoo en el Central después de la foto. Con el Central
- * congelado no debería haber nada; si hay, quien lea el resultado tiene que
+ * Lo que se movió en Odoo en el almacén de la sede después de la foto. Con
+ * el almacén congelado no debería haber nada; si hay, quien lea el resultado tiene que
  * tomarlo en cuenta. Un minuto en memoria.
  */
 export async function movimientosTrasCorte(j: Jornada, refrescar = false): Promise<MovimientoOdoo[]> {
@@ -264,7 +266,7 @@ export async function movimientosTrasCorte(j: Jornada, refrescar = false): Promi
   const c = cacheMovs.get(j.id);
   if (!refrescar && c && Date.now() - c.at < 60_000) return c.datos;
   const desde = j.corte_at.replace("T", " ").replace(/Z$/, "").slice(0, 19);
-  const datos = await movimientosDesde(desde, 300, new Set(j.ubicaciones));
+  const datos = await movimientosDesde(sedeDeJornada(j), desde, 300, new Set(j.ubicaciones));
   cacheMovs.set(j.id, { at: Date.now(), datos });
   return datos;
 }

@@ -46,7 +46,8 @@ const texto = (s: unknown, max = 120) => String(s || "").trim().slice(0, max);
  * `leerConIA` de lib/administracion/binance.ts).
  */
 export async function POST(request: NextRequest) {
-  const auth = await requireRoles(request, ["rma"]);
+  // El vendedor también lee la etiqueta (/vendedores/buscar-factura); no devuelve datos de ninguna sede.
+  const auth = await requireRoles(request, ["rma", "vendedor", "seller"]);
   if (auth.error) return auth.error;
 
   if (!hayIA()) {

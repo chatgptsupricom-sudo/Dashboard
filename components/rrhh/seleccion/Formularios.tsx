@@ -17,7 +17,7 @@ import {
   type Candidato,
   type Requisicion,
 } from "@/lib/seleccion/tipos";
-import { History, Loader2, Trash2 } from "lucide-react";
+import { FileText, History, Loader2, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { inputCls } from "./comunes";
 
@@ -344,6 +344,16 @@ export function FormCandidato({
         <DialogHeader>
           <DialogTitle>{candidato ? candidato.nombre : "Nuevo candidato"}</DialogTitle>
         </DialogHeader>
+        {candidato?.cv_id && (
+          <a
+            href={`/api/rrhh/seleccion/cv?candidato=${candidato.id}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex w-fit items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+          >
+            <FileText className="h-3.5 w-3.5" /> Ver CV
+          </a>
+        )}
 
         <div className="space-y-5">
           <section className="space-y-3">
@@ -407,6 +417,53 @@ export function FormCandidato({
               {guardando && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />} Guardar
             </Button>
           </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/* ------------------------------------------------------- motivo No elegible */
+
+/** Pide el motivo al marcar un paso como No elegible desde la matriz. */
+export function MotivoNoElegible({
+  pendiente,
+  onCancelar,
+  onConfirmar,
+}: {
+  pendiente: { nombre: string; paso: string; motivo: string } | null;
+  onCancelar: () => void;
+  onConfirmar: (motivo: string) => void;
+}) {
+  const [motivo, setMotivo] = useState("");
+  useEffect(() => {
+    if (pendiente) setMotivo(pendiente.motivo);
+  }, [pendiente]);
+  return (
+    <Dialog open={!!pendiente} onOpenChange={(o) => !o && onCancelar()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>No elegible: {pendiente?.nombre}</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-slate-600">
+          Queda en el registro de No elegibles en <b>{pendiente?.paso}</b>. ¿Por qué?
+        </p>
+        <textarea
+          autoFocus
+          rows={3}
+          maxLength={2000}
+          className={inputCls}
+          value={motivo}
+          onChange={(e) => setMotivo(e.target.value)}
+          placeholder="Ej.: No tiene la experiencia en ventas que pide el cargo"
+        />
+        <DialogFooter className="gap-2">
+          <Button variant="outline" onClick={onCancelar}>
+            Cancelar
+          </Button>
+          <Button onClick={() => onConfirmar(motivo.trim())} disabled={!motivo.trim()}>
+            Guardar
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

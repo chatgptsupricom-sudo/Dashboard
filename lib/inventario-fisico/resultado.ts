@@ -6,6 +6,7 @@ import {
   ventanaMovidos,
   type MovidoEnOdoo,
   type ResumenResultado,
+  sedeDeJornada,
 } from "@/lib/inventario-fisico/tipos";
 import { filas, leerJornada, type Jornada } from "@/lib/inventario-fisico/datos";
 import { movimientosEntre } from "@/lib/inventario-fisico/odoo";
@@ -78,7 +79,7 @@ export type MovidosDurante = {
   /** ISO UTC: del corte al fin del conteo (hasta = null mientras se cuenta). */
   desde: string;
   hasta: string | null;
-  /** Por product_id: lo que cambió en Odoo en el Central. */
+  /** Por product_id: lo que cambió en Odoo en el almacén de la sede. */
   productos: Record<number, MovidoEnOdoo>;
 };
 
@@ -87,7 +88,7 @@ const cacheMovidos = new Map<number, { at: number; clave: string; datos: Movidos
 const aSqlUtc = (iso: string) => iso.replace("T", " ").replace(/Z$/, "").slice(0, 19);
 
 /**
- * Qué productos se movieron en Odoo en el Central entre el corte y el fin del
+ * Qué productos se movieron en Odoo en el almacén entre el corte y el fin del
  * conteo. Con la ventana cerrada se guarda 10 min en memoria; mientras se
  * cuenta, 1 min. Null si la jornada no tiene corte.
  */
@@ -98,7 +99,7 @@ export async function movidosDurante(jornada: Jornada, refrescar = false): Promi
   const c = cacheMovidos.get(jornada.id);
   const vida = v.hasta ? 10 * 60_000 : 60_000;
   if (!refrescar && c && c.clave === clave && Date.now() - c.at < vida) return c.datos;
-  const movs = await movimientosEntre(aSqlUtc(v.desde), v.hasta ? aSqlUtc(v.hasta) : null);
+  const movs = await movimientosEntre(sedeDeJornada(jornada), aSqlUtc(v.desde), v.hasta ? aSqlUtc(v.hasta) : null);
   const datos: MovidosDurante = { desde: v.desde, hasta: v.hasta, productos: efectoMovimientos(movs, jornada.ubicaciones) };
   cacheMovidos.set(jornada.id, { at: Date.now(), clave, datos });
   return datos;
