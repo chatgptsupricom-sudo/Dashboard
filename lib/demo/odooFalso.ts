@@ -319,6 +319,34 @@ function diasAtras(clave: string): number {
   return Math.floor(540 * Math.pow(azar(clave), 1.6));
 }
 
+/** Días desde la fecha del registro (la de la factura). */
+function edadDias(modelo: string, id: number): number {
+  return diasAtras(`${modelo}|${id}|fecha`);
+}
+
+/**
+ * Como en una empresa real, lo viejo ya está cobrado: lo reciente queda abierto
+ * y casi nada de más de tres meses (si no, la cartera sale «98 % vencida»).
+ */
+function probabilidadAbierta(edad: number): number {
+  if (edad <= 30) return 0.6;
+  if (edad <= 60) return 0.3;
+  if (edad <= 90) return 0.12;
+  return 0.025;
+}
+
+/** El estado de cobro de una factura no se «ajusta» al dominio: se filtra de verdad. */
+function esCobroNatural(modelo: string, campo: string): boolean {
+  return modelo === "account.move" && campo === "payment_state";
+}
+
+function estadoDeCobro(modelo: string, id: number): string {
+  const r = azar(`${modelo}|${id}|cobro`);
+  const abierta = probabilidadAbierta(edadDias(modelo, id));
+  if (r >= abierta) return azar(`${modelo}|${id}|enpago`) < 0.08 ? "in_payment" : "paid";
+  return r < abierta * 0.3 ? "partial" : "not_paid";
+}
+
 // ---------------------------------------------------------------------------
 // Valores base de un registro (fijos por modelo + id + campo)
 // ---------------------------------------------------------------------------
@@ -535,6 +563,8 @@ function textoBase(modelo: string, id: number, campo: string, clave: string): st
   const nombre = () => nombreDe(modelo, id);
   switch (campo) {
     case "name":
+      // La tasa del día: su «nombre» es la fecha (una por día hacia atrás).
+      if (modelo === "res.currency.rate") return fechaTexto(new Date(hoy().getTime() - (id - 1) * DIA_MS));
       return nombreRegistro(modelo, id, `${modelo}|${id}`);
     case "display_name":
     case "complete_name":
@@ -620,6 +650,7 @@ function recogerAjustes(modelo: string, dominio: any[]): Ajustes {
     const campo = crudo.includes(".") ? crudo.split(".").pop()! : crudo;
     if (crudo.includes(".") && !CAMPOS_RELACIONADOS.has(campo)) continue;
     if (crudo.includes(".") && ajustes.has(campo)) continue;
+    if (!crudo.includes(".") && esCobroNatural(modelo, campo)) continue;
     const tipo = tipoDe(modelo, campo);
     if (tipo !== "seleccion" && tipo !== "bool") continue;
     const a = ajustes.get(campo) || { permitidos: new Set(), excluidos: new Set() };
@@ -651,7 +682,7 @@ function cumpleHoja(modelo: string, id: number, hoja: Hoja): boolean {
   }
   if (campo.includes(".")) return cumpleRuta(modelo, id, hoja);
   const tipo = tipoDe(modelo, campo);
-  if (tipo === "seleccion" || tipo === "bool" || tipo === "binario") return true;
+  if ((tipo === "seleccion" || tipo === "bool" || tipo === "binario") && !esCobroNatural(modelo, campo)) return true;
   if (op === "any" || op === "not any") return true;
 
   let actual = campo === "id" ? id : leer(modelo, id, campo, undefined);
@@ -784,6 +815,8 @@ function leer(modelo: string, id: number, campo: string, ajustes: Ajustes | unde
   }
   const l = (c: string) => leer(modelo, id, c, ajustes);
 
+  if (esCobroNatural(modelo, campo)) return estadoDeCobro(modelo, id);
+
   // Montos que dependen de otros campos del mismo registro
   if (modelo === "account.move" || modelo === "account.payment" || modelo.endsWith(".order")) {
     const total = () => Number(base(modelo, id, "amount_total"));
@@ -834,7 +867,15 @@ function leer(modelo: string, id: number, campo: string, ajustes: Ajustes | unde
         const t = String(l("move_type"));
         return t === "out_refund" || t === "in_invoice";
       }
-      return azar(`${modelo}|${id}|signo`) < 0.3;
+      // Sin filtro: según la cuenta de la línea, como en una contabilidad sana
+      // (bancos y cajas con saldo a favor, ingresos y proveedores al haber).
+      const cuenta = l("account_id");
+      const tipo = Array.isArray(cuenta) ? String(base("account.account", cuenta[0], "account_type")) : "";
+      const r = azar(`${modelo}|${id}|signo`);
+      if (tipo === "asset_receivable") return r < 0.56;
+      if (tipo === "liability_payable") return r >= 0.56;
+      if (tipo.startsWith("asset") || tipo.startsWith("expense")) return r < 0.7;
+      return r < 0.3;
     };
     switch (campo) {
       case "balance":
@@ -850,7 +891,7 @@ function leer(modelo: string, id: number, campo: string, ajustes: Ajustes | unde
         return redondear(monto() / Math.max(1, Number(base(modelo, id, "quantity")) || 1));
       case "amount_residual":
       case "amount_residual_currency":
-        return azar(`${modelo}|${id}|abierta`) < 0.35 ? redondear(monto() * 1.16) : 0;
+        return azar(`${modelo}|${id}|abierta`) < probabilidadAbierta(edadDias(modelo, id)) ? redondear(monto() * 1.16) : 0;
     }
   }
 
