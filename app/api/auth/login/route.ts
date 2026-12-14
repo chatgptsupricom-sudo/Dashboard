@@ -8,6 +8,7 @@ import {
   registrarUso,
 } from "@/lib/servicio-tecnico/limites";
 import { NextResponse } from "next/server";
+import { esDemo } from "@/lib/demo/modo";
 
 /**
  * Intentos FALLIDOS permitidos por IP. Solo se consumen cuando las
@@ -22,6 +23,10 @@ import { NextResponse } from "next/server";
 const FALLOS = { max: 10, ventanaSegundos: 3600 };
 
 export async function POST(req: Request) {
+  // En la demo no se entra con Odoo: «Entrar a la demo» (/api/auth/demo).
+  if (esDemo()) {
+    return NextResponse.json({ error: "En la demo se entra con «Entrar a la demo»." }, { status: 403 });
+  }
   // Este endpoint autentica contra Odoo y está publicado en tres dominios,
   // uno de los cuales va a aparecer en supricom.com.ve. Sin límite, cualquiera
   // puede probar contraseñas contra las cuentas del equipo a la velocidad que

@@ -1,6 +1,8 @@
 import axios from "axios";
 import https from "https";
 import { odooApiKey } from "@/lib/secretos";
+import { esDemo } from "@/lib/demo/modo";
+import { odooFalso } from "@/lib/demo/odooFalso";
 
 // Agente TLS relajado, solo para las llamadas que lo piden explicitamente
 // (ver callOdooRPCInsecure). Nunca toca process.env.NODE_TLS_REJECT_
@@ -103,6 +105,8 @@ async function callOdooRPCInternal<T>(
   httpsAgent: https.Agent | undefined,
   estricto = false,
 ): Promise<T | null> {
+  // Modo demo (lib/demo/modo.ts): nunca se llama a Odoo, los datos son inventados.
+  if (esDemo()) return odooFalso(model, method, args, kwargs) as T;
   kwargs = conIdioma(kwargs);
   try {
     const payload = {
@@ -201,6 +205,8 @@ export async function authenticateWithOdoo(
   email: string,
   password: string,
 ): Promise<number | null> {
+  // En la demo no se entra con Odoo (ver /api/auth/demo).
+  if (esDemo()) return null;
   try {
     const payload = {
       jsonrpc: "2.0",
