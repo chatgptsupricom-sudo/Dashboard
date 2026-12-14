@@ -39,6 +39,10 @@ const FILAS_POR_TABLA: Record<string, number> = {
   rma_history: 200,
   activities: 80,
   weekly_visits: 120,
+  // Histórico de antes de Odoo: tantas ventas como en Odoo, para que el
+  // «crecimiento anual» compare contra un año pasado con ventas de verdad.
+  ventas_smartbit: 5000,
+  ventas_smartbit_facturas: 1500,
 };
 
 const NO_TOCAR = /^(system_audit_log|demo_semilla)$|oauth|token|secret|credencial/i;
@@ -279,6 +283,11 @@ function valor(tabla: string, c: Columna, i: number, ids: Map<string, number[]>)
     return entero(0, 50, k);
   }
   if (/decimal|float|double|numeric/.test(tipo)) {
+    if (/smartbit/.test(tabla)) {
+      if (/(unidades|cantidad|qty)/.test(campo)) return entero(1, 40, k);
+      if (/(venta|total|monto|importe|neto|subtotal)/.test(campo)) return redondear(sesgado(40, 12000, k, 1.5), 2);
+      if (/costo/.test(campo)) return redondear(sesgado(30, 8000, k, 1.5), 2);
+    }
     if (/(lat)/.test(campo) && !/plat/.test(campo)) return redondear(10.1 + azar(k) * 0.6, 6);
     if (/(lng|lon)/.test(campo)) return redondear(-68.2 + azar(k) * 1.4, 6);
     if (/(porc|pct|percent|tasa|rate)/.test(campo)) return redondear(azar(k) * 100, 2);
