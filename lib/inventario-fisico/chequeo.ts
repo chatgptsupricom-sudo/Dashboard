@@ -101,7 +101,7 @@ export async function chequeoPrevio(j: Jornada): Promise<ResultadoChequeo> {
         id: "personas_sin_grupo",
         titulo: "Personas sin grupo",
         nivel: "aviso",
-        detalle: `${registro.sin_grupo} persona${registro.sin_grupo === 1 ? "" : "s"} entró después de armar los grupos: asígnale${registro.sin_grupo === 1 ? "" : "s"} uno o no podrá${registro.sin_grupo === 1 ? "" : "n"} contar.`,
+        detalle: `${registro.sin_grupo} persona${registro.sin_grupo === 1 ? " está" : "s están"} sin grupo: ponle${registro.sin_grupo === 1 ? "" : "s"} uno en «Grupos» o no podrá${registro.sin_grupo === 1 ? "" : "n"} contar.`,
       });
     }
   }
