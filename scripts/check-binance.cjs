@@ -105,6 +105,11 @@ assert.deepStrictEqual(estados(
   [base("465141827252060160", "2026-11-12T16:00:00Z", 10000, { fechaEstimada: true, soloDia: true, cliente: "11-2026/JOSE LINARES -3" })],
   [pago(1, "2026-11-11T22:15:42Z", 10000, "Jose_G_Linarez"), pago(2, "2026-11-12T15:00:00Z", 10000), pago(3, "2026-11-12T17:00:00Z", 10000)],
 ), [["conciliado", "e1"]]);
+// GRUPO BLUETECH 48.6: la IA leyo 11/11 23:15 Caracas, el ID dice 11/11 03:15 UTC y el estado 02:15 UTC.
+assert.deepStrictEqual(estados(
+  [base("464994889863847936", "2026-11-12T03:15:19Z", 48.6)],
+  [pago(1, "2026-11-11T02:15:19Z", 48.6, "grupobluetech")],
+), [["por_monto_hora", "e1"]]);
 // Sin pago a la hora del ID sigue sin encontrarse.
 assert.deepStrictEqual(estados(
   [base("465141827252060160", "2026-11-12T16:00:00Z", 10000, { fechaEstimada: true, soloDia: true })],

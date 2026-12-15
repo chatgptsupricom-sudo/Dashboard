@@ -594,12 +594,13 @@ export function cruzar(bases: BaseComprobante[], pagos: PagoBinance[], origen: O
         }
       }
     }
-    // Un comprobante subido antes de sacar la fecha del ID de orden quedo sin hora
-    // (o con el dia de la carpeta) y su fecha guardada no se toca. Si no se amarro,
-    // la hora del ID sirve para cruzarlo en memoria: dic-2026, ABSISCOMP 1215 y
-    // JOSE LINARES 10000 salian "No está en Binance" con el pago en el estado de cuenta.
+    // Un comprobante subido antes de sacar la fecha del ID de orden quedo sin hora,
+    // con el dia de la carpeta o con la fecha que leyo mal la IA, y su fecha
+    // guardada no se toca. Si no se amarro, la hora del ID sirve para cruzarlo en
+    // memoria: dic-2026, ABSISCOMP 1215 y JOSE LINARES 10000 (sin hora) y GRUPO
+    // BLUETECH 48.6 (la IA leyo 11/11 y el ID dice 10/11) salian "No está en Binance".
     let porOrden = false;
-    if (!pago && base.fechaEstimada && origen === "estado") {
+    if (!pago && origen === "estado") {
       const t = fechaDeOrden(base.orderId);
       if (t !== null) {
         const exactos = libres.filter((p) => Math.abs(Date.parse(p.fecha) - t) <= MARGEN_REPETIDO_MS);
