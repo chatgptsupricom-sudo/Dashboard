@@ -53,7 +53,11 @@ export const SECCIONES: Record<string, Seccion> = {
   actividad: { area: "General", nombre: "Actividades", detalle: "sus tareas y actividades del día" },
   users: { area: "General", nombre: "Usuarios", detalle: "dar, cambiar o quitar el rol de cada persona en el panel" },
   agenteia: { area: "General", nombre: "Agente IA", detalle: "hacerle preguntas en lenguaje natural sobre los datos de Odoo y del panel" },
-  tickets: { area: "General", nombre: "Tickets de soporte", detalle: "reportar una falla o pedir una mejora del panel y seguir su avance" },
+  tickets: {
+    area: "General",
+    nombre: "Reportar al equipo",
+    detalle: "reportar una falla, pedir una mejora o una implementación nueva del panel y seguir su avance (botón anclado al final del menú)",
+  },
   politicas: { area: "General", nombre: "Políticas y Acuerdos", detalle: "leer las políticas, acuerdos y circulares de la empresa y marcarlas como leídas" },
   solicitudes_personal: { area: "General", nombre: "Solicitudes de personal", detalle: "pedir un colaborador nuevo para su área y seguir la búsqueda" },
   stoplight_reports: { area: "General", nombre: "Stoplight", detalle: "el semáforo de indicadores semanales contra sus metas" },

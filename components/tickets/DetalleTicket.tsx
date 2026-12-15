@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SEDES_SELECCION } from "@/lib/seleccion/tipos";
 import {
+  DEPARTAMENTOS,
+  departamentoDe,
   ESTADOS,
   ESTADOS_SOPORTE,
   estaAbierto,
@@ -19,7 +21,7 @@ import {
   type Prioridad,
   type Ticket,
 } from "@/lib/tickets/tipos";
-import { FileText, Loader2 } from "lucide-react";
+import { FileText, Loader2, Sparkles } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { archivosPegados, CampoArchivos, enviar, fechaHora, subirArchivos, useTicketsEnVivo } from "./comunes";
 
@@ -178,11 +180,35 @@ export function DetalleTicket({
               )}
             </div>
 
+            {permisos.veTodo && t.prioridad_motivo && (
+              <p className="flex items-start gap-2 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-sm text-violet-900">
+                <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-violet-600" aria-hidden />
+                <span>
+                  {t.prioridad_motivo}
+                  <span className="ml-1 text-xs text-violet-700">
+                    {t.prioridad_origen === "ia" ? "(sugerida por la IA)" : t.prioridad_origen === "manual" ? "" : "(por reglas, mientras la IA la revisa)"}
+                  </span>
+                </span>
+              </p>
+            )}
+
             <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-3">
               <div>
-                <dt className="text-xs text-slate-500">Qué necesita</dt>
-                <dd className="text-slate-800">{TIPOS[t.tipo]}</dd>
+                <dt className="text-xs text-slate-500">Tipo</dt>
+                <dd className="text-slate-800">{TIPOS[t.tipo].etiqueta}</dd>
               </div>
+              {permisos.veTodo && (
+                <div>
+                  <dt className="text-xs text-slate-500">Departamento</dt>
+                  <dd className="text-slate-800">{DEPARTAMENTOS[departamentoDe(t.solicitante_rol)]}</dd>
+                </div>
+              )}
+              {permisos.veTodo && (
+                <div>
+                  <dt className="text-xs text-slate-500">Le afecta</dt>
+                  <dd className="text-slate-800">{PRIORIDADES[t.prioridad_pedida].ayuda}</dd>
+                </div>
+              )}
               <div>
                 <dt className="text-xs text-slate-500">Sección</dt>
                 <dd className="text-slate-800">{t.seccion || "Todo el panel u otra"}</dd>
@@ -233,7 +259,7 @@ export function DetalleTicket({
                       {(Object.keys(PRIORIDADES) as Prioridad[]).map((p) => (
                         <option key={p} value={p}>
                           {PRIORIDADES[p].etiqueta}
-                          {p === t.prioridad_pedida ? " (la que pidió)" : ""}
+                          {p === t.prioridad && t.prioridad_origen === "ia" ? " (la de la IA)" : ""}
                         </option>
                       ))}
                     </select>

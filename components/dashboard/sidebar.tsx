@@ -26,6 +26,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical } from "lucide-react";
+import { permisosDe as permisosTickets } from "@/lib/tickets/tipos";
 import {
   Activity,
   Wallet,
@@ -67,7 +68,8 @@ import {
   Globe,
   IdCard,
   LayoutDashboard,
-  LifeBuoy,
+  MessageSquarePlus,
+  Pin,
   LogOut,
   Map,
   MapPin,
@@ -240,10 +242,12 @@ export function Sidebar({
 
   // Tickets de soporte (lib/tickets): los que tienen algo sin ver para la
   // sesión. Se vuelve a pedir al cambiar de pantalla y cuando alguien toca uno.
+  // Los desarrolladores y Gabriel los ven en el header (CampanaTickets), no aquí.
   const [ticketsSinVer, setTicketsSinVer] = useState(0);
   const uidSesion = user?.uid || user?.id;
+  const ticketsEnHeader = permisosTickets(user?.email).veTodo;
   useEffect(() => {
-    if (!uidSesion) return;
+    if (!uidSesion || ticketsEnHeader) return;
     const cargar = () =>
       fetch("/api/tickets?resumen=1")
         .then((r) => (r.ok ? r.json() : null))
@@ -253,7 +257,7 @@ export function Sidebar({
     const socket = connectSocket(uidSesion);
     socket.on("tickets_actualizados", cargar);
     return () => { socket.off("tickets_actualizados", cargar); };
-  }, [uidSesion, pathname]);
+  }, [uidSesion, pathname, ticketsEnHeader]);
 
   useEffect(() => {
     if (!user) return;
@@ -354,10 +358,6 @@ export function Sidebar({
   if (!soloSecciones && manualesRol.manual > 0) allowedSections.push("manual_rol");
   if (!soloSecciones && manualesRol.tutorial > 0) allowedSections.push("tutorial_rol");
 
-  // Tickets de soporte: todos los roles, también el Gerente de Marca que
-  // todavía no tiene marcas (soloSecciones).
-  allowedSections.push("tickets");
-
   // Definición del menú base
   const menuItems = [
     { id: "alert", label: t("alertas"), icon: Bell, slug: "/alert" },
@@ -384,8 +384,6 @@ export function Sidebar({
     // Manual y Tutorial de cada rol: lo que Procesos publicó para él (lib/manuales).
     { id: "manual_rol", label: "Manual", icon: BookOpen, slug: "/manuales", absoluteHref: true },
     { id: "tutorial_rol", label: "Tutorial", icon: GraduationCap, slug: "/manuales/tutorial", absoluteHref: true },
-    // Tickets de soporte del panel: los abre cualquier rol (lib/tickets).
-    { id: "tickets", label: "Tickets de soporte", icon: LifeBuoy, slug: "/tickets", absoluteHref: true },
     // Organigrama con las actividades de cada cargo (SuperAdmin, Procesos y RRHH).
     { id: "organigrama", label: "Organigrama", icon: Network, slug: "/organigrama", absoluteHref: true },
     // Flujogramas de procesos (SuperAdmin, Procesos y RRHH).
@@ -925,7 +923,7 @@ export function Sidebar({
               sortedAvailableItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = pathname.replace(/\/+$/, "") === item.href.replace(/\/+$/, "");
-                const aviso = item.id === "tickets" ? ticketsSinVer : item.id === "banco_imagenes" && esDisenador ? flyersPorDisenar : 0;
+                const aviso = item.id === "banco_imagenes" && esDisenador ? flyersPorDisenar : 0;
                 return (
                   <Link
                     key={item.id}
@@ -939,7 +937,7 @@ export function Sidebar({
                         {aviso > 0 && (
                           <span
                             className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-slate-900"
-                            aria-label={`${aviso} ${item.id === "tickets" ? "sin ver" : "por diseñar"}`}
+                            aria-label={`${aviso} por diseñar`}
                           >
                             {aviso > 99 ? "99+" : aviso}
                           </span>
@@ -2396,6 +2394,38 @@ export function Sidebar({
               </div>
             )}
           </nav>
+
+          {/* Reportar al equipo del panel: anclado, fuera del menú que se reordena, para todos los roles
+              menos los desarrolladores y Gabriel, que tienen los tickets en el header (lib/tickets). */}
+          {!ticketsEnHeader && (
+            <div className="flex-shrink-0 px-4 pb-3 pt-2">
+              <Link
+                href={`/${locale}/tickets`}
+                onClick={() => { if (window.matchMedia("(max-width: 767px)").matches) onToggle(); }}
+                className={`group relative flex items-center gap-3 overflow-hidden rounded-2xl bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-500 px-4 py-3 text-white shadow-lg shadow-blue-900/40 ring-1 ring-white/10 transition hover:-translate-y-0.5 hover:shadow-blue-700/50 ${
+                  /\/tickets(\/|$)/.test(pathname) ? "ring-2 ring-white/60" : ""
+                }`}
+              >
+                <span className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 group-hover:translate-x-[320%]" />
+                <span className="relative flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-white/20">
+                  <MessageSquarePlus size={18} />
+                  {ticketsSinVer > 0 && (
+                    <span
+                      className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-blue-600"
+                      aria-label={`${ticketsSinVer} con respuesta sin ver`}
+                    >
+                      {ticketsSinVer > 99 ? "99+" : ticketsSinVer}
+                    </span>
+                  )}
+                </span>
+                <span className="relative min-w-0 flex-1">
+                  <span className="block text-sm font-bold leading-tight">Reportar al equipo</span>
+                  <span className="block truncate text-[11px] text-blue-100">Fallas, mejoras e ideas del panel</span>
+                </span>
+                <Pin size={14} className="relative flex-shrink-0 rotate-45 text-white/70" aria-label="Anclado" />
+              </Link>
+            </div>
+          )}
 
           {/* Footer del Sidebar */}
           <div className="p-4 bg-slate-900/50 border-t border-slate-800/50">

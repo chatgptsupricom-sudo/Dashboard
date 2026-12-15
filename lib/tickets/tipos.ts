@@ -1,7 +1,12 @@
 /**
- * Tickets de soporte del panel (/tickets): cualquier usuario reporta una falla,
- * pide una mejora o una ayuda con el panel, y el equipo de soporte los atiende
- * en el orden de una sola cola. El orden lo decide Gabriel Camacho.
+ * Tickets de soporte del panel (/tickets). Cualquier usuario reporta una falla,
+ * pide una mejora o una implementación nueva desde el ítem anclado del menú, y
+ * los desarrolladores del panel (Lino, Riccardo y Dario) los atienden en un
+ * tablero de tarjetas que se abre desde el header. Gabriel Camacho también ve
+ * el tablero y es el único que cambia el orden y la prioridad a mano.
+ *
+ * La prioridad la propone la IA al crearse el ticket (lib/tickets/prioridad.ts);
+ * mientras tanto, o si la IA no responde, la de `prioridadPorReglas`.
  *
  * No confundir con los "tickets" de RMA (casos de servicio técnico del portal).
  *
@@ -16,10 +21,16 @@
 export const ORDENAN_COLA = ["gabriel.camacho@supricom.com"];
 
 /**
- * Equipo de soporte mientras nadie lo haya guardado desde la pantalla
- * (tabla `tickets_equipo`; lo cambian Gabriel y el SuperAdmin).
+ * Los desarrolladores del panel: atienden los tickets, ven el tablero en el
+ * header y reciben el correo de cada ticket nuevo (los destinatarios del
+ * correo están también en el nodo «Armar correo» del flujo de n8n,
+ * scripts/n8n-tickets-nuevo.json).
  */
-export const EQUIPO_INICIAL = ["webmaster02@supricom.com.ve", "lino@supricom.com.ve", "dmedina@supricom.com.ve"];
+export const DESARROLLADORES: { email: string; nombre: string }[] = [
+  { email: "lino@supricom.com.ve", nombre: "Lino" },
+  { email: "webmaster02@supricom.com.ve", nombre: "Riccardo" },
+  { email: "dmedina@supricom.com.ve", nombre: "Dario" },
+];
 
 export type Tono = "verde" | "rojo" | "ambar" | "azul" | "gris";
 
@@ -32,14 +43,23 @@ export const PRIORIDADES: Record<Prioridad, { etiqueta: string; ayuda: string; t
   baja: { etiqueta: "Baja", ayuda: "Puede esperar", tono: "gris", nivel: 3 },
 };
 
-export type TipoTicket = "falla" | "datos" | "acceso" | "mejora" | "duda";
-export const TIPOS: Record<TipoTicket, string> = {
-  falla: "Algo no funciona",
-  datos: "Un dato está mal",
-  acceso: "Acceso o permisos",
-  mejora: "Mejora o función nueva",
-  duda: "Duda de cómo usarlo",
+export type TipoTicket = "falla" | "mejora" | "implementacion";
+export const TIPOS: Record<TipoTicket, { etiqueta: string; ayuda: string }> = {
+  falla: { etiqueta: "Falla", ayuda: "Algo no funciona o un dato sale mal" },
+  mejora: { etiqueta: "Mejora", ayuda: "Algo que ya existe y se puede hacer mejor" },
+  implementacion: { etiqueta: "Implementación", ayuda: "Una función o sección nueva" },
 };
+/** Los tickets de antes tenían más tipos: se leen como uno de los tres. */
+const TIPOS_ANTERIORES: Record<string, TipoTicket> = { datos: "falla", acceso: "falla", duda: "mejora" };
+export const tipoVigente = (t: unknown): TipoTicket =>
+  typeof t === "string" && Object.prototype.hasOwnProperty.call(TIPOS, t)
+    ? (t as TipoTicket)
+    : Object.prototype.hasOwnProperty.call(TIPOS_ANTERIORES, String(t))
+      ? TIPOS_ANTERIORES[String(t)]
+      : "falla";
+
+/** De dónde salió la prioridad que tiene. */
+export type OrigenPrioridad = "reglas" | "ia" | "manual";
 
 export type EstadoTicket = "nuevo" | "en_proceso" | "esperando" | "resuelto" | "no_procede" | "retirado";
 export const ESTADOS: Record<EstadoTicket, { etiqueta: string; tono: Tono }> = {
@@ -74,8 +94,11 @@ export type Ticket = {
   /** Sección del panel, "Área · Nombre" ("" = todo el panel u otra). */
   seccion: string;
   prioridad: Prioridad;
-  /** La que eligió quien lo abrió; Gabriel puede haber puesto otra. */
+  /** Cuánto le afecta, según quien lo abrió (la prioridad la decide la IA o Gabriel). */
   prioridad_pedida: Prioridad;
+  /** Por qué tiene esa prioridad, en una frase. */
+  prioridad_motivo: string;
+  prioridad_origen: OrigenPrioridad;
   estado: EstadoTicket;
   /** Puesto en la cola, desde 1. 0 = cerrado. */
   posicion: number;
@@ -122,26 +145,132 @@ export const EXTENSIONES_ADJUNTO: Record<string, string> = {
 /* ------------------------------------------------------------- permisos */
 
 export type PermisosTicket = {
-  /** Mueve la cola y cambia prioridades. */
+  /** Mueve la cola y cambia prioridades (Gabriel). */
   ordena: boolean;
-  /** Es del equipo de soporte. */
+  /** Es desarrollador del panel: atiende los tickets. */
   atiende: boolean;
-  /** Cambia estados y asigna (soporte y quien ordena). */
+  /** Cambia estados y asigna (desarrolladores y quien ordena). */
   gestiona: boolean;
-  /** Ve los tickets de todos. */
+  /** Ve el tablero con los tickets de todos (desarrolladores y Gabriel). */
   veTodo: boolean;
-  /** Elige quién es del equipo de soporte. */
-  configura: boolean;
 };
 
 const normCorreo = (c: unknown) => String(c ?? "").toLowerCase().trim();
-
-export function permisosDe(correo: unknown, rol: unknown, equipo: string[]): PermisosTicket {
+export const esDesarrollador = (correo: unknown) => {
   const c = normCorreo(correo);
-  const esSuper = String(rol ?? "").toLowerCase().trim() === "superadmin";
+  return !!c && DESARROLLADORES.some((d) => d.email === c);
+};
+
+export function permisosDe(correo: unknown): PermisosTicket {
+  const c = normCorreo(correo);
   const ordena = !!c && ORDENAN_COLA.includes(c);
-  const atiende = !!c && equipo.includes(c);
-  return { ordena, atiende, gestiona: ordena || atiende, veTodo: ordena || atiende || esSuper, configura: ordena || esSuper };
+  const atiende = esDesarrollador(c);
+  return { ordena, atiende, gestiona: ordena || atiende, veTodo: ordena || atiende };
+}
+
+/* ------------------------------------------------------------- departamentos */
+
+export type Departamento =
+  | "direccion"
+  | "ventas"
+  | "finanzas"
+  | "almacen"
+  | "compras"
+  | "marketing"
+  | "rma"
+  | "talento"
+  | "bi"
+  | "tecnologia"
+  | "otro";
+
+export const DEPARTAMENTOS: Record<Departamento, string> = {
+  direccion: "Dirección",
+  ventas: "Ventas",
+  finanzas: "Administración y Cobranza",
+  almacen: "Almacén y Logística",
+  compras: "Compras",
+  marketing: "Marketing y Diseño",
+  rma: "Servicio técnico",
+  talento: "Talento y Procesos",
+  bi: "Inteligencia de Negocio",
+  tecnologia: "Tecnología",
+  otro: "Otro departamento",
+};
+
+const ROL_DEPARTAMENTO: Record<string, Departamento> = {
+  superadmin: "direccion",
+  audit: "direccion",
+  seller: "ventas",
+  "gerencia de ventas": "ventas",
+  "asistente de ventas": "ventas",
+  "gerente de marca": "ventas",
+  "cuentas por cobrar": "finanzas",
+  "administración": "finanzas",
+  administracion: "finanzas",
+  almacen: "almacen",
+  "almacén": "almacen",
+  seguridad: "almacen",
+  "gerente de operaciones": "almacen",
+  compras: "compras",
+  adminleads: "marketing",
+  marketing: "marketing",
+  marketingmanagement: "marketing",
+  "diseñador": "marketing",
+  "marketing y contenido": "marketing",
+  "marketing y electrodomesticos": "marketing",
+  rma: "rma",
+  "recursos humanos": "talento",
+  procesos: "talento",
+  "inteligencia de negocio": "bi",
+  it: "tecnologia",
+  programmers: "tecnologia",
+};
+
+/** El departamento desde el que se abrió el ticket, por el rol de quien lo abrió. */
+export const departamentoDe = (rol: unknown): Departamento => {
+  const r = String(rol ?? "").toLowerCase().trim();
+  return Object.prototype.hasOwnProperty.call(ROL_DEPARTAMENTO, r) ? ROL_DEPARTAMENTO[r] : "otro";
+};
+
+/* ------------------------------------------------------------- prioridad por reglas */
+
+const NIVELES: Prioridad[] = ["critica", "alta", "media", "baja"];
+const subir = (p: Prioridad, n = 1) => NIVELES[Math.max(0, NIVELES.indexOf(p) - n)];
+const bajar = (p: Prioridad, n = 1) => NIVELES[Math.min(3, NIVELES.indexOf(p) + n)];
+const sinAcentos = (s: string) => s.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+
+/** Palabras que dicen que una falla para la operación o toca dinero. */
+const BLOQUEA = /\b(no (puedo|deja|carga|abre|entra|guarda|sale)|bloquead|caid|pantalla en blanco|error 500|nadie puede|todos los usuarios)/;
+const DINERO = /\b(factur|cobr|pago|pagos|despach|odoo|inventario|precio|nota de credito|cliente)/;
+
+/**
+ * La prioridad que se le pone al ticket apenas entra, y la de respaldo si la IA
+ * no responde. Una falla es tan urgente como dice quien la sufre (y una más si
+ * bloquea o toca dinero); una mejora nunca es crítica y baja un nivel; una
+ * implementación es media si le afecta mucho y si no baja.
+ */
+export function prioridadPorReglas(t: { tipo: TipoTicket; prioridad_pedida: Prioridad; titulo: string; descripcion: string }): {
+  prioridad: Prioridad;
+  motivo: string;
+} {
+  const texto = sinAcentos(`${t.titulo} ${t.descripcion}`);
+  const pedida = t.prioridad_pedida;
+  if (t.tipo === "falla") {
+    const bloquea = BLOQUEA.test(texto);
+    const dinero = DINERO.test(texto);
+    const p = bloquea && (dinero || pedida !== "baja") ? subir(pedida) : pedida;
+    const motivo = bloquea
+      ? `Falla que no deja trabajar${dinero ? " y toca la operación (ventas, cobros, inventario u Odoo)" : ""}.`
+      : `Falla; quien la reporta dice: «${PRIORIDADES[pedida].ayuda.toLowerCase()}».`;
+    return { prioridad: p, motivo };
+  }
+  if (t.tipo === "mejora") {
+    return { prioridad: pedida === "critica" ? "alta" : bajar(pedida), motivo: "Mejora de algo que ya funciona: va después de las fallas." };
+  }
+  return {
+    prioridad: pedida === "critica" || pedida === "alta" ? "media" : "baja",
+    motivo: "Implementación nueva: se planifica después de las fallas y mejoras urgentes.",
+  };
 }
 
 /* ------------------------------------------------------------- la cola */
@@ -212,7 +341,7 @@ export type NuevoTicket = Pick<Ticket, "titulo" | "descripcion" | "tipo" | "secc
 export function validarTicket(b: any): { ticket: NuevoTicket } | { error: string } {
   const titulo = texto(b?.titulo, 160);
   if (titulo.length < 5) return { error: "Escribe en pocas palabras qué pasa." };
-  if (!es(b?.tipo, TIPOS)) return { error: "Elige qué necesitas." };
+  if (!es(b?.tipo, TIPOS)) return { error: "Elige si es una falla, una mejora o una implementación." };
   if (!es(b?.prioridad, PRIORIDADES)) return { error: "Elige cuánto te afecta." };
   const descripcion = texto(b?.descripcion, 6000);
   if (descripcion.length < 10) return { error: "Cuéntanos con más detalle qué pasa o qué necesitas." };
