@@ -4,7 +4,7 @@ import { connectSocket } from "@/lib/socket-client";
 import { useAuthStore } from "@/lib/stores/auth.store";
 import { EXTENSIONES_ADJUNTO, MAX_ADJUNTO } from "@/lib/tickets/tipos";
 import { ImagePlus, X } from "lucide-react";
-import { useEffect, useRef, type ClipboardEvent } from "react";
+import { useEffect, useRef, type ClipboardEvent, type ReactNode } from "react";
 
 export async function enviar(url: string, method: string, cuerpo: object | FormData) {
   const esForm = cuerpo instanceof FormData;
@@ -16,6 +16,50 @@ export async function enviar(url: string, method: string, cuerpo: object | FormD
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j?.error || "No se pudo guardar");
   return j;
+}
+
+/* ------------------------------------------------- estilo oscuro de los modales */
+
+/** Campo de texto y etiqueta sobre el fondo oscuro de los modales de tickets. */
+export const campoOscuro =
+  "w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm text-white placeholder:text-slate-500 transition focus:border-indigo-400/70 focus:bg-white/10 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:opacity-60";
+export const etiquetaOscura = "text-[11px] font-semibold uppercase tracking-wider text-slate-400";
+/** Botones: el principal (degradado), el secundario (vidrio) y el elegido (blanco). */
+export const botonPrimario =
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-fuchsia-500 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-indigo-900/40 transition hover:from-indigo-400 hover:to-fuchsia-400 disabled:opacity-50";
+export const botonSecundario =
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-white/5 px-3.5 py-2 text-sm font-semibold text-slate-200 ring-1 ring-white/15 transition hover:bg-white/10 hover:text-white disabled:opacity-50";
+export const botonElegido =
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-white px-3.5 py-2 text-sm font-semibold text-slate-900 ring-1 ring-white transition disabled:opacity-50";
+/** Clases del DialogContent oscuro (con `showCloseButton={false}` y <FondoOscuro/> adentro). */
+export const dialogoOscuro = "overflow-hidden border-white/10 bg-slate-950 p-0 text-white shadow-2xl shadow-indigo-950/50 sm:rounded-3xl";
+
+/** Pastillas de estado y prioridad sobre fondo oscuro, por tono. */
+export const TONO_OSCURO: Record<string, string> = {
+  rojo: "bg-red-500/15 text-red-200 ring-red-400/30",
+  ambar: "bg-amber-500/15 text-amber-200 ring-amber-400/30",
+  azul: "bg-sky-500/15 text-sky-200 ring-sky-400/30",
+  verde: "bg-emerald-500/15 text-emerald-200 ring-emerald-400/30",
+  gris: "bg-white/10 text-slate-300 ring-white/15",
+};
+export function PastillaOscura({ tono, children }: { tono: string; children: ReactNode }) {
+  return <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold ring-1 ${TONO_OSCURO[tono] ?? TONO_OSCURO.gris}`}>{children}</span>;
+}
+
+/**
+ * El fondo de los modales: degradado, puntos y dos manchas de color, en su propia
+ * capa recortada (si las manchas se salieran del recuadro, el modal se correría al
+ * enfocar un botón).
+ */
+export function FondoOscuro() {
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
+      <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950" />
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgba(255,255,255,.08)_1px,transparent_0)] [background-size:14px_14px]" />
+      <div className="absolute -left-20 -top-20 h-64 w-64 rounded-full bg-indigo-500/30 blur-3xl" />
+      <div className="absolute -bottom-24 right-0 h-64 w-64 rounded-full bg-fuchsia-500/20 blur-3xl" />
+    </div>
+  );
 }
 
 export const fechaHora = (f: string | null) =>
