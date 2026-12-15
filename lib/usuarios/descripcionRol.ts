@@ -53,6 +53,7 @@ export const SECCIONES: Record<string, Seccion> = {
   actividad: { area: "General", nombre: "Actividades", detalle: "sus tareas y actividades del día" },
   users: { area: "General", nombre: "Usuarios", detalle: "dar, cambiar o quitar el rol de cada persona en el panel" },
   agenteia: { area: "General", nombre: "Agente IA", detalle: "hacerle preguntas en lenguaje natural sobre los datos de Odoo y del panel" },
+  tickets: { area: "General", nombre: "Tickets de soporte", detalle: "reportar una falla o pedir una mejora del panel y seguir su avance" },
   politicas: { area: "General", nombre: "Políticas y Acuerdos", detalle: "leer las políticas, acuerdos y circulares de la empresa y marcarlas como leídas" },
   solicitudes_personal: { area: "General", nombre: "Solicitudes de personal", detalle: "pedir un colaborador nuevo para su área y seguir la búsqueda" },
   stoplight_reports: { area: "General", nombre: "Stoplight", detalle: "el semáforo de indicadores semanales contra sus metas" },
@@ -258,7 +259,8 @@ export function describirRol(nombreRol: string | null | undefined): DescripcionR
 
   const porArea = new Map<Area, { nombre: string; detalle: string }[]>();
   const vistos = new Set<string>();
-  for (const id of rolePermissions[rol].sections) {
+  // Los tickets de soporte los tiene todo el mundo: el menú los agrega sin pasar por rolePermissions.
+  for (const id of [...rolePermissions[rol].sections, "tickets"]) {
     // El inventario físico, mientras se desarrolla, no lo ve nadie del rol.
     if (id.startsWith("inventario_fisico") && seccionEnDesarrollo()) continue;
     const s = SECCIONES[id];
