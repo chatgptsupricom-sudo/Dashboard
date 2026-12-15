@@ -375,8 +375,8 @@ export function Sidebar({
     { id: "bi_dias_promedio", label: "Días promedio", icon: Timer, slug: "/dias-promedio" },
     // Productos en camino y si ya se vendieron en la sede (lib/inteligencia-negocio/porLlegar.ts).
     { id: "bi_por_llegar", label: "Por llegar", icon: Truck, slug: "/por-llegar" },
-    // Precios de la competencia ordenados y comparados con Supricom (lib/inteligencia-negocio/precios).
-    { id: "bi_precios", label: "Inteligencia de precios", icon: DollarSign, slug: "/precios" },
+    // Tablero de Inteligencia Comercial (lib/inteligencia-negocio/comercial); antes, Inteligencia de precios.
+    { id: "bi_precios", label: "Inteligencia comercial", icon: DollarSign, slug: "/precios" },
     // El Dashboard de Productos de AdminLeads (rotación de SKUs), para BI fuera del desplegable Leads.
     { id: "bi_rotacion_productos", label: "Rotación productos", icon: Boxes, slug: "/adminleads/dashboard", absoluteHref: true },
     { id: "agenteia", label: t("agente_ia"), icon: BrainCircuit, slug: "/agenteia" },
@@ -2286,7 +2286,7 @@ export function Sidebar({
                           items: [
                             { label: "Días promedio", slug: "dias-promedio" },
                             { label: "Por llegar", slug: "por-llegar" },
-                            { label: "Inteligencia de precios", slug: "precios" },
+                            { label: "Inteligencia comercial", slug: "precios" },
                           ],
                         },
                         {
