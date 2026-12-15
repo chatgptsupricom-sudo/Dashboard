@@ -5,9 +5,15 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { PRIORIDADES, TIPOS, validarTicket, type Prioridad, type TipoTicket } from "@/lib/tickets/tipos";
 import { describirRol } from "@/lib/usuarios/descripcionRol";
-import { Loader2 } from "lucide-react";
+import { Bug, Loader2, Rocket, Wand2, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { archivosPegados, CampoArchivos, enviar, subirArchivos } from "./comunes";
+
+const ICONO_TIPO: Record<TipoTicket, { icono: LucideIcon; activo: string }> = {
+  falla: { icono: Bug, activo: "border-red-500 bg-red-50 ring-red-500 text-red-700" },
+  mejora: { icono: Wand2, activo: "border-amber-500 bg-amber-50 ring-amber-500 text-amber-700" },
+  implementacion: { icono: Rocket, activo: "border-violet-500 bg-violet-50 ring-violet-500 text-violet-700" },
+};
 
 const VACIO = { titulo: "", descripcion: "", tipo: "falla" as TipoTicket, seccion: "", prioridad: "" as Prioridad | "" };
 
@@ -66,22 +72,40 @@ export function FormTicket({
         }}
       >
         <DialogHeader>
-          <DialogTitle>Nuevo ticket</DialogTitle>
-          <DialogDescription>Para fallas, dudas o mejoras del panel. Mientras más claro, más rápido se resuelve.</DialogDescription>
+          <DialogTitle>Reportar al equipo del panel</DialogTitle>
+          <DialogDescription>
+            Le llega a los desarrolladores del panel, que lo priorizan. Mientras más claro, más rápido se resuelve.
+          </DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block space-y-1">
-            <span className="text-xs font-semibold text-slate-600">¿Qué necesitas?</span>
-            <select className={inputCls} value={f.tipo} onChange={(e) => set("tipo", e.target.value as TipoTicket)}>
-              {(Object.keys(TIPOS) as TipoTicket[]).map((t) => (
-                <option key={t} value={t}>
-                  {TIPOS[t]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="block space-y-1">
+          <fieldset className="space-y-1 sm:col-span-2">
+            <legend className="text-xs font-semibold text-slate-600">¿Qué es?</legend>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {(Object.keys(TIPOS) as TipoTicket[]).map((t) => {
+                const { icono: Icono, activo } = ICONO_TIPO[t];
+                const elegido = f.tipo === t;
+                return (
+                  <button
+                    key={t}
+                    type="button"
+                    aria-pressed={elegido}
+                    onClick={() => set("tipo", t)}
+                    className={`flex items-start gap-3 rounded-xl border px-3 py-3 text-left transition ${
+                      elegido ? `${activo} ring-1` : "border-slate-200 bg-white text-slate-500 hover:bg-slate-50"
+                    }`}
+                  >
+                    <Icono className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+                    <span>
+                      <span className="block text-sm font-bold text-slate-900">{TIPOS[t].etiqueta}</span>
+                      <span className="block text-xs text-slate-500">{TIPOS[t].ayuda}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+          <label className="block space-y-1 sm:col-span-2">
             <span className="text-xs font-semibold text-slate-600">¿En qué sección del panel?</span>
             <select className={inputCls} value={f.seccion} onChange={(e) => set("seccion", e.target.value)}>
               <option value="">Todo el panel u otra</option>
@@ -132,7 +156,6 @@ export function FormTicket({
                   }`}
                 >
                   <span className="font-semibold text-slate-800">{PRIORIDADES[p].ayuda}</span>
-                  <span className="block text-xs text-slate-500">Prioridad {PRIORIDADES[p].etiqueta.toLowerCase()}</span>
                 </button>
               ))}
             </div>

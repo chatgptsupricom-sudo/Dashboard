@@ -59,14 +59,45 @@ assert.deepStrictEqual(t.moverEnCola([1, 2, 3], 2, 2), [1, 2, 3]);
 assert.strictEqual(t.moverEnCola([1, 2, 3], 9, 1), null);
 assert.strictEqual(t.moverEnCola([1, 2, 3], 1, 9), null);
 
-// Solo Gabriel ordena; el SuperAdmin ve y configura, pero no ordena ni atiende.
-const equipo = ["soporte@x.com"];
-const gabriel = t.permisosDe(" Gabriel.Camacho@supricom.com ", "superAdmin", equipo);
-assert.deepStrictEqual(gabriel, { ordena: true, atiende: false, gestiona: true, veTodo: true, configura: true });
-assert.deepStrictEqual(t.permisosDe("otro@x.com", "superAdmin", equipo), { ordena: false, atiende: false, gestiona: false, veTodo: true, configura: true });
-assert.deepStrictEqual(t.permisosDe("soporte@x.com", "compras", equipo), { ordena: false, atiende: true, gestiona: true, veTodo: true, configura: false });
-assert.deepStrictEqual(t.permisosDe("v@x.com", "seller", equipo), { ordena: false, atiende: false, gestiona: false, veTodo: false, configura: false });
-assert.strictEqual(t.permisosDe("", "seller", [""]).atiende, false);
+// Solo Gabriel ordena; los desarrolladores atienden; nadie más ve el tablero (tampoco el SuperAdmin).
+const gabriel = t.permisosDe(" Gabriel.Camacho@supricom.com ");
+assert.deepStrictEqual(gabriel, { ordena: true, atiende: false, gestiona: true, veTodo: true });
+for (const dev of ["lino@supricom.com.ve", "WEBMASTER02@supricom.com.ve", "dmedina@supricom.com.ve"]) {
+  assert.deepStrictEqual(t.permisosDe(dev), { ordena: false, atiende: true, gestiona: true, veTodo: true }, dev);
+}
+assert.deepStrictEqual(t.permisosDe("otro@x.com"), { ordena: false, atiende: false, gestiona: false, veTodo: false });
+assert.strictEqual(t.permisosDe("").veTodo, false);
+assert.strictEqual(t.DESARROLLADORES.length, 3);
+
+// Tipos: los tres de ahora y los de antes leídos como uno de ellos.
+assert.deepStrictEqual(Object.keys(t.TIPOS), ["falla", "mejora", "implementacion"]);
+assert.strictEqual(t.tipoVigente("mejora"), "mejora");
+assert.strictEqual(t.tipoVigente("datos"), "falla");
+assert.strictEqual(t.tipoVigente("duda"), "mejora");
+assert.strictEqual(t.tipoVigente("toString"), "falla");
+
+// Departamento por rol, sin importar mayúsculas.
+assert.strictEqual(t.departamentoDe("Gerencia De Ventas"), "ventas");
+assert.strictEqual(t.departamentoDe("cuentas por cobrar"), "finanzas");
+assert.strictEqual(t.departamentoDe("superAdmin"), "direccion");
+assert.strictEqual(t.departamentoDe("diseñador"), "marketing");
+assert.strictEqual(t.departamentoDe("rol nuevo"), "otro");
+assert.strictEqual(t.departamentoDe(null), "otro");
+assert.strictEqual(t.departamentoDe("constructor"), "otro");
+
+// Prioridad por reglas (la de entrada y la de respaldo de la IA).
+const r = (tipo, prioridad_pedida, titulo, descripcion = "") => t.prioridadPorReglas({ tipo, prioridad_pedida, titulo, descripcion }).prioridad;
+assert.strictEqual(r("falla", "alta", "No puedo facturar en Odoo"), "critica");
+assert.strictEqual(r("falla", "media", "El color del botón"), "media");
+assert.strictEqual(r("falla", "critica", "No carga nada"), "critica");
+assert.strictEqual(r("falla", "baja", "No abre el reporte de visitas"), "baja");
+assert.strictEqual(r("falla", "baja", "No deja guardar el pago del cliente"), "media");
+assert.strictEqual(r("mejora", "critica", "Agregar filtro"), "alta");
+assert.strictEqual(r("mejora", "media", "Agregar filtro"), "baja");
+assert.strictEqual(r("implementacion", "critica", "Sección nueva"), "media");
+assert.strictEqual(r("implementacion", "media", "Sección nueva"), "baja");
+for (const tipo of Object.keys(t.TIPOS))
+  for (const p of P) assert.ok(t.prioridadPorReglas({ tipo, prioridad_pedida: p, titulo: "x", descripcion: "" }).motivo);
 
 // Validación.
 const bien = { titulo: "No abre el reporte", descripcion: "Sale una pantalla en blanco", tipo: "falla", prioridad: "alta", seccion: "Ventas · Cuota" };
@@ -89,7 +120,7 @@ assert.strictEqual(t.promedioResolucion([]), null);
 const tablas = (s) =>
   [...s.matchAll(/CREATE TABLE IF NOT EXISTS (?:supricom_panel\.)?(\w+) \(([\s\S]*?)\) ENGINE/g)].map((x) => [x[1], x[2].replace(/\s+/g, " ").trim()]);
 const deDatos = tablas(leer("lib/tickets/datos.ts"));
-assert.strictEqual(deDatos.length, 4);
+assert.strictEqual(deDatos.length, 3);
 assert.deepStrictEqual(tablas(leer("sql/tickets_panel.sql")), deDatos, "sql/tickets_panel.sql no es igual a datos.ts");
 
 console.log("check-tickets: ok");

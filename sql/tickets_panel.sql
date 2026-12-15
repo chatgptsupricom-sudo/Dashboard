@@ -11,6 +11,8 @@ CREATE TABLE IF NOT EXISTS supricom_panel.tickets_panel (
   seccion VARCHAR(160) NOT NULL DEFAULT '',
   prioridad VARCHAR(10) NOT NULL,
   prioridad_pedida VARCHAR(10) NOT NULL,
+  prioridad_motivo VARCHAR(400) NOT NULL DEFAULT '',
+  prioridad_origen VARCHAR(10) NOT NULL DEFAULT 'reglas',
   estado VARCHAR(20) NOT NULL DEFAULT 'nuevo',
   posicion INT NOT NULL DEFAULT 0,
   solicitante_email VARCHAR(190) NOT NULL,
@@ -24,6 +26,7 @@ CREATE TABLE IF NOT EXISTS supricom_panel.tickets_panel (
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   actualizado_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
   cerrado_at TIMESTAMP NULL DEFAULT NULL,
+  aviso_enviado_at DATETIME NULL DEFAULT NULL,
   KEY idx_estado (estado, posicion),
   KEY idx_solicitante (solicitante_email)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
@@ -52,10 +55,13 @@ CREATE TABLE IF NOT EXISTS supricom_panel.tickets_adjuntos (
   KEY idx_ticket (ticket_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
-CREATE TABLE IF NOT EXISTS supricom_panel.tickets_equipo (
-  email VARCHAR(190) NOT NULL PRIMARY KEY,
-  agregado_por VARCHAR(190) NOT NULL DEFAULT '',
-  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+-- Si la tabla ya existía, las columnas nuevas (dic-2026) las agrega sola la
+-- primera lectura. A mano: verificar con SHOW COLUMNS y, si faltan,
+-- ALTER TABLE supricom_panel.tickets_panel
+--   ADD COLUMN prioridad_motivo VARCHAR(400) NOT NULL DEFAULT '' AFTER prioridad_pedida,
+--   ADD COLUMN prioridad_origen VARCHAR(10) NOT NULL DEFAULT 'reglas' AFTER prioridad_motivo,
+--   ADD COLUMN aviso_enviado_at DATETIME NULL DEFAULT NULL AFTER cerrado_at;
+-- SHOW COLUMNS FROM supricom_panel.tickets_panel;
+-- (La tabla tickets_equipo de antes quedó sin uso.)
 
 SHOW TABLES FROM supricom_panel LIKE 'tickets%';
