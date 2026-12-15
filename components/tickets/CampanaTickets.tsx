@@ -6,7 +6,7 @@ import { connectSocket } from "@/lib/socket-client";
 import { useAuthStore } from "@/lib/stores/auth.store";
 import { DEPARTAMENTOS, departamentoDe, duracion, permisosDe, PRIORIDADES, TIPOS, type Ticket } from "@/lib/tickets/tipos";
 import { motion, useAnimationControls } from "framer-motion";
-import { ArrowRight, Code2 } from "lucide-react";
+import { ArrowRight, Code2, Hand } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -15,9 +15,12 @@ import { TEMA_PRIORIDAD, TEMA_TIPO, TEMAS } from "./temas";
 /**
  * Tickets del panel en el header, solo para los desarrolladores y Gabriel
  * (permisosDe().veTodo): el contador de lo que no han visto, un aviso al
- * llegar un ticket nuevo y la lista de los últimos. Los demás reportan desde
- * el ítem anclado del menú.
+ * llegar un ticket nuevo o cuando Riccardo te asigna uno, la lista de los
+ * últimos y los que tienes tomados. Los demás reportan desde el ítem anclado
+ * del menú.
  */
+type Asignado = { id: number; titulo: string; prioridad: Ticket["prioridad"]; por: string | null };
+
 export function CampanaTickets() {
   const { user } = useAuthStore();
   const { toast } = useToast();
@@ -28,6 +31,8 @@ export function CampanaTickets() {
 
   const [sinVer, setSinVer] = useState(0);
   const [novedades, setNovedades] = useState<Ticket[]>([]);
+  const [asignados, setAsignados] = useState<Asignado[]>([]);
+  const misPrevios = useRef<Set<number> | null>(null);
   const [abierto, setAbierto] = useState(false);
   const vistos = useRef<Set<number> | null>(null);
   const icono = useAnimationControls();
@@ -40,13 +45,28 @@ export function CampanaTickets() {
       const lista: Ticket[] = Array.isArray(j.novedades) ? j.novedades : [];
       setSinVer(Number(j.sinVer) || 0);
       setNovedades(lista);
+      const mios: Asignado[] = Array.isArray(j.asignados) ? j.asignados : [];
+      setAsignados(mios);
+      const sacudir = () => icono.start({ rotate: [0, -18, 16, -12, 8, -4, 0], scale: [1, 1.15, 1], transition: { duration: 0.9 } });
+      // Lo que alguien más (Riccardo) le pasó a esta persona desde la última vez.
+      const misAntes = misPrevios.current;
+      misPrevios.current = new Set(mios.map((t) => t.id));
+      const meDieron = misAntes ? mios.filter((t) => !misAntes.has(t.id) && t.por) : [];
+      if (meDieron.length) {
+        sacudir();
+        const t = meDieron[0];
+        toast({
+          title: `${t.por} te asignó un ticket`,
+          description: `#${t.id} · ${t.titulo}${meDieron.length > 1 ? ` (y ${meDieron.length - 1} más)` : ""}`,
+        });
+      }
       // El primer resultado es lo que ya había; después, cada ticket nuevo avisa.
       const antes = vistos.current;
       vistos.current = new Set(lista.map((t) => t.id));
       if (!antes) return;
       const llegados = lista.filter((t) => !antes.has(t.id) && t.estado === "nuevo");
       if (!llegados.length) return;
-      icono.start({ rotate: [0, -18, 16, -12, 8, -4, 0], scale: [1, 1.15, 1], transition: { duration: 0.9 } });
+      sacudir();
       const t = llegados[0];
       toast({
         title: `Ticket nuevo · ${DEPARTAMENTOS[departamentoDe(t.solicitante_rol)]}`,
@@ -105,6 +125,30 @@ export function CampanaTickets() {
           <p className="text-sm font-bold">Tickets del panel</p>
           <p className="text-xs text-slate-300">{novedades.length ? "Con algo que el equipo no ha visto" : "Nada nuevo por ahora"}</p>
         </div>
+        {asignados.length > 0 && (
+          <div className="border-b border-slate-100 bg-blue-50/60 px-4 py-2.5">
+            <p className="mb-1.5 flex items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-blue-700">
+              <Hand className="h-3.5 w-3.5" aria-hidden /> Lo que estás haciendo ({asignados.length})
+            </p>
+            <ul className="space-y-1">
+              {asignados.slice(0, 5).map((t) => (
+                <li key={t.id}>
+                  <Link
+                    href={`/${locale}/tickets?ticket=${t.id}`}
+                    onClick={() => setAbierto(false)}
+                    className="flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm hover:bg-white"
+                  >
+                    <span className={`h-2 w-2 shrink-0 rounded-full ${TEMA_PRIORIDAD[t.prioridad]?.punto ?? "bg-slate-400"}`} aria-hidden />
+                    <span className="min-w-0 flex-1 truncate text-slate-800">
+                      #{t.id} {t.titulo}
+                    </span>
+                    {t.por && <span className="shrink-0 text-[11px] text-slate-500">de {t.por.split(" ")[0]}</span>}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {novedades.length > 0 && (
           <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
             {novedades.map((t) => {

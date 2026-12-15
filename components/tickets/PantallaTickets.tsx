@@ -362,7 +362,17 @@ export default function PantallaTickets() {
         </div>
       )}
 
-      {actual === "tablero" && <TableroTickets abiertos={listaCola} cerrados={listaRecientes} miEmail={miEmail} onAbrir={setDetalle} />}
+      {actual === "tablero" && (
+        <TableroTickets
+          abiertos={listaCola}
+          cerrados={listaRecientes}
+          miEmail={miEmail}
+          permisos={p}
+          equipo={d.equipo ?? []}
+          onAbrir={setDetalle}
+          onAccion={guardar}
+        />
+      )}
 
       {actual === "cola" &&
         (listaCola.length ? (

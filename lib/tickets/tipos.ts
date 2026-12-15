@@ -32,6 +32,12 @@ export const DESARROLLADORES: { email: string; nombre: string }[] = [
   { email: "dmedina@supricom.com.ve", nombre: "Dario" },
 ];
 
+/**
+ * Quienes le asignan un ticket a otra persona del equipo (Riccardo). Los demás
+ * desarrolladores solo lo toman para sí. Gabriel (ORDENAN_COLA) también asigna.
+ */
+export const ASIGNAN = ["webmaster02@supricom.com.ve"];
+
 export type Tono = "verde" | "rojo" | "ambar" | "azul" | "gris";
 
 export type Prioridad = "critica" | "alta" | "media" | "baja";
@@ -149,8 +155,10 @@ export type PermisosTicket = {
   ordena: boolean;
   /** Es desarrollador del panel: atiende los tickets. */
   atiende: boolean;
-  /** Cambia estados y asigna (desarrolladores y quien ordena). */
+  /** Cambia estados (desarrolladores y quien ordena). */
   gestiona: boolean;
+  /** Le asigna un ticket a otra persona del equipo (Riccardo y quien ordena). */
+  asigna: boolean;
   /** Ve el tablero con los tickets de todos (desarrolladores y Gabriel). */
   veTodo: boolean;
 };
@@ -165,7 +173,34 @@ export function permisosDe(correo: unknown): PermisosTicket {
   const c = normCorreo(correo);
   const ordena = !!c && ORDENAN_COLA.includes(c);
   const atiende = esDesarrollador(c);
-  return { ordena, atiende, gestiona: ordena || atiende, veTodo: ordena || atiende };
+  const asigna = ordena || (!!c && ASIGNAN.includes(c));
+  return { ordena, atiende, gestiona: ordena || atiende, asigna, veTodo: ordena || atiende };
+}
+
+type QuienLoTiene = { asignado_email: string | null; asignado_nombre: string | null };
+
+/**
+ * Si `miCorreo` puede poner el ticket en manos de `destino`. Tomarlo (destino =
+ * uno mismo) lo hace cualquier desarrollador, pero solo si nadie lo tiene: así
+ * nadie le quita la tarea a otro. Dárselo a otra persona, o quitárselo a quien
+ * lo tiene, solo quien asigna (Riccardo). Devuelve el error o null.
+ */
+export function errorAsignar(p: PermisosTicket, miCorreo: string, t: QuienLoTiene, destino: string): string | null {
+  const yo = normCorreo(miCorreo);
+  const a = normCorreo(destino);
+  if (!a) return "Elige a alguien del equipo.";
+  if (a === normCorreo(t.asignado_email)) return a === yo ? "Ya lo tienes tú." : `Ya lo tiene ${t.asignado_nombre || a}.`;
+  if (a !== yo) return p.asigna ? null : "Solo Riccardo le asigna tickets a otra persona.";
+  if (!p.atiende && !p.asigna) return "Solo el equipo del panel toma tickets.";
+  if (t.asignado_email && !p.asigna) return `Ya lo está haciendo ${t.asignado_nombre || t.asignado_email}. Pídele a Riccardo que te lo pase.`;
+  return null;
+}
+
+/** Soltar un ticket (vuelve a «Sin atender»): quien lo tiene o quien asigna. */
+export function errorSoltar(p: PermisosTicket, miCorreo: string, t: QuienLoTiene): string | null {
+  if (!t.asignado_email) return "Nadie lo tiene todavía.";
+  if (normCorreo(t.asignado_email) === normCorreo(miCorreo) || p.asigna) return null;
+  return "Solo quien lo tiene o Riccardo pueden soltarlo.";
 }
 
 /* ------------------------------------------------------------- departamentos */

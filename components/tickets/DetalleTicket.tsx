@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SEDES_SELECCION } from "@/lib/seleccion/tipos";
 import {
+  errorAsignar,
+  errorSoltar,
   DEPARTAMENTOS,
   departamentoDe,
   ESTADOS,
@@ -21,13 +23,16 @@ import {
   type Prioridad,
   type Ticket,
 } from "@/lib/tickets/tipos";
-import { FileText, Loader2, Sparkles } from "lucide-react";
+import { FileText, Hand, Loader2, Sparkles, UserPlus, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { archivosPegados, CampoArchivos, enviar, fechaHora, subirArchivos, useTicketsEnVivo } from "./comunes";
+import { iniciales } from "./temas";
 
 const FRASE: Record<string, string> = {
   creado: "abrió el ticket",
-  asignado: "lo asignó a",
+  asignado: "se lo asignó a",
+  tomado: "lo tomó",
+  soltado: "lo soltó",
   en_proceso: "lo puso en proceso",
   esperando: "pidió información",
   resuelto: "lo resolvió",
@@ -214,7 +219,7 @@ export function DetalleTicket({
                 <dd className="text-slate-800">{t.seccion || "Todo el panel u otra"}</dd>
               </div>
               <div>
-                <dt className="text-xs text-slate-500">Lo atiende</dt>
+                <dt className="text-xs text-slate-500">Lo está haciendo</dt>
                 <dd className="text-slate-800">{t.asignado_nombre || "Nadie todavía"}</dd>
               </div>
             </dl>
@@ -265,32 +270,8 @@ export function DetalleTicket({
                     </select>
                   </label>
                 )}
-                <label className="space-y-1">
-                  <span className="block text-xs font-semibold text-slate-600">Lo atiende</span>
-                  <select
-                    className={inputCls}
-                    value={t.asignado_email ?? ""}
-                    disabled={ocupado}
-                    onChange={(e) => accion({ accion: "asignar", email: e.target.value })}
-                  >
-                    {!equipo.some((m) => m.email === t.asignado_email) && (
-                      <option value={t.asignado_email ?? ""} disabled>
-                        {t.asignado_nombre || "Nadie todavía"}
-                      </option>
-                    )}
-                    {equipo.map((m) => (
-                      <option key={m.email} value={m.email}>
-                        {m.nombre}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <QuienLoHace t={t} miEmail={miEmail} permisos={permisos} equipo={equipo} ocupado={ocupado} accion={accion} />
                 <div className="flex flex-wrap gap-2">
-                  {permisos.atiende && t.asignado_email !== miEmail && (
-                    <Button size="sm" disabled={ocupado} onClick={() => accion({ accion: "asignar", email: miEmail })}>
-                      Atenderlo yo
-                    </Button>
-                  )}
                   {estados.map((e) => (
                     <Button
                       key={e}
@@ -315,7 +296,9 @@ export function DetalleTicket({
                     <p className="text-xs text-slate-500">
                       <span className="font-semibold text-slate-700">{e.usuario_nombre}</span>{" "}
                       {e.accion === "comentario" ? (e.interno ? "dejó una nota interna" : "comentó") : FRASE[e.accion] || e.accion}
-                      {!conTexto && e.detalle && e.accion !== "creado" && <span className="text-slate-700"> {e.detalle}</span>} · {fechaHora(e.created_at)}
+                      {!conTexto && e.detalle && e.accion !== "creado" && e.accion !== "tomado" && (
+                        <span className="text-slate-700"> {e.accion === "soltado" ? `(lo tenía ${e.detalle})` : e.detalle}</span>
+                      )} · {fechaHora(e.created_at)}
                     </p>
                     {conTexto && (
                       <p
@@ -390,5 +373,84 @@ export function DetalleTicket({
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Quién está haciendo el ticket y los botones para cambiarlo: «Tomarlo» (cualquier
+ * desarrollador, si nadie lo tiene), «Soltar» (quien lo tiene) y, para quien asigna
+ * (Riccardo), «Asignar a» cada persona del equipo. Las reglas son errorAsignar /
+ * errorSoltar de tipos.ts, las mismas que revisa el servidor.
+ */
+function QuienLoHace({
+  t,
+  miEmail,
+  permisos,
+  equipo,
+  ocupado,
+  accion,
+}: {
+  t: Ticket;
+  miEmail: string;
+  permisos: PermisosTicket;
+  equipo: MiembroEquipo[];
+  ocupado: boolean;
+  accion: (cuerpo: object) => void;
+}) {
+  const mio = !!t.asignado_email && t.asignado_email === miEmail;
+  const puedeTomar = !errorAsignar(permisos, miEmail, t, miEmail);
+  const puedeSoltar = !errorSoltar(permisos, miEmail, t);
+  const otros = permisos.asigna ? equipo.filter((m) => m.email !== miEmail && m.email !== t.asignado_email) : [];
+  return (
+    <div className="w-full space-y-3 rounded-xl bg-slate-50 p-3">
+      <div className="flex flex-wrap items-center gap-3">
+        {t.asignado_nombre ? (
+          <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ${mio ? "bg-blue-600" : "bg-slate-700"}`} aria-hidden>
+            {iniciales(t.asignado_nombre)}
+          </span>
+        ) : (
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-slate-300 text-slate-400" aria-hidden>
+            ?
+          </span>
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="block text-xs font-semibold text-slate-500">Lo está haciendo</span>
+          <span className="block truncate text-sm font-bold text-slate-900">
+            {t.asignado_nombre ? (mio ? `Tú (${t.asignado_nombre})` : t.asignado_nombre) : "Nadie lo ha tomado"}
+          </span>
+        </span>
+        {puedeTomar && (
+          <Button size="sm" disabled={ocupado} onClick={() => accion({ accion: "asignar", email: miEmail })} className="gap-1.5">
+            <Hand className="h-4 w-4" aria-hidden />
+            {t.asignado_email ? "Quitárselo y tomarlo" : "Tomarlo"}
+          </Button>
+        )}
+        {puedeSoltar && (
+          <Button size="sm" variant="outline" disabled={ocupado} onClick={() => accion({ accion: "soltar" })} className="gap-1.5">
+            <Undo2 className="h-4 w-4" aria-hidden />
+            {mio ? "Soltarlo" : "Dejarlo sin asignar"}
+          </Button>
+        )}
+      </div>
+      {otros.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
+          <span className="flex items-center gap-1 text-xs font-semibold text-slate-600">
+            <UserPlus className="h-3.5 w-3.5" aria-hidden /> Asignar a
+          </span>
+          {otros.map((m) => (
+            <button
+              key={m.email}
+              type="button"
+              disabled={ocupado}
+              onClick={() => accion({ accion: "asignar", email: m.email })}
+              className="flex items-center gap-1.5 rounded-full bg-white py-1 pl-1 pr-3 text-xs font-semibold text-slate-700 ring-1 ring-slate-200 transition hover:bg-blue-50 hover:text-blue-700 hover:ring-blue-300 disabled:opacity-50"
+            >
+              <span className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-700 text-[10px] font-bold text-white">{iniciales(m.nombre)}</span>
+              {m.nombre}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
