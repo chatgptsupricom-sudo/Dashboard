@@ -681,14 +681,22 @@ export async function conciliacionSemana(
   const rango = rangoSemana(lunes);
   if (!rango) throw new Error("Semana inválida");
   await ensureTabla();
+  await ensureTablaMovimientos();
   const { rows } = await query(
     // DATE_FORMAT: la columna guarda UTC y asi no depende de la zona del proceso.
-    `SELECT id, order_id, monto, moneda, DATE_FORMAT(fecha_pago, '%Y-%m-%dT%H:%i:%sZ') AS fecha,
-            fecha_estimada, movimiento_id, archivo_nombre, cliente, subido_por, created_at, company_id,
-            DATE_FORMAT(amarrado_el, '%Y-%m-%dT%H:%i:%sZ') AS amarrado_el,
-            DATE_FORMAT(impreso_el, '%Y-%m-%dT%H:%i:%sZ') AS impreso_el, impreso_por
-       FROM binance_comprobantes WHERE fecha_pago BETWEEN ? AND ? AND tipo = ? ORDER BY fecha_pago`,
-    [aMysql(rango.desde), aMysql(rango.hasta), lado],
+    // Un comprobante sin fecha propia amarrado a mano va en la semana de su pago,
+    // no en la que se eligio al subirlo: si no, el pago salia «Sin comprobante» en
+    // su semana (dic-2026, DARTETT 620 subido en la del 09/11 y pagado el 16/11).
+    // Solo se lee asi; la fecha guardada no cambia.
+    `SELECT c.id, c.order_id, c.monto, c.moneda, DATE_FORMAT(c.fecha_pago, '%Y-%m-%dT%H:%i:%sZ') AS fecha,
+            c.fecha_estimada, c.movimiento_id, c.archivo_nombre, c.cliente, c.subido_por, c.created_at, c.company_id,
+            DATE_FORMAT(c.amarrado_el, '%Y-%m-%dT%H:%i:%sZ') AS amarrado_el,
+            DATE_FORMAT(c.impreso_el, '%Y-%m-%dT%H:%i:%sZ') AS impreso_el, c.impreso_por
+       FROM binance_comprobantes c
+       LEFT JOIN binance_movimientos m ON c.fecha_estimada > 0 AND m.id = c.movimiento_id
+      WHERE c.tipo = ? AND (CASE WHEN m.id IS NULL THEN c.fecha_pago ELSE m.fecha END) BETWEEN ? AND ?
+      ORDER BY c.fecha_pago`,
+    [lado, aMysql(rango.desde), aMysql(rango.hasta)],
   );
   const bases: BaseComprobante[] = rows.map((r: any) => ({
     id: r.id,
