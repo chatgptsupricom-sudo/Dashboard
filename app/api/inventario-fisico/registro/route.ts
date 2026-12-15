@@ -98,7 +98,7 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ ok: true, enlace, qr });
       }
       case "armar":
-        await armarGruposJornada(jornada, { num_grupos: body?.num_grupos, confirmar_avisos: body?.confirmar_avisos }, por);
+        await armarGruposJornada(jornada, { num_grupos: body?.num_grupos, confirmar_avisos: body?.confirmar_avisos, modo: body?.modo }, por);
         break;
       case "desarmar":
         await desarmarGrupos(jornada, por);
