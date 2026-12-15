@@ -1,9 +1,11 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as EventoPuntero } from "react";
 import {
   AlertTriangle,
   Copy,
+  GripVertical,
+  Hand,
   Loader2,
   Maximize2,
   Pencil,
@@ -27,6 +29,7 @@ import type { Jornada } from "@/lib/inventario-fisico/datos";
 import type { EstadoRegistro, PersonaVista } from "@/lib/inventario-fisico/registro";
 import { ETIQUETA_ROL, MAX_GRUPOS, MAX_PERSONAS, MINUTOS_REINGRESO, type RolPersona } from "@/lib/inventario-fisico/tipos";
 import { SalaRegistro } from "@/components/inventario-fisico/SalaRegistro";
+import { colorGrupo } from "@/lib/inventario-fisico/sala";
 import {
   DialogoMotivo,
   ErrorApi,
@@ -542,6 +545,15 @@ export function TabGrupos({ jornada, datos, recargar }: Props) {
   const [dialogo, setDialogo] = useState<null | "armar" | "desarmar">(null);
   const [avisosArmar, setAvisosArmar] = useState<string[]>([]);
   const [confirmo, setConfirmo] = useState(false);
+  // "a_mano": se crean los grupos vacíos y quien dirige pone a cada uno (dic-2026).
+  const [modo, setModo] = useState<"a_mano" | "azar">("a_mano");
+  // Arrastrar a una persona de un grupo a otro, con el mouse o con el dedo (por la manito
+  // de la izquierda). También está el selector de grupo al lado de cada nombre.
+  type Arrastre = { id: number; nombre: string | null; desde: number | null; x0: number; y0: number; x: number; y: number; activo: boolean };
+  const [arrastrando, setArrastrando] = useState<Arrastre | null>(null);
+  const [sobre, setSobre] = useState<number | "sin" | null>(null);
+  const arrastreRef = useRef<Arrastre | null>(null);
+  arrastreRef.current = arrastrando;
   const enPreparacion = jornada.estado === "preparacion";
   const mueve = ["preparacion", "conteo"].includes(jornada.estado);
 
@@ -586,6 +598,79 @@ export function TabGrupos({ jornada, datos, recargar }: Props) {
       </select>
     ) : null;
 
+  // Dónde está el puntero: un grupo (su id), «Sin grupo» o fuera de todo.
+  const zonaEn = (x: number, y: number): number | "sin" | null => {
+    const z = document.elementFromPoint(x, y)?.closest("[data-zona]")?.getAttribute("data-zona");
+    return z === "sin" ? "sin" : z ? Number(z) : null;
+  };
+
+  const empezarArrastre = (e: EventoPuntero, p: { id: number; nombre: string | null }, desde: number | null) => {
+    if (!mueve || ocupado === `mov-${p.id}` || e.button !== 0) return;
+    const t = e.target as HTMLElement;
+    if (t.closest("select")) return;
+    // Con el dedo solo desde la manito: así se puede seguir bajando la página.
+    if (e.pointerType !== "mouse" && !t.closest("[data-asa]")) return;
+    setArrastrando({ id: p.id, nombre: p.nombre, desde, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, activo: false });
+  };
+
+  const arrastrandoId = arrastrando?.id ?? null;
+  useEffect(() => {
+    if (arrastrandoId === null) return;
+    const mov = (e: PointerEvent) => {
+      const a = arrastreRef.current;
+      if (!a) return;
+      const activo = a.activo || Math.hypot(e.clientX - a.x0, e.clientY - a.y0) > 6;
+      if (!activo) return;
+      e.preventDefault();
+      setArrastrando({ ...a, x: e.clientX, y: e.clientY, activo: true });
+      setSobre(zonaEn(e.clientX, e.clientY));
+    };
+    const soltar = (e: PointerEvent) => {
+      const a = arrastreRef.current;
+      setArrastrando(null);
+      setSobre(null);
+      if (!a?.activo || e.type === "pointercancel") return;
+      const z = zonaEn(e.clientX, e.clientY);
+      if (z === null) return;
+      const destino = z === "sin" ? null : z;
+      if (destino !== a.desde) void mover(a, destino);
+    };
+    window.addEventListener("pointermove", mov, { passive: false });
+    window.addEventListener("pointerup", soltar);
+    window.addEventListener("pointercancel", soltar);
+    return () => {
+      window.removeEventListener("pointermove", mov);
+      window.removeEventListener("pointerup", soltar);
+      window.removeEventListener("pointercancel", soltar);
+    };
+  }, [arrastrandoId]);
+
+  // Lugar donde se suelta a una persona: un grupo o «Sin grupo» (null).
+  const zona = (destino: number | null) => (mueve ? { "data-zona": destino === null ? "sin" : String(destino) } : {});
+
+  // Una persona que se puede arrastrar, con su selector de grupo al lado.
+  const ficha = (p: { id: number; nombre: string | null }, rol: RolPersona, desde: number | null) => (
+    <div
+      onPointerDown={(e) => empezarArrastre(e, p, desde)}
+      className={`flex items-center justify-between gap-2 rounded-md border bg-white px-2 py-1.5 text-sm select-none ${
+        mueve ? "cursor-grab" : ""
+      } ${arrastrando?.activo && arrastrando.id === p.id ? "opacity-40" : ""}`}
+    >
+      <span className="flex items-center gap-1.5 min-w-0">
+        {mueve && (
+          <span data-asa className="touch-none -my-1.5 -ml-2 py-1.5 pl-2 pr-0.5" aria-hidden>
+            <GripVertical className="h-4 w-4 shrink-0 text-gray-400" />
+          </span>
+        )}
+        <span className="truncate font-medium">{p.nombre}</span>
+        {desde === null && rol === "almacenista" && (
+          <span className={`text-[11px] rounded border px-1.5 shrink-0 ${COLOR_ROL[rol]}`}>{ETIQUETA_ROL[rol]}</span>
+        )}
+      </span>
+      {ocupado === `mov-${p.id}` ? <Loader2 className="h-4 w-4 animate-spin text-gray-400" /> : selectorGrupo(p, desde)}
+    </div>
+  );
+
   if (!registro.armados) {
     const n = Number(grupos);
     return (
@@ -593,9 +678,10 @@ export function TabGrupos({ jornada, datos, recargar }: Props) {
         <Card>
           <CardContent className="p-4 space-y-4">
             <p className="text-sm text-gray-700">
-              Cuando estén todos registrados y marcados los almacenistas, arma los grupos: cada grupo lleva <b>un almacenista</b> y los
-              contadores se reparten <b>al azar y parejo</b>. Después, al hacer el corte, el panel le reparte a cada grupo los productos del
-              almacén <b>por marca</b>, con el mismo trabajo para todos.
+              Cuando estén todos registrados y marcados los almacenistas, arma los grupos: cada grupo lleva <b>un almacenista</b>. Puedes{" "}
+              <b>elegir tú</b> quién va en cada grupo (se crean los grupos vacíos y arrastras a cada persona al suyo) o dejar que el panel
+              reparta a los contadores <b>al azar y parejo</b>. Después, al hacer el corte, el panel le reparte a cada grupo los productos
+              del almacén <b>por marca</b>, con el mismo trabajo para todos.
             </p>
             <div className="flex flex-wrap items-end gap-4">
               <div className="space-y-1.5">
@@ -638,17 +724,32 @@ export function TabGrupos({ jornada, datos, recargar }: Props) {
                 ))}
               </ul>
             )}
-            <Button
-              disabled={!enPreparacion || r.errores.length > 0}
-              onClick={() => {
-                setAvisosArmar(r.avisos);
-                setConfirmo(false);
-                setDialogo("armar");
-              }}
-              className="bg-blue-700 hover:bg-blue-800"
-            >
-              <Shuffle className="h-4 w-4 mr-2" /> Terminar el registro y armar los grupos
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                disabled={!enPreparacion || r.errores.length > 0}
+                onClick={() => {
+                  setModo("a_mano");
+                  setAvisosArmar(r.avisos);
+                  setConfirmo(false);
+                  setDialogo("armar");
+                }}
+                className="bg-blue-700 hover:bg-blue-800"
+              >
+                <Hand className="h-4 w-4 mr-2" /> Terminar el registro y elegir yo los grupos
+              </Button>
+              <Button
+                variant="outline"
+                disabled={!enPreparacion || r.errores.length > 0}
+                onClick={() => {
+                  setModo("azar");
+                  setAvisosArmar(r.avisos);
+                  setConfirmo(false);
+                  setDialogo("armar");
+                }}
+              >
+                <Shuffle className="h-4 w-4 mr-2" /> Armarlos al azar
+              </Button>
+            </div>
             {!enPreparacion && <p className="text-xs text-gray-500">Los grupos se arman en la preparación.</p>}
           </CardContent>
         </Card>
@@ -664,15 +765,20 @@ export function TabGrupos({ jornada, datos, recargar }: Props) {
               <p>
                 {cuantos(r.almacenistas, "almacenista", "almacenistas")} y {cuantos(r.contadores, "contador", "contadores")}.
               </p>
+              <p>
+                {modo === "a_mano"
+                  ? "Los grupos se crean vacíos y todos quedan «Sin grupo»: después arrastras a cada persona a su grupo (o se lo eliges en la lista). Cada grupo lleva un almacenista y al menos un contador."
+                  : "Cada almacenista va a un grupo y los contadores se reparten al azar y parejo. Después puedes mover a quien quieras."}
+              </p>
             </div>
           }
-          accion="Armar los grupos"
+          accion={modo === "a_mano" ? "Crear los grupos vacíos" : "Armarlos al azar"}
           sinMotivo
           onCerrar={() => setDialogo(null)}
           onConfirmar={async () => {
             if (avisosArmar.length && !confirmo) throw new Error("Marca que revisaste los avisos");
             try {
-              await enviar(jornada.id, "armar", { num_grupos: Number(grupos), confirmar_avisos: confirmo || !avisosArmar.length });
+              await enviar(jornada.id, "armar", { num_grupos: Number(grupos), confirmar_avisos: confirmo || !avisosArmar.length, modo });
             } catch (e) {
               if (e instanceof ErrorApi && e.codigo === "confirmar_avisos") {
                 setAvisosArmar(e.datos?.avisos ?? []);
@@ -704,6 +810,7 @@ export function TabGrupos({ jornada, datos, recargar }: Props) {
   }
 
   const sinGrupo = registro.personas.filter((p) => p.activa && p.nombre && p.grupo_id === null);
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -720,59 +827,64 @@ export function TabGrupos({ jornada, datos, recargar }: Props) {
         )}
       </div>
 
-      {sinGrupo.length > 0 && (
-        <Aviso tono="ambar">
-          <div className="space-y-2">
-            <p className="font-medium">
-              {sinGrupo.length === 1 ? "1 persona espera grupo" : `${sinGrupo.length} personas esperan grupo`} (llegaron después de armar
-              los grupos o las sacaste de uno):
-            </p>
-            <ul className="space-y-1.5">
+      {mueve && (
+        <p className="text-sm text-gray-600">
+          <Hand className="inline h-4 w-4 mr-1 -mt-0.5" />
+          Arrastra a cada persona al grupo que quieras (o elígeselo en la lista de al lado). Cada grupo lleva un almacenista y al menos un
+          contador; para cambiar el almacenista de un grupo, pasa primero el que tiene a «Sin grupo».
+        </p>
+      )}
+
+      {(mueve || sinGrupo.length > 0) && (
+        <div
+          {...zona(null)}
+          className={`rounded-xl border-2 border-dashed p-3 transition-colors ${
+            sobre === "sin" ? "border-blue-500 bg-blue-50" : sinGrupo.length ? "border-amber-300 bg-amber-50" : "border-gray-200 bg-gray-50"
+          }`}
+        >
+          <p className={`text-sm font-medium mb-2 ${sinGrupo.length ? "text-amber-900" : "text-gray-500"}`}>
+            Sin grupo{sinGrupo.length ? ` (${sinGrupo.length})` : ""}
+            {sinGrupo.length > 0 && <span className="font-normal"> · arrástralos a su grupo: sin grupo no pueden contar</span>}
+          </p>
+          {sinGrupo.length ? (
+            <div className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-3">
               {sinGrupo.map((p) => (
-                <li key={p.id} className="flex flex-wrap items-center gap-2 text-sm">
-                  <span className="font-medium">{p.nombre}</span>
-                  <span className={`text-[11px] rounded border px-1.5 ${COLOR_ROL[p.rol]}`}>{ETIQUETA_ROL[p.rol]}</span>
-                  {selectorGrupo(p, null)}
-                  {p.rol === "almacenista" && <span className="text-xs text-gray-600">solo a un grupo sin almacenista</span>}
-                </li>
+                <div key={p.id}>{ficha(p, p.rol, null)}</div>
               ))}
-            </ul>
-          </div>
-        </Aviso>
+            </div>
+          ) : (
+            <p className="text-xs text-gray-500">Todos tienen grupo. Suelta aquí a alguien para sacarlo de su grupo.</p>
+          )}
+        </div>
       )}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {registro.grupos.map((g) => (
-          <Card key={g.id}>
+          <Card
+            key={g.id}
+            {...zona(g.id)}
+            className={`transition-shadow ${sobre === g.id ? "ring-2 ring-blue-500 shadow-lg" : ""}`}
+            style={{ borderTop: `6px solid ${colorGrupo(g.numero)}` }}
+          >
             <CardContent className="p-4 space-y-3">
               <div className="flex items-center justify-between">
                 <p className="text-lg font-bold">Grupo {g.numero}</p>
                 <span className="text-xs text-gray-500">{cuantos(g.contadores.length + (g.almacenista ? 1 : 0), "persona", "personas")}</span>
               </div>
               <div className={`rounded-lg border px-3 py-2 ${g.almacenista ? COLOR_ROL.almacenista : "border-red-200 bg-red-50"}`}>
-                <p className="text-[11px] uppercase tracking-wide opacity-70">Almacenista</p>
-                {g.almacenista ? (
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-medium truncate">{g.almacenista.nombre}</p>
-                    {selectorGrupo(g.almacenista, g.id)}
-                  </div>
-                ) : (
-                  <p className="text-sm text-red-700">Sin almacenista</p>
-                )}
+                <p className="text-[11px] uppercase tracking-wide opacity-70 mb-1">Almacenista</p>
+                {g.almacenista ? ficha(g.almacenista, "almacenista", g.id) : <p className="text-sm text-red-700">Sin almacenista: arrastra uno aquí</p>}
               </div>
               <div>
                 <p className="text-[11px] uppercase tracking-wide text-gray-500 mb-1">Contadores</p>
                 {g.contadores.length ? (
-                  <ul className="space-y-1">
+                  <div className="space-y-1">
                     {g.contadores.map((c) => (
-                      <li key={c.id} className="flex items-center justify-between gap-2 text-sm">
-                        <span className="truncate">{c.nombre}</span>
-                        {selectorGrupo(c, g.id)}
-                      </li>
+                      <div key={c.id}>{ficha(c, "contador", g.id)}</div>
                     ))}
-                  </ul>
+                  </div>
                 ) : (
-                  <p className="text-sm text-red-700">Sin contadores: no puede contar.</p>
+                  <p className="text-sm text-red-700">Sin contadores: arrastra al menos uno aquí.</p>
                 )}
               </div>
             </CardContent>
@@ -780,10 +892,18 @@ export function TabGrupos({ jornada, datos, recargar }: Props) {
         ))}
       </div>
 
+      {arrastrando?.activo && (
+        <div
+          className="fixed z-50 pointer-events-none rounded-md border border-blue-400 bg-white px-3 py-1.5 text-sm font-medium shadow-xl"
+          style={{ left: arrastrando.x + 12, top: arrastrando.y + 8 }}
+        >
+          {arrastrando.nombre}
+        </div>
+      )}
       <DialogoMotivo
         abierto={dialogo === "desarmar"}
         titulo="¿Deshacer los grupos?"
-        descripcion="Todos quedan sin grupo y puedes cambiar papeles, sacar gente o armarlos otra vez (salen otros grupos: el reparto es al azar). El registro no se abre solo."
+        descripcion="Todos quedan sin grupo y puedes cambiar papeles, sacar gente o armarlos otra vez (eligiéndolos tú o al azar). El registro no se abre solo."
         accion="Deshacer los grupos"
         sinMotivo
         onCerrar={() => setDialogo(null)}

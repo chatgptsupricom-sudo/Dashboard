@@ -1151,7 +1151,9 @@ export function Historial({ jornadaId }: { jornadaId: number }) {
       if (d.esperadas !== undefined) p.push(`esperadas: ${d.esperadas ?? "—"}`);
       if (d.num_grupos !== undefined) p.push(`grupos: ${d.num_grupos ?? "—"}`);
     }
-    if (ev.tipo === "grupos_armados") p.push(`${d.grupos} grupos · ${d.almacenistas} almacenistas · ${d.contadores} contadores`);
+    if (ev.tipo === "grupos_armados") {
+      p.push(`${d.grupos} grupos · ${d.almacenistas} almacenistas · ${d.contadores} contadores${d.modo === "a_mano" ? " · elegidos a mano" : ""}`);
+    }
     if (d.desde && d.hacia && ev.tipo.startsWith("jornada_")) {
       p.push(`${ETIQUETA_ESTADO[d.desde as EstadoJornada] ?? d.desde} → ${ETIQUETA_ESTADO[d.hacia as EstadoJornada] ?? d.hacia}`);
     }
