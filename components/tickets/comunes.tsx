@@ -2,7 +2,7 @@
 
 import { connectSocket } from "@/lib/socket-client";
 import { useAuthStore } from "@/lib/stores/auth.store";
-import { EXTENSIONES_ADJUNTO, MAX_ADJUNTO } from "@/lib/tickets/tipos";
+import { EXTENSIONES_ADJUNTO, MAX_ADJUNTO, MB_ADJUNTO } from "@/lib/tickets/tipos";
 import { ImagePlus, X } from "lucide-react";
 import { useEffect, useRef, type ClipboardEvent, type ReactNode } from "react";
 
@@ -163,13 +163,13 @@ export function CampoArchivos({
           }}
         />
       </label>
-      <p className={`text-xs ${oscuro ? "text-slate-400" : "text-slate-500"}`}>Imágenes, PDF, Excel, .zip o .html, hasta 8 MB cada uno.</p>
+      <p className={`text-xs ${oscuro ? "text-slate-400" : "text-slate-500"}`}>Imágenes, PDF, Excel, .zip o .html, hasta {MB_ADJUNTO} MB cada uno.</p>
       {archivos.length > 0 && (
         <ul className="flex flex-wrap gap-2">
           {archivos.map((a, i) => (
             <li key={`${a.name}-${i}`} className={`flex max-w-full items-center gap-1.5 rounded-lg py-1 pl-2.5 pr-1 text-xs ${oscuro ? "bg-white/10 text-slate-200" : "bg-slate-100 text-slate-700"}`}>
               <span className="truncate">{a.name}</span>
-              {a.size > MAX_ADJUNTO && !a.type.startsWith("image/") && <span className="shrink-0 font-semibold text-red-600">más de 8 MB</span>}
+              {a.size > MAX_ADJUNTO && !a.type.startsWith("image/") && <span className="shrink-0 font-semibold text-red-600">más de {MB_ADJUNTO} MB</span>}
               <button type="button" aria-label={`Quitar ${a.name}`} onClick={() => onCambio(archivos.filter((_, j) => j !== i))} className={`rounded p-1 ${oscuro ? "hover:bg-white/15" : "hover:bg-slate-200"}`}>
                 <X className="h-3 w-3" />
               </button>
