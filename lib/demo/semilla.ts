@@ -45,7 +45,7 @@ const FILAS_POR_TABLA: Record<string, number> = {
   ventas_smartbit_facturas: 1500,
 };
 
-const NO_TOCAR = /^(system_audit_log|demo_semilla)$|oauth|token|secret|credencial/i;
+const NO_TOCAR = /^(system_audit_log|demo_semilla)$|^tickets_|oauth|token|secret|credencial/i;
 
 type Columna = {
   Field: string;

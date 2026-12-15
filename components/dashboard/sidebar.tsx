@@ -67,6 +67,7 @@ import {
   Globe,
   IdCard,
   LayoutDashboard,
+  LifeBuoy,
   LogOut,
   Map,
   MapPin,
@@ -237,6 +238,23 @@ export function Sidebar({
     return () => clearInterval(t);
   }, [esDisenador, pathname]);
 
+  // Tickets de soporte (lib/tickets): los que tienen algo sin ver para la
+  // sesión. Se vuelve a pedir al cambiar de pantalla y cuando alguien toca uno.
+  const [ticketsSinVer, setTicketsSinVer] = useState(0);
+  const uidSesion = user?.uid || user?.id;
+  useEffect(() => {
+    if (!uidSesion) return;
+    const cargar = () =>
+      fetch("/api/tickets?resumen=1")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => j && setTicketsSinVer(Number(j.sinVer) || 0))
+        .catch(() => {});
+    cargar();
+    const socket = connectSocket(uidSesion);
+    socket.on("tickets_actualizados", cargar);
+    return () => { socket.off("tickets_actualizados", cargar); };
+  }, [uidSesion, pathname]);
+
   useEffect(() => {
     if (!user) return;
     fetch("/api/reportes-comerciales/acceso")
@@ -336,6 +354,10 @@ export function Sidebar({
   if (!soloSecciones && manualesRol.manual > 0) allowedSections.push("manual_rol");
   if (!soloSecciones && manualesRol.tutorial > 0) allowedSections.push("tutorial_rol");
 
+  // Tickets de soporte: todos los roles, también el Gerente de Marca que
+  // todavía no tiene marcas (soloSecciones).
+  allowedSections.push("tickets");
+
   // Definición del menú base
   const menuItems = [
     { id: "alert", label: t("alertas"), icon: Bell, slug: "/alert" },
@@ -362,6 +384,8 @@ export function Sidebar({
     // Manual y Tutorial de cada rol: lo que Procesos publicó para él (lib/manuales).
     { id: "manual_rol", label: "Manual", icon: BookOpen, slug: "/manuales", absoluteHref: true },
     { id: "tutorial_rol", label: "Tutorial", icon: GraduationCap, slug: "/manuales/tutorial", absoluteHref: true },
+    // Tickets de soporte del panel: los abre cualquier rol (lib/tickets).
+    { id: "tickets", label: "Tickets de soporte", icon: LifeBuoy, slug: "/tickets", absoluteHref: true },
     // Organigrama con las actividades de cada cargo (SuperAdmin, Procesos y RRHH).
     { id: "organigrama", label: "Organigrama", icon: Network, slug: "/organigrama", absoluteHref: true },
     // Flujogramas de procesos (SuperAdmin, Procesos y RRHH).
@@ -901,7 +925,7 @@ export function Sidebar({
               sortedAvailableItems.map((item) => {
                 const Icon = item.icon;
                 const isActive = pathname.replace(/\/+$/, "") === item.href.replace(/\/+$/, "");
-                const aviso = item.id === "banco_imagenes" && esDisenador ? flyersPorDisenar : 0;
+                const aviso = item.id === "tickets" ? ticketsSinVer : item.id === "banco_imagenes" && esDisenador ? flyersPorDisenar : 0;
                 return (
                   <Link
                     key={item.id}
@@ -915,7 +939,7 @@ export function Sidebar({
                         {aviso > 0 && (
                           <span
                             className="absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-slate-900"
-                            aria-label={`${aviso} por diseñar`}
+                            aria-label={`${aviso} ${item.id === "tickets" ? "sin ver" : "por diseñar"}`}
                           >
                             {aviso > 99 ? "99+" : aviso}
                           </span>
