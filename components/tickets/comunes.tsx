@@ -88,10 +88,25 @@ export function archivosPegados(e: ClipboardEvent): File[] {
 const ACEPTA = Object.keys(EXTENSIONES_ADJUNTO).map((x) => `.${x}`).join(",");
 
 /** Elegir archivos, con la lista de los que se van a subir. */
-export function CampoArchivos({ archivos, onCambio }: { archivos: File[]; onCambio: (a: File[]) => void }) {
+export function CampoArchivos({
+  archivos,
+  onCambio,
+  oscuro = false,
+}: {
+  archivos: File[];
+  onCambio: (a: File[]) => void;
+  /** Sobre el fondo oscuro del formulario de ticket nuevo. */
+  oscuro?: boolean;
+}) {
   return (
     <div className="space-y-2">
-      <label className="flex w-fit cursor-pointer items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-sm font-medium text-slate-600 focus-within:ring-2 focus-within:ring-blue-500 hover:border-blue-400 hover:text-blue-700">
+      <label
+        className={`flex w-fit cursor-pointer items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-sm font-medium focus-within:ring-2 ${
+          oscuro
+            ? "border-white/25 text-slate-300 focus-within:ring-indigo-400 hover:border-indigo-300 hover:bg-white/5 hover:text-white"
+            : "border-slate-300 text-slate-600 focus-within:ring-blue-500 hover:border-blue-400 hover:text-blue-700"
+        }`}
+      >
         <ImagePlus className="h-4 w-4" /> Adjuntar captura o archivo
         <input
           type="file"
@@ -107,10 +122,10 @@ export function CampoArchivos({ archivos, onCambio }: { archivos: File[]; onCamb
       {archivos.length > 0 && (
         <ul className="flex flex-wrap gap-2">
           {archivos.map((a, i) => (
-            <li key={`${a.name}-${i}`} className="flex max-w-full items-center gap-1.5 rounded-lg bg-slate-100 py-1 pl-2.5 pr-1 text-xs text-slate-700">
+            <li key={`${a.name}-${i}`} className={`flex max-w-full items-center gap-1.5 rounded-lg py-1 pl-2.5 pr-1 text-xs ${oscuro ? "bg-white/10 text-slate-200" : "bg-slate-100 text-slate-700"}`}>
               <span className="truncate">{a.name}</span>
               {a.size > MAX_ADJUNTO && !a.type.startsWith("image/") && <span className="shrink-0 font-semibold text-red-600">más de 8 MB</span>}
-              <button type="button" aria-label={`Quitar ${a.name}`} onClick={() => onCambio(archivos.filter((_, j) => j !== i))} className="rounded p-1 hover:bg-slate-200">
+              <button type="button" aria-label={`Quitar ${a.name}`} onClick={() => onCambio(archivos.filter((_, j) => j !== i))} className={`rounded p-1 ${oscuro ? "hover:bg-white/15" : "hover:bg-slate-200"}`}>
                 <X className="h-3 w-3" />
               </button>
             </li>
