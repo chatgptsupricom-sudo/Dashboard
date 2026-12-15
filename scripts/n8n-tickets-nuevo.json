@@ -1,5 +1,5 @@
 {
-  "name": "Tickets del panel - Nuevo ticket",
+  "name": "Tickets del panel - Avisos",
   "nodes": [
     {
       "parameters": {
@@ -19,7 +19,7 @@
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// Valida lo que manda el panel (lib/tickets/prioridad.ts): { evento: 'ticket_nuevo', ticket_id }.\n// Solo eso: destinatarios y textos se leen de la MySQL en el nodo siguiente (el webhook es publico).\nconst body = $json.body || {};\nconst id = parseInt(body.ticket_id, 10);\nif (body.evento !== 'ticket_nuevo' || !(id > 0)) return null;\nreturn { json: { id } };\n"
+        "jsCode": "// Valida lo que manda el panel. Dos avisos, solo con ids (el webhook es publico):\n//  - { evento: 'ticket_nuevo', ticket_id }  -> correo a los desarrolladores (lib/tickets/prioridad.ts)\n//  - { evento: 'ticket_usuario', evento_id } -> correo a quien abrio el ticket (lib/tickets/avisos.ts)\n// Destinatarios y textos se leen de la MySQL en los nodos siguientes.\nconst body = $json.body || {};\nif (body.evento === 'ticket_nuevo') {\n  const id = parseInt(body.ticket_id, 10);\n  return id > 0 ? { json: { evento: 'ticket_nuevo', id } } : null;\n}\nif (body.evento === 'ticket_usuario') {\n  const id = parseInt(body.evento_id, 10);\n  return id > 0 ? { json: { evento: 'ticket_usuario', id } } : null;\n}\nreturn null;\n"
       },
       "name": "Validar",
       "type": "n8n-nodes-base.code",
@@ -39,8 +39,8 @@
       "type": "n8n-nodes-base.mySql",
       "typeVersion": 2.5,
       "position": [
-        448,
-        0
+        660,
+        -120
       ],
       "credentials": {
         "mySql": {
@@ -58,8 +58,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        672,
-        0
+        880,
+        -120
       ]
     },
     {
@@ -77,8 +77,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        896,
-        0
+        1100,
+        -120
       ],
       "credentials": {
         "gmailOAuth2": {
@@ -97,8 +97,123 @@
       "type": "n8n-nodes-base.mySql",
       "typeVersion": 2.5,
       "position": [
-        1120,
+        1320,
+        -120
+      ],
+      "credentials": {
+        "mySql": {
+          "id": "REEMPLAZAR",
+          "name": "MySQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "es-ticket-nuevo",
+              "leftValue": "={{ $json.evento }}",
+              "rightValue": "ticket_nuevo",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "fcd568a9-62bc-4371-83d9-675f5f4c0703",
+      "name": "¿Ticket nuevo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
         0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT e.id AS evento_id, e.accion, e.detalle, e.usuario_email, e.usuario_nombre, e.created_at,\n       t.id, t.titulo, t.estado, t.solicitante_email, t.solicitante_nombre\n  FROM tickets_eventos e\n  JOIN tickets_panel t ON t.id = e.ticket_id\n WHERE e.id = {{ $json.id }}\n   AND e.accion IN ('esperando', 'resuelto')\n   AND e.interno = 0\n   AND e.aviso_enviado_at IS NULL\n   AND e.created_at >= NOW() - INTERVAL 1 DAY\n   AND t.estado = e.accion\n   AND LOWER(TRIM(t.solicitante_email)) <> LOWER(TRIM(e.usuario_email))\n LIMIT 1",
+        "options": {}
+      },
+      "id": "5cd3f104-09de-45de-8efa-3f08ff973c48",
+      "name": "Leer cambio",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "position": [
+        660,
+        120
+      ],
+      "credentials": {
+        "mySql": {
+          "id": "REEMPLAZAR",
+          "name": "MySQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Correo a quien abrió el ticket cuando le piden información (esperando) o se lo resuelven (resuelto).\n// Todo sale de la fila de \"Leer cambio\" (tickets_eventos + tickets_panel): el webhook solo trae el id.\n// Sin fila = es interno, ya se mandó, tiene más de un día, el ticket ya cambió de estado o lo hizo él mismo.\nconst PANEL = 'https://panel.supricom.com.ve';\n\nconst a = $json;\nif (!a || !a.evento_id) return null;\nconst esCorreo = (v) => /^[^\\s@<>,;()]+@[^\\s@<>,;()]+\\.[^\\s@<>,;()]+$/.test(String(v || '').trim());\nconst para = String(a.solicitante_email || '').trim().toLowerCase();\nif (!esCorreo(para)) return null;\nconst responder = esCorreo(a.usuario_email) ? String(a.usuario_email).trim().toLowerCase() : '';\nconst pide = a.accion === 'esperando';\n\nconst quien = String(a.usuario_nombre || 'El equipo del panel').trim();\nconst nombre = String(a.solicitante_nombre || '').trim().split(/\\s+/)[0] || '';\nconst nombreBonito = nombre ? nombre.charAt(0).toUpperCase() + nombre.slice(1).toLowerCase() : '';\nconst enlace = PANEL + '/es/tickets?ticket=' + a.id;\nconst titulo = String(a.titulo || '').slice(0, 160);\nconst asunto = (pide ? 'Ticket ' + a.id + ': ' + quien + ' necesita un dato' : 'Ticket ' + a.id + ' resuelto') + ' · ' + titulo.slice(0, 100);\n\nconst F = \"font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif\";\nconst TINTA = '#0F172A';\nconst TEXTO = '#334155';\nconst GRIS = '#64748B';\nconst LINEA = '#E2E8F0';\nconst esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\n\nconst etiqueta = pide ? 'Tu ticket espera tu respuesta' : 'Tu ticket quedó resuelto';\nconst encabezado = pide\n  ? (nombreBonito ? nombreBonito + ', n' : 'N') + 'ecesitamos un dato para seguir'\n  : (nombreBonito ? nombreBonito + ', l' : 'L') + 'isto: resolvimos tu ticket';\nconst intro = pide\n  ? esc(quien) + ' está trabajando en tu ticket y necesita que le respondas esto:'\n  : esc(quien) + ' resolvió tu ticket. Esto es lo que se hizo:';\nconst caja = pide ? ['#EEF2FF', '#C7D2FE', '#3730A3', 'Lo que necesita saber'] : ['#ECFDF5', '#A7F3D0', '#065F46', 'Lo que se hizo'];\nconst boton = pide ? 'Responder en el panel' : 'Ver el ticket';\nconst pie = pide\n  ? 'Respóndele desde el panel: así queda en el ticket y lo ve todo el equipo. Mientras tanto, tu ticket queda en pausa.'\n  : '¿Sigue pasando o no era eso? Abre el ticket y toca «Reabrir»: vuelve a la cola con lo que escribas.';\nconst nota = String(a.detalle || '').slice(0, 4000);\n\nconst html = '<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head>' +\n  '<body style=\"margin:0;padding:0;background:#EEF2F7\">' +\n  '<div style=\"display:none;max-height:0;overflow:hidden;opacity:0\">' + esc(nota.slice(0, 140)) + '</div>' +\n  '<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"background:#EEF2F7\"><tr><td align=\"center\" style=\"padding:28px 12px\">' +\n  '<table role=\"presentation\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width:600px;width:100%;background:#FFFFFF;border-radius:20px;overflow:hidden;border:1px solid ' + LINEA + '\">' +\n  '<tr><td style=\"background:#0F172A;background-image:radial-gradient(circle at 12% 0%,rgba(99,102,241,.55),transparent 45%),radial-gradient(circle at 95% 100%,rgba(217,70,239,.40),transparent 45%),linear-gradient(135deg,#020617,#0F172A 55%,#1E1B4B);padding:30px 32px\">' +\n  '<div style=\"' + F + ';font-size:12px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:' + (pide ? '#C7D2FE' : '#A7F3D0') + '\">' + etiqueta + ' · Ticket ' + esc(a.id) + '</div>' +\n  '<h1 style=\"margin:10px 0 0 0;' + F + ';font-size:24px;line-height:1.3;font-weight:800;color:#FFFFFF\">' + esc(encabezado) + '</h1>' +\n  '<p style=\"margin:10px 0 0 0;' + F + ';font-size:14px;line-height:1.5;color:#CBD5E1\">«' + esc(titulo) + '»</p>' +\n  '</td></tr>' +\n  '<tr><td style=\"padding:28px 32px 8px 32px\">' +\n  '<p style=\"margin:0;' + F + ';font-size:15px;line-height:1.6;color:' + TEXTO + '\">' + intro + '</p>' +\n  '<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin-top:14px;background:' + caja[0] + ';border:1px solid ' + caja[1] + ';border-radius:14px\"><tr><td style=\"padding:16px 18px\">' +\n  '<div style=\"' + F + ';font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;color:' + caja[2] + '\">' + caja[3] + '</div>' +\n  '<div style=\"margin-top:6px;' + F + ';font-size:15px;line-height:1.6;color:' + TINTA + ';white-space:pre-wrap\">' + esc(nota) + '</div>' +\n  '</td></tr></table>' +\n  '</td></tr>' +\n  '<tr><td align=\"center\" style=\"padding:22px 32px 6px 32px\">' +\n  '<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" align=\"center\"><tr>' +\n  '<td style=\"border-radius:12px;background:#6366F1;background-image:linear-gradient(90deg,#6366F1,#D946EF)\">' +\n  '<a href=\"' + esc(enlace) + '\" style=\"display:inline-block;padding:14px 28px;' + F + ';font-size:15px;font-weight:800;color:#FFFFFF;text-decoration:none;border-radius:12px\">' + boton + '</a>' +\n  '</td></tr></table>' +\n  '<p style=\"margin:14px 0 0 0;' + F + ';font-size:13px;line-height:1.55;color:' + GRIS + '\">' + pie + '</p>' +\n  '</td></tr>' +\n  '<tr><td style=\"padding:22px 32px 22px 32px\"><div style=\"border-top:1px solid ' + LINEA + ';padding-top:16px;' + F + ';font-size:12px;line-height:1.55;color:' + GRIS + '\">' +\n  'Tickets del panel SUPRICOM · Lino, Riccardo y Dario.<br>Te llega porque abriste este ticket en el panel.' +\n  '</div></td></tr>' +\n  '</table></td></tr></table></body></html>';\n\nconst texto = [\n  etiqueta.toUpperCase() + ' · TICKET ' + a.id,\n  '',\n  encabezado,\n  '«' + titulo + '»',\n  '',\n  (pide ? quien + ' necesita que le respondas esto:' : quien + ' resolvió tu ticket. Esto es lo que se hizo:'),\n  nota,\n  '',\n  boton + ': ' + enlace,\n  '',\n  pie,\n].join('\\n');\n\nconst b64 = (s) => Buffer.from(s, 'utf8').toString('base64');\nconst partir = (s) => s.replace(/.{1,76}/g, (l) => l + '\\r\\n');\nconst asuntoCorto = asunto.slice(0, 200);\nconst limite = 'ticket-' + a.id + '-' + a.evento_id + '-' + Date.now().toString(36);\nconst mime = [\n  'From: =?UTF-8?B?' + b64('Panel SUPRICOM') + '?= <dmedina@supricom.com.ve>',\n  'To: ' + para,\n  ...(responder ? ['Reply-To: ' + responder] : []),\n  'Subject: =?UTF-8?B?' + b64(asuntoCorto) + '?=',\n  'MIME-Version: 1.0',\n  'Content-Type: multipart/alternative; boundary=\"' + limite + '\"',\n  '',\n  '--' + limite,\n  'Content-Type: text/plain; charset=\"UTF-8\"',\n  'Content-Transfer-Encoding: base64',\n  '',\n  partir(b64(texto)),\n  '--' + limite,\n  'Content-Type: text/html; charset=\"UTF-8\"',\n  'Content-Transfer-Encoding: base64',\n  '',\n  partir(b64(html)),\n  '--' + limite + '--',\n  '',\n].join('\\r\\n');\nconst raw = Buffer.from(mime, 'utf8').toString('base64').replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');\n\nreturn { json: { evento_id: Number(a.evento_id), ticket_id: Number(a.id), para, asunto: asuntoCorto, raw } };\n"
+      },
+      "id": "90552e2b-914e-414e-8f7d-efc7bf6c1965",
+      "name": "Armar correo usuario",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ raw: $json.raw }) }}",
+        "options": {}
+      },
+      "id": "eb2af96b-8c2a-45c7-b9ec-f73f3ded6848",
+      "name": "Enviar correo usuario",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        120
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REEMPLAZAR",
+          "name": "Cuenta del panel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=UPDATE tickets_eventos SET aviso_enviado_at = NOW() WHERE id = {{ $('Armar correo usuario').item.json.evento_id }}",
+        "options": {}
+      },
+      "id": "a4da46ca-ccb0-451e-9446-dfcec7601123",
+      "name": "Marcar cambio enviado",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "position": [
+        1320,
+        120
       ],
       "credentials": {
         "mySql": {
@@ -124,7 +239,7 @@
       "main": [
         [
           {
-            "node": "Leer ticket",
+            "node": "¿Ticket nuevo?",
             "type": "main",
             "index": 0
           }
@@ -158,6 +273,57 @@
         [
           {
             "node": "Marcar enviado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "¿Ticket nuevo?": {
+      "main": [
+        [
+          {
+            "node": "Leer ticket",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Leer cambio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer cambio": {
+      "main": [
+        [
+          {
+            "node": "Armar correo usuario",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar correo usuario": {
+      "main": [
+        [
+          {
+            "node": "Enviar correo usuario",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar correo usuario": {
+      "main": [
+        [
+          {
+            "node": "Marcar cambio enviado",
             "type": "main",
             "index": 0
           }

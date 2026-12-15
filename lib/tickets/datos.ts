@@ -1,6 +1,8 @@
 import { db } from "@/lib/db";
+import { avisarUsuario } from "@/lib/tickets/avisos";
 import {
   ABIERTOS,
+  avisaAlUsuario,
   DESARROLLADORES,
   errorAsignar,
   errorSoltar,
@@ -72,6 +74,7 @@ const TABLAS = [
     usuario_email VARCHAR(190) NOT NULL DEFAULT '',
     usuario_nombre VARCHAR(190) NOT NULL DEFAULT '',
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    aviso_enviado_at DATETIME NULL DEFAULT NULL,
     KEY idx_ticket (ticket_id)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
   `CREATE TABLE IF NOT EXISTS tickets_adjuntos (
@@ -88,10 +91,12 @@ const TABLAS = [
 ];
 
 /** Columnas que se sumaron después: en una base con la tabla vieja se agregan solas. */
-const COLUMNAS_NUEVAS: [string, string][] = [
-  ["prioridad_motivo", "VARCHAR(400) NOT NULL DEFAULT '' AFTER prioridad_pedida"],
-  ["prioridad_origen", "VARCHAR(10) NOT NULL DEFAULT 'reglas' AFTER prioridad_motivo"],
-  ["aviso_enviado_at", "DATETIME NULL DEFAULT NULL AFTER cerrado_at"],
+const COLUMNAS_NUEVAS: [string, string, string][] = [
+  ["tickets_panel", "prioridad_motivo", "VARCHAR(400) NOT NULL DEFAULT '' AFTER prioridad_pedida"],
+  ["tickets_panel", "prioridad_origen", "VARCHAR(10) NOT NULL DEFAULT 'reglas' AFTER prioridad_motivo"],
+  ["tickets_panel", "aviso_enviado_at", "DATETIME NULL DEFAULT NULL AFTER cerrado_at"],
+  // Cuándo n8n le mandó al usuario el correo de este cambio (lib/tickets/avisos.ts).
+  ["tickets_eventos", "aviso_enviado_at", "DATETIME NULL DEFAULT NULL AFTER created_at"],
 ];
 
 let tablasListas: Promise<void> | null = null;
@@ -99,9 +104,11 @@ function ensureTablas(): Promise<void> {
   if (!tablasListas) {
     tablasListas = (async () => {
       for (const t of TABLAS) await db.execute(t);
-      const [f] = await db.query("SHOW COLUMNS FROM tickets_panel");
-      const hay = new Set((f as any[]).map((c) => String(c.Field)));
-      for (const [col, def] of COLUMNAS_NUEVAS) if (!hay.has(col)) await db.query(`ALTER TABLE tickets_panel ADD COLUMN ${col} ${def}`);
+      for (const tabla of new Set(COLUMNAS_NUEVAS.map(([t]) => t))) {
+        const [f] = await db.query(`SHOW COLUMNS FROM ${tabla}`);
+        const hay = new Set((f as any[]).map((c) => String(c.Field)));
+        for (const [t, col, def] of COLUMNAS_NUEVAS) if (t === tabla && !hay.has(col)) await db.query(`ALTER TABLE ${tabla} ADD COLUMN ${col} ${def}`);
+      }
     })().catch((e) => {
       tablasListas = null;
       throw e;
@@ -284,11 +291,13 @@ async function conCola<T>(fn: (c: PoolConnection, cola: EnCola[]) => Promise<{ o
   }
 }
 
-async function evento(c: PoolConnection, id: number, accion: string, detalle: string, u: UsuarioTicket, interno = false) {
-  await c.query(
+/** Anota un cambio en el historial; devuelve su id. */
+async function evento(c: PoolConnection, id: number, accion: string, detalle: string, u: UsuarioTicket, interno = false): Promise<number> {
+  const [r] = await c.query(
     "INSERT INTO tickets_eventos (ticket_id, accion, detalle, interno, usuario_email, usuario_nombre) VALUES (?,?,?,?,?,?)",
     [id, accion, detalle, interno ? 1 : 0, u.email, u.nombre],
   );
+  return Number((r as any).insertId) || 0;
 }
 
 /**
@@ -442,16 +451,18 @@ export async function asignadosA(correo: string): Promise<{ id: number; titulo: 
   return (f as any[]).map((r) => ({ id: Number(r.id), titulo: r.titulo, prioridad: r.prioridad, por: r.por || null }));
 }
 
-async function cerrar(t: Ticket, estado: EstadoTicket, nota: string, u: UsuarioTicket) {
+async function cerrar(t: Ticket, estado: EstadoTicket, nota: string, u: UsuarioTicket): Promise<number> {
+  let eventoId = 0;
   await conCola(async (c, enCola) => {
     const [r] = await c.query(
       `UPDATE tickets_panel SET estado = ?, posicion = 0, cerrado_at = NOW(), ${NOVEDAD} WHERE id = ? AND estado IN (?)`,
       [estado, u.email, u.email, t.id, ABIERTOS],
     );
     if (!(r as any).affectedRows) throw new ErrorTicket("El ticket ya está cerrado.");
-    await evento(c, t.id, estado, nota, u);
+    eventoId = await evento(c, t.id, estado, nota, u);
     return { orden: enCola.map((x) => x.id).filter((x) => x !== t.id), valor: null };
   });
+  return eventoId;
 }
 
 /** Cambio de estado de soporte (ESTADOS_SOPORTE), con su nota si la exige. */
@@ -462,8 +473,9 @@ export async function cambiarEstado(t: Ticket, b: any, u: UsuarioTicket): Promis
   if (!regla) throw new ErrorTicket("Estado inválido.");
   const nota = texto(b?.nota);
   if (regla.nota && !nota) throw new ErrorTicket(regla.nota);
+  let eventoId = 0;
   if (!estaAbierto(estado)) {
-    await cerrar(t, estado, nota, u);
+    eventoId = await cerrar(t, estado, nota, u);
   } else {
     await enTransaccion(async (c) => {
       const [r] = await c.query(`UPDATE tickets_panel SET estado = ?, ${NOVEDAD} WHERE id = ? AND estado IN (?)`, [
@@ -474,10 +486,12 @@ export async function cambiarEstado(t: Ticket, b: any, u: UsuarioTicket): Promis
         ABIERTOS,
       ]);
       if (!(r as any).affectedRows) throw new ErrorTicket("El ticket ya está cerrado. Reábrelo primero.");
-      await evento(c, t.id, estado, nota, u);
+      eventoId = await evento(c, t.id, estado, nota, u);
     });
   }
   avisarPantallas();
+  // Le piden información o se lo resolvieron: le llega un correo (lib/tickets/avisos.ts).
+  if (avisaAlUsuario(estado, t.solicitante_email, u.email)) avisarUsuario(eventoId);
 }
 
 /** Quien lo abrió ya no lo necesita. */
