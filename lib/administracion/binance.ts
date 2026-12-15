@@ -594,6 +594,25 @@ export function cruzar(bases: BaseComprobante[], pagos: PagoBinance[], origen: O
         }
       }
     }
+    // Un comprobante subido antes de sacar la fecha del ID de orden quedo sin hora,
+    // con el dia de la carpeta o con la fecha que leyo mal la IA, y su fecha
+    // guardada no se toca. Si no se amarro, la hora del ID sirve para cruzarlo en
+    // memoria: dic-2026, ABSISCOMP 1215 y JOSE LINARES 10000 (sin hora) y GRUPO
+    // BLUETECH 48.6 (la IA leyo 11/11 y el ID dice 10/11) salian "No está en Binance".
+    let porOrden = false;
+    if (!pago && origen === "estado") {
+      const t = fechaDeOrden(base.orderId);
+      if (t !== null) {
+        const exactos = libres.filter((p) => Math.abs(Date.parse(p.fecha) - t) <= MARGEN_REPETIDO_MS);
+        const corridos = libres.filter((p) => horaCorrida(t, Date.parse(p.fecha)));
+        if (exactos.length === 1) pago = exactos[0];
+        else if (!exactos.length && corridos.length === 1) {
+          pago = corridos[0];
+          otraZona = true;
+        }
+        porOrden = !!pago;
+      }
+    }
     if (!pago) {
       salida[i] = { ...base, estado: "no_encontrado", binance: null };
       continue;
@@ -606,7 +625,7 @@ export function cruzar(bases: BaseComprobante[], pagos: PagoBinance[], origen: O
     // semana, es ese pago aunque el nombre no se parezca (pago un tercero, o la
     // cuenta personal del dueño de la empresa del cliente).
     const horaYMontoUnico =
-      (!base.fechaEstimada || base.horaTelefono) && pagos.filter((p) => mismoMonto(p, base)).length === 1;
+      (!base.fechaEstimada || base.horaTelefono || porOrden) && pagos.filter((p) => mismoMonto(p, base)).length === 1;
     const estado =
       origen !== "estado" || otraZona
         ? "por_monto_hora"

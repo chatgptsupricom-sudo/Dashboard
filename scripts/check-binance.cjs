@@ -94,6 +94,28 @@ const base = (id, fecha, monto, extra = {}) => ({
 const pago = (id, fecha, monto, pagador = "Otro") => ({ id: `e${id}`, fecha, monto, moneda: "USDT", tipo: "Estado de cuenta", pagador });
 const estados = (bases, pagos) => cruzar(bases, pagos, "estado").comprobantes.map((c) => [c.estado, c.binance?.id ?? null]);
 
+// Subidos antes de sacar la fecha del ID (dic-2026): sin hora, pero el ID da la hora del pago.
+// ABSISCOMP 1215: ID = 13/11 14:55:34 UTC, estado 13:55:34 UTC (una hora corrida): por revisar.
+assert.deepStrictEqual(estados(
+  [base("465456201659269120", "2026-11-12T12:00:00Z", 1215, { fechaEstimada: true })],
+  [pago(1, "2026-11-13T13:55:34Z", 1215, "ABSISCOMP"), pago(2, "2026-11-10T15:00:00Z", 1215)],
+), [["por_monto_hora", "e1"]]);
+// JOSE LINARES -3 10000 con el dia de la carpeta (12/11) y el pago el 11/11 a la hora del ID: conciliado.
+assert.deepStrictEqual(estados(
+  [base("465141827252060160", "2026-11-12T16:00:00Z", 10000, { fechaEstimada: true, soloDia: true, cliente: "11-2026/JOSE LINARES -3" })],
+  [pago(1, "2026-11-11T22:15:42Z", 10000, "Jose_G_Linarez"), pago(2, "2026-11-12T15:00:00Z", 10000), pago(3, "2026-11-12T17:00:00Z", 10000)],
+), [["conciliado", "e1"]]);
+// GRUPO BLUETECH 48.6: la IA leyo 11/11 23:15 Caracas, el ID dice 11/11 03:15 UTC y el estado 02:15 UTC.
+assert.deepStrictEqual(estados(
+  [base("464994889863847936", "2026-11-12T03:15:19Z", 48.6)],
+  [pago(1, "2026-11-11T02:15:19Z", 48.6, "grupobluetech")],
+), [["por_monto_hora", "e1"]]);
+// Sin pago a la hora del ID sigue sin encontrarse.
+assert.deepStrictEqual(estados(
+  [base("465141827252060160", "2026-11-12T16:00:00Z", 10000, { fechaEstimada: true, soloDia: true })],
+  [pago(1, "2026-11-11T22:45:42Z", 10000), pago(2, "2026-11-12T15:00:00Z", 10000), pago(3, "2026-11-12T17:00:00Z", 10000)],
+), [["no_encontrado", null]]);
+
 // Misma hora: conciliado (monto único, aunque el pagador no se parezca).
 assert.deepStrictEqual(estados([base(1, "2026-11-02T14:56:21Z", 40000)], [pago(1, "2026-11-02T14:56:00Z", 40000, "Tecnomax2023")]), [["conciliado", "e1"]]);
 
