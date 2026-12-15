@@ -1,0 +1,111 @@
+// Chequeo del tablero de Inteligencia Comercial (consultas permitidas y puente):
+//   node scripts/check-inteligencia-comercial.cjs
+// Transpila la lógica pura de lib/inteligencia-negocio/comercial con TypeScript
+// y la prueba. No usa la base, Odoo ni internet.
+const fs = require("fs");
+const path = require("path");
+const ts = require("typescript");
+const vm = require("vm");
+const assert = require("assert");
+
+const DIR = path.join(__dirname, "..", "lib/inteligencia-negocio/comercial");
+function cargar(archivo, falsos = {}) {
+  const js = ts.transpileModule(fs.readFileSync(path.join(DIR, archivo), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true, resolveJsonModule: true },
+  }).outputText;
+  const m = { exports: {} };
+  const req = (id) => (falsos[id] ? falsos[id] : id.startsWith("./") ? require(path.join(DIR, id)) : require(id));
+  new Function("require", "module", "exports", js)(req, m, m.exports);
+  return m.exports;
+}
+const { consultaPermitida } = cargar("consultas.ts");
+const P = cargar("puente.ts");
+const plantillas = require(path.join(DIR, "consultas.json"));
+
+// ── Consultas: solo las del tablero, y solo cambian fechas e ids ────────────
+const llena = (sql) =>
+  sql
+    .replace(/\{f\}/g, "2026-04-01")
+    .replace(/\{fs\}/g, "'2026-10-30','2026-11-30'")
+    .replace(/\{vs\}/g, "(82437,'2026-10-25'::date,34,100),(82437,'2026-10-25'::date,34,101)");
+assert.strictEqual(Object.keys(plantillas).length, 16);
+for (const [nombre, sql] of Object.entries(plantillas)) {
+  assert.ok(/^SELECT /.test(sql), `${nombre} empieza con SELECT`);
+  assert.ok(!/\b(INSERT INTO|UPDATE \w+ SET|DELETE FROM|DROP|ALTER|GRANT|COPY|pg_sleep|pg_read)\b/i.test(sql), `${nombre} solo lee`);
+  const q = llena(sql);
+  assert.strictEqual(consultaPermitida(q)?.nombre, nombre);
+  assert.strictEqual(consultaPermitida(q.replace(/ FROM /g, "\n  FROM ")).nombre, nombre, "los saltos de línea no importan");
+  assert.strictEqual(consultaPermitida(q + "; SELECT 1"), null);
+  assert.strictEqual(consultaPermitida(q + " --"), null);
+  assert.strictEqual(consultaPermitida(q.replace("SELECT", "SELECT /* */")), null);
+  if (q.includes("2026-04-01")) assert.strictEqual(consultaPermitida(q.replace("2026-04-01", "2026-04-01' OR '1'='1")), null);
+}
+for (const mala of [null, 5, {}, "", "SELECT login, password FROM res_users", "SELECT 1"]) assert.strictEqual(consultaPermitida(mala), null);
+assert.strictEqual(consultaPermitida(llena(plantillas.cambios_pares).replace(",34,100)", ",34,(SELECT 1))")), null);
+
+// ── El HTML se sirve aislado y con el puente antes que sus scripts ─────────
+assert.ok(/^sandbox /.test(P.CSP_TABLERO) && !P.CSP_TABLERO.includes("allow-same-origin"));
+assert.ok(P.CSP_TABLERO.includes("frame-ancestors 'self'"));
+const html = "<!doctype html><html><head><title>x</title><script>app()</script></head><body></body></html>";
+assert.ok(P.conPuente(html).startsWith("<!doctype html><html><head><script>(function () {"));
+assert.ok(P.conPuente("<!doctype html><style></style>").startsWith("<!doctype html><script>"));
+assert.ok(P.conPuente("<div>x</div>").startsWith("<script>"));
+assert.ok(P.errorTablero("%PDF-1.7"));
+assert.ok(P.errorTablero(html));
+assert.strictEqual(P.errorTablero('<!doctype html><script id="seed">{}</script><script>const Engine = {}</script>'), null);
+assert.ok(P.esColeccion("mercado_cargas") && !P.esColeccion("users_config") && !P.esColeccion(["mercado_cargas"]));
+
+// ── El puente de verdad, con una página de mentira al otro lado ────────────
+(async () => {
+  const guion = /<script>([\s\S]*)<\/script>/.exec(P.conPuente(""))[1];
+  const pedidos = [];
+  let oir;
+  const padre = {
+    postMessage(m) {
+      pedidos.push(m);
+      const valor = m.accion === "leer" ? [{ id: "a", datos: { key: "k1" } }, { id: "b", datos: { key: "k2" } }] : { ok: 1 };
+      const r = m.accion === "odoo" && m.datos.query === "mala" ? { error: { code: "tool_error", message: "no" } } : { valor };
+      setImmediate(() => {
+        oir({ source: {}, data: { canal: P.CANAL, id: m.id, valor: "intruso" } });
+        oir({ source: padre, data: { canal: P.CANAL, id: m.id, ...r } });
+      });
+    },
+  };
+  const w = { parent: padre, fetch: async () => "red", addEventListener: (_, f) => (oir = f) };
+  w.window = w;
+  vm.runInNewContext(guion, { window: w, Response, Map, Promise, Object, Error });
+  const [mcp, db, des] = await Promise.all(["mcp", "db", "downloads"].map((x) => w.claude.use(x)));
+  assert.strictEqual(des, null);
+  assert.deepStrictEqual(await mcp.callTool("Odoo", "run_readonly_query", { query: "q" }), { ok: 1 });
+  await assert.rejects(mcp.callTool("Odoo", "run_readonly_query", { query: "mala" }), (e) => e.code === "tool_error" && e.message === "no");
+  await assert.rejects(mcp.callTool("Gmail", "send", {}), (e) => e.code === "capability_disabled");
+  const s = await db.collection("mercado_cargas").where("key", "==", "k2").get();
+  assert.deepStrictEqual([s.empty, s.docs.length, s.docs[0].id, s.docs[0].data().key], [false, 1, "b", "k2"]);
+  await db.collection("fx_tasas").doc("2026-12-15").set({ usdt: 1 });
+  await db.collection("fx_tasas").doc("2026-12-15").delete();
+  assert.deepStrictEqual(pedidos.slice(-2).map((p) => [p.accion, p.datos.id]), [["guardar", "2026-12-15"], ["borrar", "2026-12-15"]]);
+  assert.strictEqual((await w.fetch("data/odoo.json")).status, 404);
+  assert.strictEqual(await w.fetch("https://cdn/x"), "red");
+
+  // ── Tasas: el texto sale con la forma que busca el tablero ────────────────
+  const pagina =
+    '<style>.a{}</style><p>1 USDT hoy, <!-- -->martes</p><p>1.064,00 Bs</p><p>Tasa BCV: <!-- -->939,56 Bs<!-- --> · Brecha</p>' +
+    "<table><tr><th>mar, 15 dic.</th><td>1.064,00 Bs</td><td>+13%</td></tr><tr><th>mié, 09 dic.</th><td>1.009,98 Bs</td></tr></table>";
+  const t = P.textoTasas(pagina);
+  const visto = JSON.stringify({ content: [{ text: t }] }).replace(/\\n/g, "\n");
+  const m = visto.match(/(\d{1,3}(?:\.\d{3})*,\d{2})\s*Bs\s*\n+\s*Tasa BCV:\s*(\d{1,3}(?:\.\d{3})*,\d{2})\s*Bs/);
+  assert.deepStrictEqual([m[1], m[2]], ["1.064,00", "939,56"]);
+  assert.strictEqual([...visto.matchAll(/\|\s*\w{3},\s*(\d{1,2})\s+(\w{3})\.?\s*\|\s*(\d{1,3}(?:\.\d{3})*,\d{2})\s*Bs/g)].length, 2);
+  assert.strictEqual(P.textoTasas("<p>mantenimiento</p>"), null);
+
+  // ── Respuesta del MCP: JSON o eventos ─────────────────────────────────────
+  const { leerRpc } = cargar("odoo.ts", { "@/lib/agenteia/mcpOauth": {}, "@/lib/demo/modo": {} });
+  const msg = { jsonrpc: "2.0", id: 7, result: { content: [] } };
+  assert.deepStrictEqual(leerRpc(JSON.stringify(msg), 7), msg);
+  assert.deepStrictEqual(leerRpc(`event: message\ndata: {"jsonrpc":"2.0","method":"aviso"}\n\nevent: message\r\ndata: ${JSON.stringify(msg)}\r\n\r\n`, 7), msg);
+  assert.strictEqual(leerRpc("", 7), null);
+  console.log("OK check-inteligencia-comercial");
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
