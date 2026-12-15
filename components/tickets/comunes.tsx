@@ -119,6 +119,7 @@ export function CampoArchivos({
           }}
         />
       </label>
+      <p className={`text-xs ${oscuro ? "text-slate-400" : "text-slate-500"}`}>Imágenes, PDF, Excel, .zip o .html, hasta 8 MB cada uno.</p>
       {archivos.length > 0 && (
         <ul className="flex flex-wrap gap-2">
           {archivos.map((a, i) => (

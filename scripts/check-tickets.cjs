@@ -140,6 +140,16 @@ assert.ok(t.errorSoltar(pr(RICCARDO), RICCARDO, libre));
 // Las tablas del SQL de referencia son las de datos.ts.
 const tablas = (s) =>
   [...s.matchAll(/CREATE TABLE IF NOT EXISTS (?:supricom_panel\.)?(\w+) \(([\s\S]*?)\) ENGINE/g)].map((x) => [x[1], x[2].replace(/\s+/g, " ").trim()]);
+// Adjuntos: .zip y .html entran; el .html nunca se sirve como página.
+assert.strictEqual(t.EXTENSIONES_ADJUNTO.zip, "application/zip");
+assert.strictEqual(t.EXTENSIONES_ADJUNTO.html, "text/html");
+assert.strictEqual(t.EXTENSIONES_ADJUNTO.htm, "text/html");
+assert.strictEqual(t.EXTENSIONES_ADJUNTO.svg, undefined);
+assert.deepStrictEqual(t.descargaAdjunto("text/html"), { tipo: "application/octet-stream", enLinea: false });
+assert.deepStrictEqual(t.descargaAdjunto("application/zip"), { tipo: "application/zip", enLinea: false });
+assert.deepStrictEqual(t.descargaAdjunto("image/png"), { tipo: "image/png", enLinea: true });
+assert.deepStrictEqual(t.descargaAdjunto("application/pdf"), { tipo: "application/pdf", enLinea: true });
+
 const deDatos = tablas(leer("lib/tickets/datos.ts"));
 assert.strictEqual(deDatos.length, 3);
 assert.deepStrictEqual(tablas(leer("sql/tickets_panel.sql")), deDatos, "sql/tickets_panel.sql no es igual a datos.ts");
