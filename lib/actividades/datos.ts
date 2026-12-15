@@ -91,6 +91,13 @@ export function veEquipo(a: Alcance): boolean {
 
 let columnasListas: Promise<void> | null = null;
 
+/**
+ * Lo que el panel deja vacío: sin fecha, sin sede (SuperAdmin, BI), creada por
+ * uno mismo... La tabla es de antes, cuando las pantallas lo exigían, y con la
+ * columna NOT NULL el alta falla entera (ER_BAD_NULL_ERROR).
+ */
+const PUEDEN_IR_VACIAS = ["description", "observacion", "due_date", "cids", "role_id", "assigned_by"];
+
 export function asegurarColumnas(): Promise<void> {
   if (!columnasListas) {
     columnasListas = (async () => {
@@ -118,6 +125,15 @@ export function asegurarColumnas(): Promise<void> {
       const status = (columnas as any[]).find((c) => String(c.Field) === "status");
       if (status && /^enum/i.test(String(status.Type))) {
         await query("ALTER TABLE activities MODIFY COLUMN status VARCHAR(30) NULL DEFAULT 'pending'");
+      }
+      for (const c of columnas as any[]) {
+        if (!PUEDEN_IR_VACIAS.includes(String(c.Field)) || String(c.Null).toUpperCase() !== "NO") continue;
+        try {
+          await query(`ALTER TABLE activities MODIFY COLUMN ${c.Field} ${c.Type} NULL`);
+        } catch (e) {
+          // La lista se sigue viendo aunque no se pueda cambiar la columna.
+          console.error(`[actividades] no se pudo dejar ${c.Field} opcional:`, e);
+        }
       }
       await query(`CREATE TABLE IF NOT EXISTS activity_events (
         id INT AUTO_INCREMENT PRIMARY KEY,
@@ -371,6 +387,12 @@ function fechaValida(v: unknown): string | null {
   return s;
 }
 
+/** Mensaje de un error que no es de reglas, con el código de la base para poder diagnosticarlo. */
+export function mensajeError(e: unknown): string {
+  const codigo = (e as any)?.code;
+  return codigo ? `No se pudo guardar ni leer en la base (${codigo})` : "Error en actividades";
+}
+
 export interface DatosActividad {
   title?: unknown;
   description?: unknown;
@@ -413,8 +435,9 @@ export async function crear(a: Alcance, d: DatosActividad): Promise<Actividad> {
       u.role_id ?? null,
       u.cids ?? null,
       title,
-      texto(d.description, 5000),
-      texto(d.observacion, 5000),
+      // "" y no NULL: en la tabla la descripción era obligatoria.
+      texto(d.description, 5000) ?? "",
+      texto(d.observacion, 5000) ?? "",
       u.email || a.email || "no-email@supricom.com",
       fechaValida(d.due_date),
       asignada ? a.nombre || null : null,
@@ -475,8 +498,8 @@ export async function actualizar(a: Alcance, id: number, d: DatosActividad): Pro
     if (!t) throw new ErrorActividad("El título no puede quedar vacío", 400);
     poner("title", t);
   }
-  if (d.description !== undefined) poner("description", texto(d.description, 5000));
-  if (d.observacion !== undefined) poner("observacion", texto(d.observacion, 5000));
+  if (d.description !== undefined) poner("description", texto(d.description, 5000) ?? "");
+  if (d.observacion !== undefined) poner("observacion", texto(d.observacion, 5000) ?? "");
   if (d.due_date !== undefined) {
     const f = fechaValida(d.due_date);
     poner("due_date", f);

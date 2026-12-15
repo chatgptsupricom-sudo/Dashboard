@@ -1,6 +1,6 @@
 // Panel de actividades: cambiar (cualquier campo, solo lo que venga) y borrar.
 import { requireSession } from "@/lib/auth/roles";
-import { actualizar, alcanceDe, borrar, ErrorActividad } from "@/lib/actividades/datos";
+import { actualizar, alcanceDe, borrar, ErrorActividad, mensajeError } from "@/lib/actividades/datos";
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 function error(e: unknown) {
   if (e instanceof ErrorActividad) return NextResponse.json({ error: e.message }, { status: e.status });
   console.error("[activities/panel/id]", e);
-  return NextResponse.json({ error: "Error en actividades" }, { status: 500 });
+  return NextResponse.json({ error: mensajeError(e) }, { status: 500 });
 }
 
 type Ctx = { params: Promise<{ id: string }> };
