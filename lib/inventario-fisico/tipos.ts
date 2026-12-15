@@ -122,9 +122,10 @@ export const ROLES_ADMIN_INVENTARIO = ["gerente de operaciones"];
  * construye y la prueba), con cualquier rol o sede: páginas, APIs, menú y
  * avisos en vivo. Nadie más, tampoco el SuperAdmin ni Gerente de Operaciones
  * o Almacén. Para abrirla a quien le toca, se deja la lista vacía (y la
- * copia de server.js, `CORREOS_INVENTARIO_EN_DESARROLLO`). Dic-2026: solo Lino.
+ * copia de server.js, `CORREOS_INVENTARIO_EN_DESARROLLO`). Dic-2026: Lino y,
+ * desde el 15-dic, Rangel Hernández (IT), en la sede de su `cids`.
  */
-export const CORREOS_EN_DESARROLLO: string[] = ["lino@supricom.com.ve"];
+export const CORREOS_EN_DESARROLLO: string[] = ["lino@supricom.com.ve", "rangel.hernandez@supricom.com.ve"];
 
 export const seccionEnDesarrollo = (): boolean => CORREOS_EN_DESARROLLO.length > 0;
 
