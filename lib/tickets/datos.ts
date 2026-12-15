@@ -566,6 +566,19 @@ export async function guardarAdjunto(t: Ticket, a: { nombre: string; mime: strin
   avisarPantallas();
 }
 
+/**
+ * Un archivo que el servidor no aceptó queda en el historial del ticket: así el
+ * equipo sabe que el usuario intentó mandar algo (dic-2026, el de Wilker se perdió
+ * sin dejar rastro). No se guarda el archivo.
+ */
+export async function anotarAdjuntoRechazado(t: Ticket, nombre: string, motivo: string, u: UsuarioTicket): Promise<void> {
+  await enTransaccion(async (c) => {
+    await evento(c, t.id, "adjunto_rechazado", `${nombre.slice(-150) || "archivo"}: ${motivo}`, u);
+    await c.query(`UPDATE tickets_panel SET ${NOVEDAD} WHERE id = ?`, [u.email, u.email, t.id]);
+  });
+  avisarPantallas();
+}
+
 export async function obtenerAdjunto(id: number): Promise<{ ticketId: number; nombre: string; mime: string; data: Buffer } | null> {
   const [f] = await db.execute("SELECT ticket_id, nombre, mime, data FROM tickets_adjuntos WHERE id = ?", [id]);
   const r = (f as any[])[0];

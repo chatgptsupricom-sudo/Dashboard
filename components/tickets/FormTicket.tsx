@@ -5,7 +5,7 @@ import { PRIORIDADES, TIPOS, validarTicket, type Prioridad, type TipoTicket } fr
 import { describirRol } from "@/lib/usuarios/descripcionRol";
 import { Bug, Loader2, MessageSquarePlus, Rocket, Send, Wand2, X, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { archivosPegados, CampoArchivos, enviar, subirArchivos } from "./comunes";
+import { archivosPegados, CampoArchivos, campoOscuro, dialogoOscuro, enviar, etiquetaOscura, FondoOscuro, subirArchivos } from "./comunes";
 
 // Mismo estilo que la tarjeta oscura de arriba del tablero (PantallaTickets).
 const ICONO_TIPO: Record<TipoTicket, { icono: LucideIcon; activo: string; color: string }> = {
@@ -21,9 +21,8 @@ const COLOR_PRIORIDAD: Record<Prioridad, { punto: string; activo: string }> = {
   baja: { punto: "bg-slate-400", activo: "border-slate-300/60 bg-white/10 ring-slate-300/50" },
 };
 
-const campo =
-  "w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm text-white placeholder:text-slate-500 transition focus:border-indigo-400/70 focus:bg-white/10 focus:outline-none focus:ring-2 focus:ring-indigo-500/30";
-const etiqueta = "text-[11px] font-semibold uppercase tracking-wider text-slate-400";
+const campo = campoOscuro;
+const etiqueta = etiquetaOscura;
 
 const VACIO = { titulo: "", descripcion: "", tipo: "falla" as TipoTicket, seccion: "", prioridad: "" as Prioridad | "" };
 
@@ -74,7 +73,7 @@ export function FormTicket({
     <Dialog open={abierto} onOpenChange={(o) => !o && !guardando && onCerrar()}>
       <DialogContent
         showCloseButton={false}
-        className="overflow-hidden border-white/10 bg-slate-950 p-0 text-white shadow-2xl shadow-indigo-950/50 sm:max-w-2xl sm:rounded-3xl"
+        className={`${dialogoOscuro} sm:max-w-2xl`}
         onPaste={(e) => {
           const nuevos = archivosPegados(e);
           if (!nuevos.length) return;
@@ -82,14 +81,7 @@ export function FormTicket({
           setArchivos((a) => [...a, ...nuevos]);
         }}
       >
-        {/* El fondo va en su propia capa recortada: si las manchas de color se salieran del recuadro,
-            el modal se podría correr al enfocar un botón. */}
-        <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
-          <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950" />
-          <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgba(255,255,255,.08)_1px,transparent_0)] [background-size:14px_14px]" />
-          <div className="absolute -left-20 -top-20 h-64 w-64 rounded-full bg-indigo-500/30 blur-3xl" />
-          <div className="absolute -bottom-24 right-0 h-64 w-64 rounded-full bg-fuchsia-500/20 blur-3xl" />
-        </div>
+        <FondoOscuro />
 
         <div className="relative max-h-[90vh] overflow-y-auto p-6 [color-scheme:dark] sm:p-7">
           <div className="flex items-start gap-3 pr-8">
