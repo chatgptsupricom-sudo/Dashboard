@@ -687,14 +687,23 @@ export async function conciliacionSemana(
     // Un comprobante sin fecha propia amarrado a mano va en la semana de su pago,
     // no en la que se eligio al subirlo: si no, el pago salia «Sin comprobante» en
     // su semana (dic-2026, DARTETT 620 subido en la del 09/11 y pagado el 16/11).
-    // Solo se lee asi; la fecha guardada no cambia.
-    `SELECT c.id, c.order_id, c.monto, c.moneda, DATE_FORMAT(c.fecha_pago, '%Y-%m-%dT%H:%i:%sZ') AS fecha,
+    // Y uno sin fecha propia cuya carpeta se separa mas de un dia de la hora de
+    // su ID de orden (ID ÷ 2³¹ s desde 2020, `fechaDeOrden`) se lee con la del ID:
+    // la carpeta estaba mal (dic-2026, DON BOSCO 266 en la carpeta del 10/11 y
+    // pagado el 05/11, en otra semana). Solo se lee asi; la fecha guardada no cambia.
+    `SELECT c.id, c.order_id, c.monto, c.moneda, DATE_FORMAT(COALESCE(o.fecha_id, c.fecha_pago), '%Y-%m-%dT%H:%i:%sZ') AS fecha,
             c.fecha_estimada, c.movimiento_id, c.archivo_nombre, c.cliente, c.subido_por, c.created_at, c.company_id,
             DATE_FORMAT(c.amarrado_el, '%Y-%m-%dT%H:%i:%sZ') AS amarrado_el,
             DATE_FORMAT(c.impreso_el, '%Y-%m-%dT%H:%i:%sZ') AS impreso_el, c.impreso_por
        FROM binance_comprobantes c
        LEFT JOIN binance_movimientos m ON c.fecha_estimada > 0 AND m.id = c.movimiento_id
-      WHERE c.tipo = ? AND (CASE WHEN m.id IS NULL THEN c.fecha_pago ELSE m.fecha END) BETWEEN ? AND ?
+       LEFT JOIN (
+         SELECT id, TIMESTAMPADD(SECOND, CAST(order_id AS UNSIGNED) DIV 2147483648, '2020-01-01 00:00:00') AS fecha_id
+           FROM binance_comprobantes
+          WHERE fecha_estimada > 0 AND order_id REGEXP '^[0-9]{15,19}$'
+       ) o ON o.id = c.id AND m.id IS NULL AND o.fecha_id BETWEEN '2023-01-01' AND UTC_TIMESTAMP() + INTERVAL 1 DAY
+             AND ABS(TIMESTAMPDIFF(HOUR, o.fecha_id, c.fecha_pago)) > 24
+      WHERE c.tipo = ? AND COALESCE(m.fecha, o.fecha_id, c.fecha_pago) BETWEEN ? AND ?
       ORDER BY c.fecha_pago`,
     [lado, aMysql(rango.desde), aMysql(rango.hasta)],
   );

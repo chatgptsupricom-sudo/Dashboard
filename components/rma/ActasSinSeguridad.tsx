@@ -17,6 +17,7 @@ import { SignaturePad } from "@/components/seguridad/SignaturePad";
 import { NOMBRES_SUCURSAL } from "@/lib/servicio-tecnico/sucursales";
 import { fechaCorta } from "@/components/rma/estados";
 import { MAX_CEDULA, cedulaValida } from "@/lib/seguridad/cedulaRetira";
+import { firmaRmaRequerida } from "@/lib/seguridad/despachoFirmas";
 
 /**
  * Recepción y entrega del equipo en una sede sin Seguridad
@@ -601,7 +602,9 @@ function DialogoEntrega({
     if (!cedulaValida(cedula)) faltan.push("la cédula de quien se lleva el equipo");
     if (!firmaCliente) faltan.push("la firma de quien retira");
     if (!entrega.trim()) faltan.push("quién entrega por RMA");
-    if (!firmaRma) faltan.push("la firma de RMA");
+    // Por ruta no firma RMA: solo el chofer que se lo lleva.
+    const firmaRmaPedida = firmaRmaRequerida(salePor);
+    if (firmaRmaPedida && !firmaRma) faltan.push("la firma de RMA");
     if (faltan.length) {
       setError(`Falta: ${faltan.join(", ")}.`);
       return;
@@ -619,7 +622,7 @@ function DialogoEntrega({
       observaciones: observaciones.trim() || null,
       firmas: {
         cliente: { data: firmaCliente },
-        tecnico: { nombre: entrega.trim(), data: firmaRma },
+        tecnico: { nombre: entrega.trim(), data: firmaRmaPedida ? firmaRma : null },
       },
       ...(porEntregar.length ? { item_ids: salen } : {}),
     });
@@ -722,9 +725,13 @@ function DialogoEntrega({
             </div>
             <div className="space-y-3 rounded-[10px] border border-slate-200 p-4">
               <PersonaRma value={entrega} onChange={setEntrega} personal={personal} label="Entrega por RMA" />
-              <FirmaCampo etiqueta="Firma de RMA" firmada={!!firmaRma}>
-                <SignaturePad onChange={setFirmaRma} height={130} />
-              </FirmaCampo>
+              {firmaRmaRequerida(salePor) ? (
+                <FirmaCampo etiqueta="Firma de RMA" firmada={!!firmaRma}>
+                  <SignaturePad onChange={setFirmaRma} height={130} />
+                </FirmaCampo>
+              ) : (
+                <p className="text-xs text-slate-500">Sale por ruta: RMA no firma, solo el chofer.</p>
+              )}
             </div>
           </div>
 

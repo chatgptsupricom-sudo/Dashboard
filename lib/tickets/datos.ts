@@ -1,0 +1,491 @@
+import { db } from "@/lib/db";
+import {
+  ABIERTOS,
+  EQUIPO_INICIAL,
+  ESTADOS_SOPORTE,
+  estaAbierto,
+  moverEnCola,
+  permisosDe,
+  PRIORIDADES,
+  TIPOS,
+  ubicarEnCola,
+  validarTicket,
+  type AdjuntoTicket,
+  type EnCola,
+  type EstadoTicket,
+  type EventoTicket,
+  type MiembroEquipo,
+  type PermisosTicket,
+  type Prioridad,
+  type Ticket,
+} from "@/lib/tickets/tipos";
+import type { PoolConnection } from "mysql2/promise";
+
+/**
+ * Datos de los tickets de soporte del panel (ver tipos.ts). Tablas
+ * `tickets_panel`, `tickets_eventos`, `tickets_adjuntos` y `tickets_equipo`,
+ * se crean solas (referencia sql/tickets_panel.sql).
+ */
+
+/** Error que se le muestra tal cual al usuario. */
+export class ErrorTicket extends Error {}
+
+const TABLAS = [
+  `CREATE TABLE IF NOT EXISTS tickets_panel (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    titulo VARCHAR(160) NOT NULL,
+    descripcion TEXT NOT NULL,
+    tipo VARCHAR(20) NOT NULL,
+    seccion VARCHAR(160) NOT NULL DEFAULT '',
+    prioridad VARCHAR(10) NOT NULL,
+    prioridad_pedida VARCHAR(10) NOT NULL,
+    estado VARCHAR(20) NOT NULL DEFAULT 'nuevo',
+    posicion INT NOT NULL DEFAULT 0,
+    solicitante_email VARCHAR(190) NOT NULL,
+    solicitante_nombre VARCHAR(190) NOT NULL DEFAULT '',
+    solicitante_rol VARCHAR(80) NOT NULL DEFAULT '',
+    solicitante_cids INT NULL,
+    asignado_email VARCHAR(190) NULL,
+    asignado_nombre VARCHAR(190) NULL,
+    nov_solicitante TINYINT NOT NULL DEFAULT 0,
+    nov_soporte TINYINT NOT NULL DEFAULT 1,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    actualizado_at TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP,
+    cerrado_at TIMESTAMP NULL DEFAULT NULL,
+    KEY idx_estado (estado, posicion),
+    KEY idx_solicitante (solicitante_email)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS tickets_eventos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    ticket_id INT NOT NULL,
+    accion VARCHAR(30) NOT NULL,
+    detalle TEXT NULL,
+    interno TINYINT NOT NULL DEFAULT 0,
+    usuario_email VARCHAR(190) NOT NULL DEFAULT '',
+    usuario_nombre VARCHAR(190) NOT NULL DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_ticket (ticket_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS tickets_adjuntos (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    ticket_id INT NOT NULL,
+    nombre VARCHAR(200) NOT NULL,
+    mime VARCHAR(120) NOT NULL,
+    tamano INT NOT NULL,
+    data LONGBLOB NOT NULL,
+    subido_por VARCHAR(190) NOT NULL DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    KEY idx_ticket (ticket_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE IF NOT EXISTS tickets_equipo (
+    email VARCHAR(190) NOT NULL PRIMARY KEY,
+    agregado_por VARCHAR(190) NOT NULL DEFAULT '',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+];
+
+let tablasListas: Promise<void> | null = null;
+function ensureTablas(): Promise<void> {
+  if (!tablasListas) {
+    tablasListas = (async () => {
+      for (const t of TABLAS) await db.execute(t);
+    })().catch((e) => {
+      tablasListas = null;
+      throw e;
+    });
+  }
+  return tablasListas;
+}
+
+/* ------------------------------------------------------------- quién llama */
+
+export type UsuarioTicket = { email: string; nombre: string; rol: string; cids: number | null; permisos: PermisosTicket };
+
+/** El de la sesión, con sus permisos. null = la sesión no trae correo. */
+export async function usuarioTicket(p: any): Promise<UsuarioTicket | null> {
+  const email = String(p?.email ?? "").toLowerCase().trim();
+  if (!email) return null;
+  return {
+    email,
+    nombre: String(p?.name || p?.email || ""),
+    rol: String(p?.role ?? ""),
+    cids: Number(p?.cids) || null,
+    permisos: permisosDe(email, p?.role, await correosEquipo()),
+  };
+}
+
+async function correosEquipo(): Promise<string[]> {
+  await ensureTablas();
+  const [f] = await db.execute("SELECT email FROM tickets_equipo ORDER BY created_at, email");
+  const guardados = (f as any[]).map((r) => String(r.email).toLowerCase().trim());
+  return guardados.length ? guardados : EQUIPO_INICIAL;
+}
+
+/** El equipo de soporte con su nombre del panel. */
+export async function equipo(): Promise<MiembroEquipo[]> {
+  const correos = await correosEquipo();
+  const [f] = await db.query("SELECT LOWER(TRIM(email)) AS email, name FROM users_config WHERE LOWER(TRIM(email)) IN (?)", [correos]);
+  const nombres = new Map((f as any[]).map((r) => [r.email, r.name]));
+  return correos.map((email) => ({ email, nombre: nombres.get(email) || email }));
+}
+
+/** Usuarios activos del panel, para elegir el equipo. */
+export async function usuariosDelPanel(): Promise<(MiembroEquipo & { rol: string })[]> {
+  const [f] = await db.query(
+    `SELECT LOWER(TRIM(uc.email)) AS email, MAX(uc.name) AS nombre, MAX(COALESCE(r.display_name, r.name, '')) AS rol
+       FROM users_config uc LEFT JOIN roles r ON r.id = uc.role_id
+      WHERE uc.email LIKE '%_@_%' AND COALESCE(uc.is_active, 1) = 1
+      GROUP BY LOWER(TRIM(uc.email)) ORDER BY nombre`,
+  );
+  return (f as any[]).map((r) => ({ email: r.email, nombre: r.nombre || r.email, rol: r.rol || "" }));
+}
+
+export async function guardarEquipo(correos: unknown, u: UsuarioTicket): Promise<void> {
+  if (!u.permisos.configura) throw new ErrorTicket("No puedes cambiar el equipo de soporte.");
+  const pedidos = [...new Set((Array.isArray(correos) ? correos : []).map((c) => String(c).toLowerCase().trim()).filter(Boolean))];
+  if (!pedidos.length) throw new ErrorTicket("Deja al menos a una persona en el equipo de soporte.");
+  const validos = new Set((await usuariosDelPanel()).map((x) => x.email));
+  const malo = pedidos.find((c) => !validos.has(c));
+  if (malo) throw new ErrorTicket(`${malo} no es un usuario activo del panel.`);
+  await enTransaccion(async (c) => {
+    await c.query("DELETE FROM tickets_equipo");
+    await c.query("INSERT INTO tickets_equipo (email, agregado_por) VALUES ?", [pedidos.map((e) => [e, u.email])]);
+  });
+}
+
+/* ------------------------------------------------------------- lectura */
+
+const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
+
+const COLS = `id, titulo, descripcion, tipo, seccion, prioridad, prioridad_pedida, estado, posicion, solicitante_email,
+  solicitante_nombre, solicitante_rol, solicitante_cids, asignado_email, asignado_nombre, nov_solicitante, nov_soporte,
+  created_at, actualizado_at, cerrado_at`;
+
+const aTicket = (r: any): Ticket => ({
+  ...r,
+  posicion: Number(r.posicion) || 0,
+  solicitante_cids: r.solicitante_cids == null ? null : Number(r.solicitante_cids),
+  nov_solicitante: !!Number(r.nov_solicitante),
+  nov_soporte: !!Number(r.nov_soporte),
+  created_at: iso(r.created_at),
+  actualizado_at: iso(r.actualizado_at),
+  cerrado_at: iso(r.cerrado_at),
+});
+
+/** Los que abrió la persona: los abiertos primero, por su puesto en la cola. */
+export async function misTickets(u: UsuarioTicket): Promise<Ticket[]> {
+  const [f] = await db.query(
+    `SELECT ${COLS} FROM tickets_panel WHERE solicitante_email = ? ORDER BY estado IN (?) DESC, posicion, id DESC LIMIT 300`,
+    [u.email, ABIERTOS],
+  );
+  return (f as any[]).map(aTicket);
+}
+
+export async function cola(): Promise<Ticket[]> {
+  const [f] = await db.query(`SELECT ${COLS} FROM tickets_panel WHERE estado IN (?) ORDER BY posicion, id`, [ABIERTOS]);
+  return (f as any[]).map(aTicket);
+}
+
+/** Cuántos hay en la cola (quien abrió uno ve "3.º de 8"). */
+export async function largoDeCola(): Promise<number> {
+  const [f] = await db.query("SELECT COUNT(*) AS n FROM tickets_panel WHERE estado IN (?)", [ABIERTOS]);
+  return Number((f as any[])[0]?.n) || 0;
+}
+
+/** Los cerrados de los últimos 12 meses, el más reciente primero. */
+export async function cerrados(): Promise<Ticket[]> {
+  const [f] = await db.query(
+    `SELECT ${COLS} FROM tickets_panel WHERE estado NOT IN (?) AND cerrado_at >= DATE_SUB(NOW(), INTERVAL 12 MONTH)
+      ORDER BY cerrado_at DESC, id DESC LIMIT 1000`,
+    [ABIERTOS],
+  );
+  return (f as any[]).map(aTicket);
+}
+
+/** Cuántos tickets tienen algo sin ver para esta persona (contador del menú). */
+export async function pendientesDeVer(u: UsuarioTicket): Promise<number> {
+  const [f] = await db.query(
+    `SELECT COUNT(*) AS n FROM tickets_panel
+      WHERE (solicitante_email = ? AND nov_solicitante = 1)${u.permisos.atiende ? " OR (estado IN (?) AND nov_soporte = 1)" : ""}`,
+    [u.email, ABIERTOS],
+  );
+  return Number((f as any[])[0]?.n) || 0;
+}
+
+/** Uno solo, si quien lo pide lo puede ver (null si no). */
+export async function obtener(id: number, u: UsuarioTicket): Promise<Ticket | null> {
+  if (!Number.isInteger(id) || id <= 0) return null;
+  const [f] = await db.execute(`SELECT ${COLS} FROM tickets_panel WHERE id = ?`, [id]);
+  const t = (f as any[])[0] ? aTicket((f as any[])[0]) : null;
+  return t && (u.permisos.veTodo || t.solicitante_email === u.email) ? t : null;
+}
+
+/** Historial; las notas internas solo las ve soporte. */
+export async function eventos(id: number, conInternos: boolean): Promise<EventoTicket[]> {
+  const [f] = await db.execute(
+    `SELECT id, accion, detalle, interno, usuario_email, usuario_nombre, created_at FROM tickets_eventos
+      WHERE ticket_id = ?${conInternos ? "" : " AND interno = 0"} ORDER BY id`,
+    [id],
+  );
+  return (f as any[]).map((e) => ({ ...e, detalle: e.detalle || "", interno: !!Number(e.interno), created_at: iso(e.created_at) }));
+}
+
+export async function adjuntos(id: number): Promise<AdjuntoTicket[]> {
+  const [f] = await db.execute("SELECT id, nombre, mime, tamano FROM tickets_adjuntos WHERE ticket_id = ? ORDER BY id", [id]);
+  return f as AdjuntoTicket[];
+}
+
+/* ------------------------------------------------------------- escritura */
+
+async function enTransaccion<T>(fn: (c: PoolConnection) => Promise<T>): Promise<T> {
+  const c = await db.getConnection();
+  try {
+    await c.beginTransaction();
+    const r = await fn(c);
+    await c.commit();
+    return r;
+  } catch (e) {
+    await c.rollback().catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
+}
+
+/**
+ * Todo lo que cambia la cola pasa por aquí, de a uno: dos tickets que entran a
+ * la vez, o uno que entra mientras Gabriel mueve otro, no se pisan el puesto.
+ * `orden` = la cola como queda; se renumera desde 1 (vacío = no cambió).
+ */
+async function conCola<T>(fn: (c: PoolConnection, cola: EnCola[]) => Promise<{ orden: number[]; valor: T }>): Promise<T> {
+  const c = await db.getConnection();
+  let tomado = false;
+  try {
+    const [l] = await c.query("SELECT GET_LOCK('tickets_panel_cola', 10) AS ok");
+    tomado = Number((l as any[])[0]?.ok) === 1;
+    if (!tomado) throw new ErrorTicket("La cola se está actualizando. Intenta de nuevo.");
+    await c.beginTransaction();
+    const [f] = await c.query("SELECT id, prioridad FROM tickets_panel WHERE estado IN (?) ORDER BY posicion, id", [ABIERTOS]);
+    const { orden, valor } = await fn(c, f as EnCola[]);
+    if (orden.length) await c.query("UPDATE tickets_panel SET posicion = FIELD(id, ?) WHERE id IN (?)", [orden, orden]);
+    await c.commit();
+    return valor;
+  } catch (e) {
+    await c.rollback().catch(() => {});
+    throw e;
+  } finally {
+    if (tomado) await c.query("SELECT RELEASE_LOCK('tickets_panel_cola')").catch(() => {});
+    c.release();
+  }
+}
+
+async function evento(c: PoolConnection, id: number, accion: string, detalle: string, u: UsuarioTicket, interno = false) {
+  await c.query(
+    "INSERT INTO tickets_eventos (ticket_id, accion, detalle, interno, usuario_email, usuario_nombre) VALUES (?,?,?,?,?,?)",
+    [id, accion, detalle, interno ? 1 : 0, u.email, u.nombre],
+  );
+}
+
+/**
+ * Hay algo nuevo para el otro lado: lo que hace quien abrió el ticket es para
+ * soporte y al revés. Lleva dos parámetros: el correo de quien lo hace, dos veces.
+ */
+const NOVEDAD = `nov_solicitante = IF(solicitante_email = ?, nov_solicitante, 1),
+  nov_soporte = IF(solicitante_email = ?, 1, nov_soporte), actualizado_at = NOW()`;
+
+/** Avisa a las pantallas abiertas que algo cambió; no dice qué (el socket llega a todos). */
+function avisarPantallas() {
+  (globalThis as any).io?.emit("tickets_actualizados");
+}
+
+const texto = (v: unknown, max = 4000) => String(v ?? "").trim().slice(0, max);
+
+export async function crear(b: unknown, u: UsuarioTicket): Promise<number> {
+  const v = validarTicket(b);
+  if ("error" in v) throw new ErrorTicket(v.error);
+  const t = v.ticket;
+  const id = await conCola(async (c, enCola) => {
+    const [r] = await c.query(
+      `INSERT INTO tickets_panel (titulo, descripcion, tipo, seccion, prioridad, prioridad_pedida, solicitante_email,
+         solicitante_nombre, solicitante_rol, solicitante_cids) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+      [t.titulo, t.descripcion, t.tipo, t.seccion, t.prioridad, t.prioridad, u.email, u.nombre, u.rol, u.cids],
+    );
+    const nuevo = (r as any).insertId as number;
+    await evento(c, nuevo, "creado", `${TIPOS[t.tipo]} · Prioridad ${PRIORIDADES[t.prioridad].etiqueta.toLowerCase()}`, u);
+    return { orden: ubicarEnCola(enCola, { id: nuevo, prioridad: t.prioridad }), valor: nuevo };
+  });
+  avisarPantallas();
+  return id;
+}
+
+/** Ya abrió el detalle: se apaga el aviso de su lado. */
+export async function marcarVisto(t: Ticket, u: UsuarioTicket): Promise<void> {
+  const cambios = [
+    t.solicitante_email === u.email && t.nov_solicitante && "nov_solicitante = 0",
+    u.permisos.atiende && t.nov_soporte && "nov_soporte = 0",
+  ].filter(Boolean);
+  if (!cambios.length) return;
+  await db.execute(`UPDATE tickets_panel SET ${cambios.join(", ")} WHERE id = ?`, [t.id]);
+  avisarPantallas();
+}
+
+/**
+ * Comentario. Si soporte esperaba la respuesta del usuario y el usuario
+ * contesta, el ticket vuelve solo a "En proceso".
+ */
+export async function comentar(t: Ticket, b: any, u: UsuarioTicket): Promise<void> {
+  const detalle = texto(b?.texto);
+  if (!detalle) throw new ErrorTicket("Escribe el comentario.");
+  const interno = !!b?.interno && u.permisos.veTodo;
+  await enTransaccion(async (c) => {
+    await evento(c, t.id, "comentario", detalle, u, interno);
+    if (interno) return;
+    await c.query(
+      `UPDATE tickets_panel SET estado = IF(estado = 'esperando' AND solicitante_email = ?, 'en_proceso', estado), ${NOVEDAD} WHERE id = ?`,
+      [u.email, u.email, u.email, t.id],
+    );
+  });
+  avisarPantallas();
+}
+
+const exigeGestion = (u: UsuarioTicket) => {
+  if (!u.permisos.gestiona) throw new ErrorTicket("Solo el equipo de soporte puede hacer esto.");
+};
+
+/** "Atender" (a sí mismo) o pasarlo a otra persona del equipo. Uno sin atender pasa a "En proceso". */
+export async function asignar(t: Ticket, correo: unknown, u: UsuarioTicket): Promise<void> {
+  exigeGestion(u);
+  const quien = (await equipo()).find((m) => m.email === String(correo ?? "").toLowerCase().trim());
+  if (!quien) throw new ErrorTicket("Elige a alguien del equipo de soporte.");
+  await enTransaccion(async (c) => {
+    const [r] = await c.query(
+      `UPDATE tickets_panel SET asignado_email = ?, asignado_nombre = ?, estado = IF(estado = 'nuevo', 'en_proceso', estado), ${NOVEDAD}
+        WHERE id = ? AND estado IN (?)`,
+      [quien.email, quien.nombre, u.email, u.email, t.id, ABIERTOS],
+    );
+    if (!(r as any).affectedRows) throw new ErrorTicket("El ticket ya está cerrado.");
+    await evento(c, t.id, "asignado", quien.nombre, u);
+  });
+  avisarPantallas();
+}
+
+async function cerrar(t: Ticket, estado: EstadoTicket, nota: string, u: UsuarioTicket) {
+  await conCola(async (c, enCola) => {
+    const [r] = await c.query(
+      `UPDATE tickets_panel SET estado = ?, posicion = 0, cerrado_at = NOW(), ${NOVEDAD} WHERE id = ? AND estado IN (?)`,
+      [estado, u.email, u.email, t.id, ABIERTOS],
+    );
+    if (!(r as any).affectedRows) throw new ErrorTicket("El ticket ya está cerrado.");
+    await evento(c, t.id, estado, nota, u);
+    return { orden: enCola.map((x) => x.id).filter((x) => x !== t.id), valor: null };
+  });
+}
+
+/** Cambio de estado de soporte (ESTADOS_SOPORTE), con su nota si la exige. */
+export async function cambiarEstado(t: Ticket, b: any, u: UsuarioTicket): Promise<void> {
+  exigeGestion(u);
+  const estado = String(b?.estado) as EstadoTicket;
+  const regla = Object.prototype.hasOwnProperty.call(ESTADOS_SOPORTE, estado) ? ESTADOS_SOPORTE[estado] : undefined;
+  if (!regla) throw new ErrorTicket("Estado inválido.");
+  const nota = texto(b?.nota);
+  if (regla.nota && !nota) throw new ErrorTicket(regla.nota);
+  if (!estaAbierto(estado)) {
+    await cerrar(t, estado, nota, u);
+  } else {
+    await enTransaccion(async (c) => {
+      const [r] = await c.query(`UPDATE tickets_panel SET estado = ?, ${NOVEDAD} WHERE id = ? AND estado IN (?)`, [
+        estado,
+        u.email,
+        u.email,
+        t.id,
+        ABIERTOS,
+      ]);
+      if (!(r as any).affectedRows) throw new ErrorTicket("El ticket ya está cerrado. Reábrelo primero.");
+      await evento(c, t.id, estado, nota, u);
+    });
+  }
+  avisarPantallas();
+}
+
+/** Quien lo abrió ya no lo necesita. */
+export async function retirar(t: Ticket, u: UsuarioTicket): Promise<void> {
+  if (t.solicitante_email !== u.email) throw new ErrorTicket("Solo lo retira quien lo abrió.");
+  await cerrar(t, "retirado", "", u);
+  avisarPantallas();
+}
+
+/** Un cerrado vuelve a la cola, según su prioridad. */
+export async function reabrir(t: Ticket, b: any, u: UsuarioTicket): Promise<void> {
+  if (t.solicitante_email !== u.email && !u.permisos.gestiona) throw new ErrorTicket("No puedes reabrir este ticket.");
+  const motivo = texto(b?.texto);
+  if (!motivo) throw new ErrorTicket("Escribe por qué lo reabres.");
+  await conCola(async (c, enCola) => {
+    const [r] = await c.query(
+      `UPDATE tickets_panel SET estado = IF(asignado_email IS NULL, 'nuevo', 'en_proceso'), cerrado_at = NULL, ${NOVEDAD}
+        WHERE id = ? AND estado NOT IN (?)`,
+      [u.email, u.email, t.id, ABIERTOS],
+    );
+    if (!(r as any).affectedRows) throw new ErrorTicket("El ticket ya está abierto.");
+    await evento(c, t.id, "reabierto", motivo, u);
+    return { orden: ubicarEnCola(enCola, t), valor: null };
+  });
+  avisarPantallas();
+}
+
+const exigeOrden = (u: UsuarioTicket) => {
+  if (!u.permisos.ordena) throw new ErrorTicket("Solo Gabriel Camacho cambia el orden y la prioridad de los tickets.");
+};
+
+export async function cambiarPrioridad(t: Ticket, prioridad: Prioridad, u: UsuarioTicket): Promise<void> {
+  exigeOrden(u);
+  await conCola(async (c, enCola) => {
+    const antes = enCola.find((x) => x.id === t.id);
+    if (!antes) throw new ErrorTicket("El ticket ya está cerrado.");
+    if (antes.prioridad === prioridad) return { orden: [], valor: null };
+    await c.query(`UPDATE tickets_panel SET prioridad = ?, ${NOVEDAD} WHERE id = ?`, [prioridad, u.email, u.email, t.id]);
+    await evento(c, t.id, "prioridad", `${PRIORIDADES[antes.prioridad].etiqueta} → ${PRIORIDADES[prioridad].etiqueta}`, u);
+    return { orden: ubicarEnCola(enCola, { id: t.id, prioridad }), valor: null };
+  });
+  avisarPantallas();
+}
+
+/** Lo pone delante de otro (`antesDe`), o al final con null. Su puesto lo ve el usuario, no es una novedad. */
+export async function mover(t: Ticket, antesDe: number | null, u: UsuarioTicket): Promise<void> {
+  exigeOrden(u);
+  await conCola(async (c, enCola) => {
+    const ids = enCola.map((x) => x.id);
+    const orden = moverEnCola(ids, t.id, antesDe);
+    if (!orden) throw new ErrorTicket("La cola cambió mientras tanto. Revisa el orden y vuelve a moverlo.");
+    const de = ids.indexOf(t.id) + 1;
+    const a = orden.indexOf(t.id) + 1;
+    if (de === a) return { orden: [], valor: null };
+    await evento(c, t.id, "movido", `Del puesto ${de} al ${a}`, u);
+    return { orden, valor: null };
+  });
+  avisarPantallas();
+}
+
+/* ------------------------------------------------------------- adjuntos */
+
+export async function guardarAdjunto(t: Ticket, a: { nombre: string; mime: string; data: Buffer }, u: UsuarioTicket): Promise<void> {
+  const nombre = a.nombre.slice(-200);
+  await enTransaccion(async (c) => {
+    await c.query("INSERT INTO tickets_adjuntos (ticket_id, nombre, mime, tamano, data, subido_por) VALUES (?,?,?,?,?,?)", [
+      t.id,
+      nombre,
+      a.mime,
+      a.data.length,
+      a.data,
+      u.email,
+    ]);
+    await evento(c, t.id, "adjunto", nombre, u);
+    await c.query(`UPDATE tickets_panel SET ${NOVEDAD} WHERE id = ?`, [u.email, u.email, t.id]);
+  });
+  avisarPantallas();
+}
+
+export async function obtenerAdjunto(id: number): Promise<{ ticketId: number; nombre: string; mime: string; data: Buffer } | null> {
+  const [f] = await db.execute("SELECT ticket_id, nombre, mime, data FROM tickets_adjuntos WHERE id = ?", [id]);
+  const r = (f as any[])[0];
+  return r ? { ticketId: Number(r.ticket_id), nombre: r.nombre, mime: r.mime, data: r.data } : null;
+}
