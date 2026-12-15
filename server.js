@@ -166,7 +166,7 @@ function salasMercancia(sesion) {
 // Mientras la seccion se desarrolla solo escuchan estos correos: copia de
 // CORREOS_EN_DESARROLLO de lib/inventario-fisico/tipos.ts (las dos listas
 // iguales, lo revisa scripts/check-inventario-fisico.cjs).
-const CORREOS_INVENTARIO_EN_DESARROLLO = ["lino@supricom.com.ve"];
+const CORREOS_INVENTARIO_EN_DESARROLLO = ["lino@supricom.com.ve", "rangel.hernandez@supricom.com.ve"];
 
 // Sedes con inventario fisico (SEDES_INVENTARIO de lib/inventario-fisico/tipos.ts):
 // Valencia, Caracas y Panama, cada una con su jornada y su sala.
