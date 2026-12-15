@@ -1,7 +1,7 @@
 "use client";
 
 import { Ban, Check, Loader2, Plus, Trash2, Undo2, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,12 +24,12 @@ import {
   LARGO_ITEM,
   LIMITE_CHECKLIST,
   LIMITE_ETIQUETAS,
-  NOMBRE_SEDE,
   atajosFecha,
   normalizarEtiquetas,
 } from "@/lib/actividades/tipos";
 import { ESTILO_PRIORIDAD } from "./comunes";
 import Historial from "./Historial";
+import SelectorPersona from "./SelectorPersona";
 
 /** Los que se eligen a mano; En revisión y Bloqueada tienen sus propios botones. */
 const ESTADOS_ELEGIBLES = ESTADOS.filter((s) => s.id !== "review" && s.id !== "blocked");
@@ -130,16 +130,6 @@ export default function FormActividad({
   }, [abierto, actividad?.id]);
 
   const set = <K extends keyof DatosFormulario>(k: K, v: DatosFormulario[K]) => setD((x) => ({ ...x, [k]: v }));
-
-  const porSede = useMemo(() => {
-    const m = new Map<string, PersonaVisible[]>();
-    for (const p of personas) {
-      const s = p.cids != null ? NOMBRE_SEDE[p.cids] ?? `Sede ${p.cids}` : "Sin sede";
-      if (!m.has(s)) m.set(s, []);
-      m.get(s)!.push(p);
-    }
-    return [...m.entries()].sort(([a], [b]) => a.localeCompare(b, "es"));
-  }, [personas]);
 
   const agregarPaso = () => {
     const t = paso.trim();
@@ -244,24 +234,15 @@ export default function FormActividad({
                 <label className={etiqueta} htmlFor="act-persona">
                   Responsable
                 </label>
-                <select
+                <SelectorPersona
                   id="act-persona"
-                  value={String(d.user_id)}
-                  onChange={(e) => set("user_id", Number(e.target.value))}
+                  valor={String(d.user_id)}
+                  personas={personas}
+                  fijas={[{ valor: String(yo), etiqueta: "Yo" }]}
+                  onElegir={(v) => set("user_id", Number(v))}
                   disabled={soloLectura}
                   className={campo}
-                >
-                  {porSede.map(([sede, lista]) => (
-                    <optgroup key={sede} label={sede}>
-                      {lista.map((p) => (
-                        <option key={p.id} value={String(p.id)}>
-                          {p.id === yo ? `${p.name} (yo)` : p.name}
-                          {p.role ? ` — ${p.role}` : ""}
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </select>
+                />
               </div>
             )}
 

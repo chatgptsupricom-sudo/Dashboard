@@ -17,8 +17,23 @@ function cargar(rel) {
   new Function("require", "module", "exports", js)(req, m, m.exports);
   return (cache[rel] = m.exports);
 }
-const { transicion, asignadaPorOtro, normalizarEstado, normalizarEtiquetas } = cargar("tipos");
+const { transicion, asignadaPorOtro, normalizarEstado, normalizarEtiquetas, buscarPersonas } = cargar("tipos");
 const { interpretarAlta } = cargar("altaRapida");
+
+// --- Buscador de personas ---
+const gente = [
+  { id: 1, name: "Ana Pérez", email: "ana@x", role: "Vendedor", cids: 9 },
+  { id: 2, name: "José Romero", email: "jose@x", role: "Compras", cids: 10 },
+  { id: 3, name: "Romina Díaz", email: "romina@x", role: "RMA", cids: 10 },
+  { id: 4, name: "Luis Soto", email: "ventas@x", role: "SuperAdmin", cids: null },
+];
+const ids = (q) => buscarPersonas(q, gente).flatMap(([, l]) => l.map((p) => p.id));
+assert.deepStrictEqual(buscarPersonas("", gente).map(([s]) => s), ["Caracas", "Sin sede", "Valencia"]);
+assert.deepStrictEqual(ids("perez"), [1]); // sin acentos
+assert.deepStrictEqual(ids("romero jose"), [2]); // en cualquier orden
+assert.deepStrictEqual(ids("caracas rma"), [3]); // sede y rol
+assert.deepStrictEqual(ids("ventas"), [4]); // correo
+assert.deepStrictEqual(ids("zzz"), []);
 
 // --- Alta rápida (2026-12-01 es martes) ---
 const hoy = "2026-12-01";

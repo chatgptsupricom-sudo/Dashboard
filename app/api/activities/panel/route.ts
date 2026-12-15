@@ -7,6 +7,7 @@ import {
   crear,
   ErrorActividad,
   listar,
+  mensajeError,
   personasVisibles,
   veEquipo,
   type Vista,
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
 function error(e: unknown) {
   if (e instanceof ErrorActividad) return NextResponse.json({ error: e.message }, { status: e.status });
   console.error("[activities/panel]", e);
-  return NextResponse.json({ error: "Error en actividades" }, { status: 500 });
+  return NextResponse.json({ error: mensajeError(e) }, { status: 500 });
 }
 
 export async function GET(req: NextRequest) {
