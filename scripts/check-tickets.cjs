@@ -61,11 +61,11 @@ assert.strictEqual(t.moverEnCola([1, 2, 3], 1, 9), null);
 
 // Solo Gabriel ordena; los desarrolladores atienden; nadie más ve el tablero (tampoco el SuperAdmin).
 const gabriel = t.permisosDe(" Gabriel.Camacho@supricom.com ");
-assert.deepStrictEqual(gabriel, { ordena: true, atiende: false, gestiona: true, veTodo: true });
+assert.deepStrictEqual(gabriel, { ordena: true, atiende: false, gestiona: true, asigna: true, veTodo: true });
 for (const dev of ["lino@supricom.com.ve", "WEBMASTER02@supricom.com.ve", "dmedina@supricom.com.ve"]) {
-  assert.deepStrictEqual(t.permisosDe(dev), { ordena: false, atiende: true, gestiona: true, veTodo: true }, dev);
+  assert.deepStrictEqual(t.permisosDe(dev), { ordena: false, atiende: true, gestiona: true, asigna: dev.toLowerCase() === "webmaster02@supricom.com.ve", veTodo: true }, dev);
 }
-assert.deepStrictEqual(t.permisosDe("otro@x.com"), { ordena: false, atiende: false, gestiona: false, veTodo: false });
+assert.deepStrictEqual(t.permisosDe("otro@x.com"), { ordena: false, atiende: false, gestiona: false, asigna: false, veTodo: false });
 assert.strictEqual(t.permisosDe("").veTodo, false);
 assert.strictEqual(t.DESARROLLADORES.length, 3);
 
@@ -115,6 +115,27 @@ assert.strictEqual(t.textoMs(24 * 3600_000), "1 día");
 const cerrado = (estado, h) => ({ estado, created_at: "2026-12-01T00:00:00Z", cerrado_at: new Date(Date.parse("2026-12-01T00:00:00Z") + h * 3600_000).toISOString() });
 assert.strictEqual(t.promedioResolucion([cerrado("resuelto", 2), cerrado("resuelto", 4), cerrado("retirado", 90)]), 3 * 3600_000);
 assert.strictEqual(t.promedioResolucion([]), null);
+
+// Tomar y asignar: los tres toman (si nadie lo tiene); solo Riccardo (y Gabriel) se lo da a otro o se lo quita.
+const LINO = "lino@supricom.com.ve", RICCARDO = "webmaster02@supricom.com.ve", DARIO = "dmedina@supricom.com.ve";
+const libre = { asignado_email: null, asignado_nombre: null };
+const deDario = { asignado_email: DARIO, asignado_nombre: "Dario" };
+const pr = (x) => t.permisosDe(x);
+assert.strictEqual(t.errorAsignar(pr(LINO), LINO, libre, LINO), null, "Lino toma uno libre");
+assert.strictEqual(t.errorAsignar(pr(DARIO), DARIO, libre, DARIO), null, "Dario toma uno libre");
+assert.match(t.errorAsignar(pr(LINO), LINO, libre, DARIO), /Solo Riccardo/, "Lino no asigna");
+assert.match(t.errorAsignar(pr(LINO), LINO, deDario, LINO), /Dario.*Riccardo/, "Lino no le quita a Dario");
+assert.match(t.errorAsignar(pr(DARIO), DARIO, deDario, DARIO), /Ya lo tienes/);
+assert.strictEqual(t.errorAsignar(pr(RICCARDO), RICCARDO, libre, LINO), null, "Riccardo asigna a Lino");
+assert.strictEqual(t.errorAsignar(pr(RICCARDO), RICCARDO, deDario, LINO), null, "Riccardo se lo pasa a Lino");
+assert.strictEqual(t.errorAsignar(pr(RICCARDO), RICCARDO, deDario, RICCARDO), null, "Riccardo lo toma");
+assert.strictEqual(t.errorAsignar(pr("gabriel.camacho@supricom.com"), "gabriel.camacho@supricom.com", libre, DARIO), null, "Gabriel asigna");
+assert.ok(t.errorAsignar(pr("otro@x.com"), "otro@x.com", libre, "otro@x.com"));
+assert.ok(t.errorAsignar(pr(RICCARDO), RICCARDO, libre, ""));
+assert.strictEqual(t.errorSoltar(pr(DARIO), DARIO, deDario), null, "Dario suelta el suyo");
+assert.ok(t.errorSoltar(pr(LINO), LINO, deDario), "Lino no suelta el de Dario");
+assert.strictEqual(t.errorSoltar(pr(RICCARDO), RICCARDO, deDario), null, "Riccardo lo deja sin asignar");
+assert.ok(t.errorSoltar(pr(RICCARDO), RICCARDO, libre));
 
 // Las tablas del SQL de referencia son las de datos.ts.
 const tablas = (s) =>

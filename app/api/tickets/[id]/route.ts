@@ -9,6 +9,7 @@ import {
   mover,
   reabrir,
   retirar,
+  soltar,
 } from "@/lib/tickets/datos";
 import { falloTicket, ticketDeLaRuta } from "@/lib/tickets/http";
 import { esPrioridad } from "@/lib/tickets/tipos";
@@ -22,7 +23,9 @@ export const runtime = "nodejs";
 //     visto | comentar {texto, interno?}         quien lo puede ver (interno: no lo ve quien lo abrió)
 //     retirar                                    quien lo abrió
 //     reabrir {texto}                            quien lo abrió o soporte
-//     asignar {email} | estado {estado, nota}    soporte y Gabriel
+//     asignar {email}                            tomarlo (email propio, si nadie lo tiene) o, Riccardo y Gabriel, dárselo a otro
+//     soltar                                     quien lo tiene, Riccardo o Gabriel
+//     estado {estado, nota}                      soporte y Gabriel
 //     prioridad {prioridad} | mover {antes_de}   solo Gabriel (antes_de null = al final)
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -56,6 +59,9 @@ export async function PATCH(request: NextRequest, { params }: Ctx) {
         break;
       case "asignar":
         await asignar(t, b.email, u);
+        break;
+      case "soltar":
+        await soltar(t, u);
         break;
       case "estado":
         await cambiarEstado(t, b, u);

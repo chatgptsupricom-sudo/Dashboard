@@ -2,6 +2,8 @@ import { db } from "@/lib/db";
 import {
   ABIERTOS,
   DESARROLLADORES,
+  errorAsignar,
+  errorSoltar,
   ESTADOS_SOPORTE,
   estaAbierto,
   moverEnCola,
@@ -381,21 +383,63 @@ const exigeGestion = (u: UsuarioTicket) => {
   if (!u.permisos.gestiona) throw new ErrorTicket("Solo el equipo de soporte puede hacer esto.");
 };
 
-/** "Atender" (a sí mismo) o pasarlo a otra persona del equipo. Uno sin atender pasa a "En proceso". */
+/**
+ * Tomar un ticket (a sí mismo) o, quien asigna (Riccardo), dárselo a otra persona
+ * del equipo. Reglas en errorAsignar de tipos.ts. Uno sin atender pasa a "En proceso".
+ */
 export async function asignar(t: Ticket, correo: unknown, u: UsuarioTicket): Promise<void> {
   exigeGestion(u);
-  const quien = (await equipo()).find((m) => m.email === String(correo ?? "").toLowerCase().trim());
-  if (!quien) throw new ErrorTicket("Elige a alguien del equipo de soporte.");
+  const destino = String(correo ?? "").toLowerCase().trim();
+  const quien = (await equipo()).find((m) => m.email === destino);
+  if (!quien) throw new ErrorTicket("Elige a alguien del equipo del panel.");
+  const error = errorAsignar(u.permisos, u.email, t, destino);
+  if (error) throw new ErrorTicket(error);
+  const tomar = destino === u.email;
   await enTransaccion(async (c) => {
+    // Quien solo toma no le gana a otro que lo tomó en el mismo momento.
     const [r] = await c.query(
       `UPDATE tickets_panel SET asignado_email = ?, asignado_nombre = ?, estado = IF(estado = 'nuevo', 'en_proceso', estado), ${NOVEDAD}
-        WHERE id = ? AND estado IN (?)`,
-      [quien.email, quien.nombre, u.email, u.email, t.id, ABIERTOS],
+        WHERE id = ? AND estado IN (?)${u.permisos.asigna ? "" : " AND (asignado_email IS NULL OR asignado_email = ?)"}`,
+      [quien.email, quien.nombre, u.email, u.email, t.id, ABIERTOS, ...(u.permisos.asigna ? [] : [u.email])],
     );
-    if (!(r as any).affectedRows) throw new ErrorTicket("El ticket ya está cerrado.");
-    await evento(c, t.id, "asignado", quien.nombre, u);
+    if (!(r as any).affectedRows) {
+      const [f] = await c.query("SELECT estado, asignado_nombre FROM tickets_panel WHERE id = ?", [t.id]);
+      const ahora = (f as any[])[0];
+      throw new ErrorTicket(ahora && ABIERTOS.includes(ahora.estado) ? `Ya lo tomó ${ahora.asignado_nombre || "otra persona"}.` : "El ticket ya está cerrado.");
+    }
+    await evento(c, t.id, tomar ? "tomado" : "asignado", quien.nombre, u);
   });
   avisarPantallas();
+}
+
+/** Soltar un ticket: queda sin nadie y, si estaba en proceso, vuelve a "Sin atender". */
+export async function soltar(t: Ticket, u: UsuarioTicket): Promise<void> {
+  exigeGestion(u);
+  const error = errorSoltar(u.permisos, u.email, t);
+  if (error) throw new ErrorTicket(error);
+  await enTransaccion(async (c) => {
+    const [r] = await c.query(
+      `UPDATE tickets_panel SET asignado_email = NULL, asignado_nombre = NULL, estado = IF(estado = 'en_proceso', 'nuevo', estado), ${NOVEDAD}
+        WHERE id = ? AND estado IN (?) AND asignado_email = ?`,
+      [u.email, u.email, t.id, ABIERTOS, t.asignado_email],
+    );
+    if (!(r as any).affectedRows) throw new ErrorTicket("El ticket cambió mientras lo veías. Vuelve a abrirlo.");
+    await evento(c, t.id, "soltado", t.asignado_email === u.email ? "" : t.asignado_nombre || "", u);
+  });
+  avisarPantallas();
+}
+
+/** Los tickets abiertos que tiene esta persona, con quién se los asignó (campana del header). */
+export async function asignadosA(correo: string): Promise<{ id: number; titulo: string; prioridad: string; por: string | null }[]> {
+  const [f] = await db.query(
+    `SELECT t.id, t.titulo, t.prioridad,
+            (SELECT e.usuario_nombre FROM tickets_eventos e
+              WHERE e.ticket_id = t.id AND e.accion = 'asignado' AND e.usuario_email <> t.asignado_email
+              ORDER BY e.id DESC LIMIT 1) AS por
+       FROM tickets_panel t WHERE t.asignado_email = ? AND t.estado IN (?) ORDER BY t.posicion, t.id`,
+    [correo, ABIERTOS],
+  );
+  return (f as any[]).map((r) => ({ id: Number(r.id), titulo: r.titulo, prioridad: r.prioridad, por: r.por || null }));
 }
 
 async function cerrar(t: Ticket, estado: EstadoTicket, nota: string, u: UsuarioTicket) {
