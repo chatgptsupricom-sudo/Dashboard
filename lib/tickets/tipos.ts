@@ -136,7 +136,8 @@ export type EventoTicket = {
 export type AdjuntoTicket = { id: number; nombre: string; mime: string; tamano: number };
 export type MiembroEquipo = { email: string; nombre: string };
 
-export const MAX_ADJUNTO = 8 * 1024 * 1024;
+export const MB_ADJUNTO = 10;
+export const MAX_ADJUNTO = MB_ADJUNTO * 1024 * 1024;
 export const MAX_ADJUNTOS = 10;
 /** Extensión → tipo con que se sirve (nunca el que dice el navegador). */
 export const EXTENSIONES_ADJUNTO: Record<string, string> = {

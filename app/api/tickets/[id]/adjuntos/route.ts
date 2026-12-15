@@ -1,6 +1,6 @@
 import { adjuntos, anotarAdjuntoRechazado, guardarAdjunto } from "@/lib/tickets/datos";
 import { falloTicket, ticketDeLaRuta } from "@/lib/tickets/http";
-import { EXTENSIONES_ADJUNTO, MAX_ADJUNTO, MAX_ADJUNTOS } from "@/lib/tickets/tipos";
+import { EXTENSIONES_ADJUNTO, MAX_ADJUNTO, MAX_ADJUNTOS, MB_ADJUNTO } from "@/lib/tickets/tipos";
 import { NextRequest, NextResponse } from "next/server";
 
 export const runtime = "nodejs";
@@ -17,7 +17,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   };
   const mime = archivo instanceof File ? EXTENSIONES_ADJUNTO[archivo.name.split(".").pop()?.toLowerCase() || ""] : undefined;
   if (!(archivo instanceof File) || !mime) return mal("Sube una imagen (PNG, JPG, WebP), un PDF, un Excel (.xlsx), un .zip o un .html.");
-  if (archivo.size > MAX_ADJUNTO) return mal("El archivo pesa más de 8 MB.");
+  if (archivo.size > MAX_ADJUNTO) return mal(`El archivo pesa más de ${MB_ADJUNTO} MB.`);
   if ((await adjuntos(r.t.id)).length >= MAX_ADJUNTOS) return mal(`Un ticket lleva hasta ${MAX_ADJUNTOS} archivos.`);
   try {
     await guardarAdjunto(r.t, { nombre: archivo.name, mime, data: Buffer.from(await archivo.arrayBuffer()) }, r.u);
