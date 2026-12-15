@@ -146,7 +146,17 @@ export const EXTENSIONES_ADJUNTO: Record<string, string> = {
   webp: "image/webp",
   pdf: "application/pdf",
   xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  zip: "application/zip",
+  html: "text/html",
+  htm: "text/html",
 };
+
+/** Solo imágenes y PDF se abren en el navegador. Lo demás se descarga, y un
+ *  .html nunca se sirve como página: correría con la sesión del panel. */
+export function descargaAdjunto(mime: string): { tipo: string; enLinea: boolean } {
+  const enLinea = mime === "application/pdf" || mime.startsWith("image/");
+  return { tipo: enLinea || mime !== "text/html" ? mime : "application/octet-stream", enLinea };
+}
 
 /* ------------------------------------------------------------- permisos */
 

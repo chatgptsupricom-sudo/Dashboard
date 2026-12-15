@@ -23,7 +23,7 @@ import {
   type Prioridad,
   type Ticket,
 } from "@/lib/tickets/tipos";
-import { FileText, Hand, Loader2, Sparkles, UserPlus, Undo2 } from "lucide-react";
+import { FileArchive, FileCode, FileText, Hand, Loader2, Sparkles, UserPlus, Undo2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { archivosPegados, CampoArchivos, enviar, fechaHora, subirArchivos, useTicketsEnVivo } from "./comunes";
 import { iniciales } from "./temas";
@@ -241,7 +241,13 @@ export function DetalleTicket({
                       <img src={`/api/tickets/adjuntos/${a.id}`} alt={a.nombre} loading="lazy" className="h-24 w-full object-cover object-top" />
                     ) : (
                       <span className="flex h-24 items-center justify-center bg-slate-50">
-                        <FileText className="h-8 w-8 text-slate-400" />
+                        {a.mime === "application/zip" ? (
+                          <FileArchive className="h-8 w-8 text-slate-400" />
+                        ) : a.mime === "text/html" ? (
+                          <FileCode className="h-8 w-8 text-slate-400" />
+                        ) : (
+                          <FileText className="h-8 w-8 text-slate-400" />
+                        )}
                       </span>
                     )}
                     <span className="block truncate px-2 py-1.5">{a.nombre}</span>

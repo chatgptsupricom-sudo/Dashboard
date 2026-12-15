@@ -12,7 +12,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const mal = (error: string) => NextResponse.json({ error }, { status: 400 });
   const archivo = (await request.formData().catch(() => null))?.get("archivo");
   const mime = archivo instanceof File ? EXTENSIONES_ADJUNTO[archivo.name.split(".").pop()?.toLowerCase() || ""] : undefined;
-  if (!(archivo instanceof File) || !mime) return mal("Sube una imagen (PNG, JPG, WebP), un PDF o un Excel (.xlsx).");
+  if (!(archivo instanceof File) || !mime) return mal("Sube una imagen (PNG, JPG, WebP), un PDF, un Excel (.xlsx), un .zip o un .html.");
   if (archivo.size > MAX_ADJUNTO) return mal("El archivo pesa más de 8 MB.");
   if ((await adjuntos(r.t.id)).length >= MAX_ADJUNTOS) return mal(`Un ticket lleva hasta ${MAX_ADJUNTOS} archivos.`);
   try {
