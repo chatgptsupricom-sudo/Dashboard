@@ -2817,6 +2817,7 @@
         "cliente_retira_arriba": "Write it in the dispatch data",
         "section_firmas": "Signatures",
         "firmas_ayuda": "The customer picking up, RMA and Security sign when the equipment is handed over.",
+        "firmas_ayuda_ruta": "Goes by route: the driver taking the equipment and Security sign. RMA does not sign.",
         "firma_cliente": "Customer signature",
         "firma_tecnico": "RMA signature",
         "firma_seguridad": "Security signature",

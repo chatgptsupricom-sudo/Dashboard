@@ -40,6 +40,15 @@ export async function GET(request: NextRequest) {
       filtroIngreso.push("i.fecha_entrega >= DATE_SUB(CURDATE(), INTERVAL 45 DAY)");
       filtroDespacho.push("d.fecha_despacho >= DATE_SUB(CURDATE(), INTERVAL 45 DAY)");
     }
+    // Por ruta RMA no firma el despacho (lib/seguridad/despachoFirmas.ts):
+    // no se le pide, salvo que ya lo haya firmado.
+    if (rol === "tecnico") {
+      filtroDespacho.push(
+        `(COALESCE(rc2.entrega_metodo, '') <> 'ruta'
+          OR EXISTS (SELECT 1 FROM seguridad_firmas fr
+                      WHERE fr.acta_tipo = 'despacho' AND fr.acta_id = d.id AND fr.rol = 'tecnico'))`,
+      );
+    }
     if (cids !== null) {
       filtroIngreso.push("i.cids = ?");
       pIngreso.push(cids);
