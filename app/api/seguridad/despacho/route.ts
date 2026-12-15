@@ -244,10 +244,11 @@ export async function POST(request: NextRequest) {
     }
 
     // Firmas del acta, todas obligatorias: cliente que retira, RMA y
-    // Seguridad (retiro físico o por ruta / encomienda, igual). Sin
-    // Seguridad, el cliente y RMA.
+    // Seguridad. Sin Seguridad, el cliente y RMA. Por ruta no firma RMA:
+    // el método es el que eligió RMA (sin Seguridad) o el del caso.
+    const metodoEntrega = sinSeguridad ? salePor : caso?.entrega_metodo ?? null;
     const firmas: { rol: string; nombre: string; png: { buffer: Buffer; mime: string } }[] = [];
-    for (const req of firmasRequeridasDespacho(sinSeguridad)) {
+    for (const req of firmasRequeridasDespacho(sinSeguridad, metodoEntrega)) {
       const f = body.firmas?.[req.rol];
       const nombre = req.rol === "cliente" ? clienteRetira : truncate(f?.nombre, MAX.almacenista_nombre);
       if (!nombre?.trim()) {

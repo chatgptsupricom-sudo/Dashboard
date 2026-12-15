@@ -180,7 +180,8 @@ export default function NuevoDespachoPage() {
   };
 
   const metodo: MetodoEntrega = detalle?.rma_case?.entrega_metodo || "sucursal";
-  const requeridas = firmasRequeridasDespacho();
+  // Por ruta no firma RMA: firman el chofer que se lo lleva y Seguridad.
+  const requeridas = firmasRequeridasDespacho(false, metodo);
   const varios = (detalle?.productos.length || 0) > 1;
   const externo = !!detalle?.rma_case?.producto_externo;
 
@@ -478,9 +479,11 @@ export default function NuevoDespachoPage() {
             <section className="bg-white border border-slate-200 rounded-[10px] p-5 space-y-4">
               <div>
                 <h2 className="text-sm font-bold text-slate-900">{tf("section_firmas")}</h2>
-                <p className="text-xs text-slate-500 mt-1">{tf("firmas_ayuda")}</p>
+                <p className="text-xs text-slate-500 mt-1">
+                  {tf(metodo === "ruta" ? "firmas_ayuda_ruta" : "firmas_ayuda")}
+                </p>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className={`grid grid-cols-1 gap-4 ${requeridas.length === 3 ? "md:grid-cols-3" : "md:grid-cols-2"}`}>
                 {requeridas.map((r) => (
                   <div key={r.rol} className="space-y-3 rounded-[10px] border border-slate-200 p-4">
                     {r.rol === "cliente" ? (

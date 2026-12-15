@@ -2757,6 +2757,7 @@
         "cliente_retira_arriba": "Escríbelo en los datos del despacho",
         "section_firmas": "Firmas",
         "firmas_ayuda": "Firman el cliente que retira, RMA y Seguridad al entregar el equipo.",
+        "firmas_ayuda_ruta": "Sale por ruta: firman el chofer que se lleva el equipo y Seguridad. RMA no firma.",
         "firma_cliente": "Firma del cliente",
         "firma_tecnico": "Firma de RMA",
         "firma_seguridad": "Firma de Seguridad",
