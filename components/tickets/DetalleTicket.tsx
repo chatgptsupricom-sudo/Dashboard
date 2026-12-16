@@ -37,7 +37,7 @@ import {
   subirArchivos,
   useTicketsEnVivo,
 } from "./comunes";
-import { BandaDepartamento, iniciales, TEMA_PRIORIDAD, TEMA_TIPO, TEMAS } from "./temas";
+import { BandaDepartamento, estiloAcento, iniciales, TEMA_PRIORIDAD, TEMA_TIPO, TEMAS } from "./temas";
 
 const FRASE: Record<string, string> = {
   creado: "abrió el ticket",
@@ -172,6 +172,7 @@ export function DetalleTicket({
       <DialogContent
         showCloseButton={false}
         className={`${dialogoOscuro} sm:max-w-3xl`}
+        style={estiloAcento(depto)}
         onPaste={(e) => {
           const nuevos = archivosPegados(e);
           if (!nuevos.length) return;
@@ -261,7 +262,7 @@ export function DetalleTicket({
                       target="_blank"
                       rel="noreferrer"
                       title={a.nombre}
-                      className="block w-36 overflow-hidden rounded-xl bg-white/5 text-xs text-slate-300 ring-1 ring-white/10 transition hover:ring-indigo-400/70"
+                      className="block w-36 overflow-hidden rounded-xl bg-white/5 text-xs text-slate-300 ring-1 ring-white/10 transition hover:ring-(--acento)/70"
                     >
                       {a.mime.startsWith("image/") ? (
                         <img src={`/api/tickets/adjuntos/${a.id}`} alt={a.nombre} loading="lazy" className="h-24 w-full object-cover object-top" />
@@ -339,7 +340,7 @@ export function DetalleTicket({
                             e.interno
                               ? "border border-dashed border-amber-400/40 bg-amber-500/10 text-amber-100"
                               : deSoporte
-                                ? "bg-indigo-500/15 text-indigo-50 ring-1 ring-indigo-400/25"
+                                ? "bg-(--acento)/15 text-white ring-1 ring-(--acento)/30"
                                 : "bg-white/10 text-slate-100 ring-1 ring-white/10"
                           }`}
                         >
@@ -367,7 +368,7 @@ export function DetalleTicket({
                     <CampoArchivos archivos={archivos} onCambio={setArchivos} oscuro />
                     {permisos.veTodo && !esMio && modo === "comentar" && (
                       <label className="flex items-center gap-2 text-sm text-slate-300">
-                        <input type="checkbox" className="h-4 w-4 accent-indigo-500" checked={interno} onChange={(e) => setInterno(e.target.checked)} />
+                        <input type="checkbox" className="h-4 w-4 accent-(--acento)" checked={interno} onChange={(e) => setInterno(e.target.checked)} />
                         Nota interna: no la ve quien abrió el ticket
                       </label>
                     )}
@@ -455,7 +456,7 @@ function QuienLoHace({
         {t.asignado_nombre ? (
           <span
             className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white ${
-              mio ? "bg-gradient-to-br from-indigo-500 to-fuchsia-500" : "bg-white/15 ring-1 ring-white/20"
+              mio ? "bg-gradient-to-br from-(--acento) to-(--acento2)" : "bg-white/15 ring-1 ring-white/20"
             }`}
             aria-hidden
           >
@@ -496,7 +497,7 @@ function QuienLoHace({
               type="button"
               disabled={ocupado}
               onClick={() => accion({ accion: "asignar", email: m.email })}
-              className="flex items-center gap-1.5 rounded-full bg-white/5 py-1 pl-1 pr-3 text-xs font-semibold text-slate-200 ring-1 ring-white/15 transition hover:bg-indigo-500/20 hover:text-white hover:ring-indigo-400/50 disabled:opacity-50"
+              className="flex items-center gap-1.5 rounded-full bg-white/5 py-1 pl-1 pr-3 text-xs font-semibold text-slate-200 ring-1 ring-white/15 transition hover:bg-(--acento)/20 hover:text-white hover:ring-(--acento)/50 disabled:opacity-50"
             >
               <span className="flex h-6 w-6 items-center justify-center rounded-full bg-white/15 text-[10px] font-bold text-white">{iniciales(m.nombre)}</span>
               {m.nombre}
