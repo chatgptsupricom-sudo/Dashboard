@@ -9,6 +9,7 @@ import { db, query } from "@/lib/db";
 import { esRolAdministracion, sedeDelToken } from "@/lib/auth/sedeRol";
 import { callOdooRPCEstricto } from "@/lib/odoo";
 import { aprenderPagadores, clientesDePagadores } from "@/lib/administracion/binancePagadores";
+import { limpiarCliente } from "@/lib/administracion/binanceCliente";
 
 /**
  * Conciliacion de pagos de Binance Pay (rol Administracion). La cuenta de
@@ -729,7 +730,7 @@ export async function conciliacionSemana(
     fechaEstimada: Number(r.fecha_estimada) > 0,
     soloDia: Number(r.fecha_estimada) >= 2,
     horaTelefono: Number(r.fecha_estimada) === 3,
-    cliente: r.cliente || "",
+    cliente: limpiarCliente(r.cliente),
     movimientoId: r.movimiento_id ?? null,
     archivoNombre: r.archivo_nombre,
     subidoPor: r.subido_por,
