@@ -92,6 +92,16 @@ export const ESTADOS_SOPORTE: Partial<Record<EstadoTicket, { accion: string; not
   no_procede: { accion: "No procede", nota: "Escribe por qué no procede." },
 };
 
+/**
+ * Cambios que le llegan por correo a quien abrió el ticket: le piden información
+ * o se lo resuelven. No si el cambio lo hizo él mismo (un desarrollador con su
+ * propio ticket).
+ */
+export const AVISAN_AL_USUARIO: EstadoTicket[] = ["esperando", "resuelto"];
+export function avisaAlUsuario(estado: EstadoTicket, solicitante: string, quien: string): boolean {
+  return AVISAN_AL_USUARIO.includes(estado) && solicitante.trim().toLowerCase() !== quien.trim().toLowerCase();
+}
+
 export type Ticket = {
   id: number;
   titulo: string;

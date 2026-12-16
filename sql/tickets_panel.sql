@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS supricom_panel.tickets_eventos (
   usuario_email VARCHAR(190) NOT NULL DEFAULT '',
   usuario_nombre VARCHAR(190) NOT NULL DEFAULT '',
   created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  aviso_enviado_at DATETIME NULL DEFAULT NULL,
   KEY idx_ticket (ticket_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

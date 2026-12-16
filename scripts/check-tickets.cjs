@@ -140,6 +140,13 @@ assert.ok(t.errorSoltar(pr(RICCARDO), RICCARDO, libre));
 // Las tablas del SQL de referencia son las de datos.ts.
 const tablas = (s) =>
   [...s.matchAll(/CREATE TABLE IF NOT EXISTS (?:supricom_panel\.)?(\w+) \(([\s\S]*?)\) ENGINE/g)].map((x) => [x[1], x[2].replace(/\s+/g, " ").trim()]);
+// Correo al usuario: al pedirle información y al resolver, no si el cambio lo hizo él.
+assert.strictEqual(t.avisaAlUsuario("esperando", "wilker@x.com", "lino@x.com"), true);
+assert.strictEqual(t.avisaAlUsuario("resuelto", "Wilker@x.com ", "lino@x.com"), true);
+assert.strictEqual(t.avisaAlUsuario("resuelto", "lino@x.com", "LINO@x.com"), false);
+assert.strictEqual(t.avisaAlUsuario("no_procede", "wilker@x.com", "lino@x.com"), false);
+assert.strictEqual(t.avisaAlUsuario("en_proceso", "wilker@x.com", "lino@x.com"), false);
+
 // Adjuntos: .zip y .html entran; el .html nunca se sirve como página.
 assert.strictEqual(t.EXTENSIONES_ADJUNTO.zip, "application/zip");
 assert.strictEqual(t.EXTENSIONES_ADJUNTO.html, "text/html");
