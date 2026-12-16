@@ -23,6 +23,7 @@ function productosDeSede(cid: number): Promise<{ productos: ProductoCatalogo[]; 
     const { stock } = await almacenSede(cid);
     const ids = [...stock].filter(([, s]) => s.fisico - s.reservado > 0).map(([id]) => id);
     const [principal] = await listasDeSede(cid);
+    const rma = await productosEnRma(cid);
     const { moneda, precios } = principal ? await preciosDeLaLista(principal.id, cid) : { moneda: "USD", precios: {} as Record<number, number> };
 
     const filas: any[] = [];
@@ -52,10 +53,35 @@ function productosDeSede(cid: number): Promise<{ productos: ProductoCatalogo[]; 
         reservado: s.reservado,
         disponible: Math.max(0, s.fisico - s.reservado),
         precio: precios[plantilla] ?? null,
+        enRma: rma.has(f.id),
       };
     });
     return { productos, moneda };
   });
+}
+
+/**
+ * Productos con alguna unidad en una ubicación de RMA de la sede (interna, «RMA» en el nombre completo; dic-2026
+ * solo Valencia tiene, RMA/Existencias). Ventas no quiere en el catálogo un producto que está en RMA, aunque
+ * tenga otras unidades buenas en el almacén principal.
+ */
+async function productosEnRma(cid: number): Promise<Set<number>> {
+  const locs = await callOdooRPCEstricto<any[]>(
+    "stock.location",
+    "search_read",
+    [[["company_id", "=", cid], ["usage", "=", "internal"], ["complete_name", "ilike", "rma"]]],
+    { fields: ["id"], context: ctx(cid) },
+  );
+  if (!Array.isArray(locs)) throw new Error("Odoo no respondió las ubicaciones de RMA");
+  if (!locs.length) return new Set();
+  const grupos = await callOdooRPCEstricto<any[]>(
+    "stock.quant",
+    "read_group",
+    [[["location_id", "child_of", locs.map((l) => l.id)], ["quantity", ">", 0]], ["quantity:sum"], ["product_id"]],
+    { lazy: false, context: ctx(cid) },
+  );
+  if (!Array.isArray(grupos)) throw new Error("Odoo no respondió lo que está en RMA");
+  return new Set(grupos.map((g) => m2o(g.product_id)?.[0]).filter((id): id is number => !!id));
 }
 
 /** Lo que va en el catálogo con las opciones elegidas. */
@@ -68,7 +94,8 @@ export async function productosCatalogo(cid: number, op: OpcionesCatalogo) {
 export async function filtrosCatalogo(cid: number) {
   const { productos } = await productosDeSede(cid);
   const uno = (xs: string[]) => [...new Set(xs.filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
-  const con = productos.filter((p) => p.disponible > 0);
+  const todo: OpcionesCatalogo = { categoria: "", marca: "", ids: [], precios: true, cantidades: false };
+  const con = productos.filter((p) => entraAlCatalogo(p, todo));
   return { categorias: uno(con.map((p) => p.categoria)), marcas: uno(con.map((p) => p.marca)) };
 }
 

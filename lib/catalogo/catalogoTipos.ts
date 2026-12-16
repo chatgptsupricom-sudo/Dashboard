@@ -21,6 +21,8 @@ export interface ProductoCatalogo {
   reservado: number;
   /** existencia − reservado. */
   disponible: number;
+  /** Tiene unidades en una ubicación de RMA de la sede en Odoo (Valencia: RMA/Existencias). */
+  enRma?: boolean;
   /** Precio de la lista principal de la sede; null = a consultar. */
   precio: number | null;
 }
@@ -87,9 +89,16 @@ export function marcaVisible(marca: string | null | undefined): string {
   return /^(no\s*asignad[oa]|sin\s*marca|n\/?a)$/i.test(m) ? "" : m;
 }
 
-/** ¿Entra al catálogo? (lo que ya trae el filtro de Odoo: se vende y es almacenable). */
+/**
+ * Unidades disponibles mínimas para salir en el catálogo (dic-2026, a pedido de Ventas): con una sola, el
+ * cliente la pide y ya no está.
+ */
+export const MIN_DISPONIBLE = 2;
+
+/** ¿Entra al catálogo? (lo que ya trae el filtro de Odoo: se vende y es almacenable). Fuera también lo que está en RMA. */
 export function entraAlCatalogo(p: ProductoCatalogo, op: OpcionesCatalogo): boolean {
-  if (!(p.disponible > 0)) return false;
+  if (!(p.disponible >= MIN_DISPONIBLE)) return false;
+  if (p.enRma) return false;
   if (categoriaOculta(p.categoria)) return false;
   if (esDeUsoInterno(p)) return false;
   if (op.ids.length) return op.ids.includes(p.id);
