@@ -32,7 +32,31 @@ const stubs = {
 };
 const m = { exports: {} };
 new Function("require", "module", "exports", js)((id) => stubs[id] ?? require(id), m, m.exports);
-const { cruzar, mismoPagador, horaCorrida, copiasDePagos, cruzarCambios } = m.exports;
+const { cruzar, mismoPagador, horaCorrida, copiasDePagos, cruzarCambios, cruzarPorCliente, mismoCliente } = m.exports;
+
+// Cobro de Odoo sin ID de orden en el Memo: por cliente, monto y fecha.
+{
+  assert.ok(mismoCliente("MF TECH", "M.F TECH COMPUTER, C.A."));
+  assert.ok(!mismoCliente("MF TECH COMPUTER", "HARDCORE COMPUTER C.A"), "una palabra en comun no basta");
+  assert.ok(!mismoCliente("ABC", "ABC COMPUTER"), "menos de 4 letras no cuenta");
+  const K = (id, fecha, monto, cliente) => ({ id, nombre: "PCRIP/" + id, fecha, monto, cliente, companyId: 9 });
+  const cobros = [
+    K(1, "2026-12-05", 500, "INVERSIONES ZENVO, C.A."), K(2, "2026-12-03", 500, "INVERSIONES ZENVO, C.A."),
+    K(3, "2026-12-04", 500, "HARDCORE COMPUTER C.A"), K(4, "2026-11-20", 700, "INVERSIONES ZENVO, C.A."),
+    K(5, "2027-01-10", 700, "INVERSIONES ZENVO, C.A."),
+  ];
+  const I = (clave, fecha, monto, nombres) => ({ clave, fecha, monto, nombres });
+  const r = cruzarPorCliente([
+    I("a", "2026-12-02T15:00:00Z", 500, ["ZENVO"]), I("b", "2026-12-02T16:00:00Z", 500, ["2-ZENVO", "INVERSIONES ZENVO, C.A."]),
+    I("c", "2026-12-02T17:00:00Z", 500, ["ZENVO"]), I("d", "2026-12-02T18:00:00Z", 700, ["ZENVO"]),
+    I("e", "2026-12-02T19:00:00Z", 500, ["MF TECH COMPUTER"]),
+  ], cobros);
+  assert.strictEqual(r.get("a")?.id, 2, "el mas cercano");
+  assert.strictEqual(r.get("b")?.id, 1, "cada cobro una vez");
+  assert.ok(!r.has("c"), "ya no quedan cobros de ZENVO por 500");
+  assert.ok(!r.has("d"), "700: uno 12 dias antes y otro 39 despues, fuera de la ventana");
+  assert.ok(!r.has("e"), "HARDCORE COMPUTER no es MF TECH COMPUTER");
+}
 
 // Cambios de divisas de JOSE LINAREZ (dic-2026): asientos a Criptos sin ID de orden.
 {

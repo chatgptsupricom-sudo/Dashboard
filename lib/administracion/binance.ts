@@ -1345,6 +1345,18 @@ export async function registradasEnOdoo(
   const registradas = await ordenesRegistradasEnOdoo(comprobantes.map((c) => c.orderId), clientes);
   const cambios = await cambiosEnOdoo(comprobantes.filter((c) => !registradas.has(c.orderId)));
   cambios.forEach((_, id) => registradas.add(id));
+  // Ultimo intento: un cobro sin ID de orden en el Memo, del mismo monto y del cliente.
+  const clientesDe = await clientesDePagadores().catch(() => () => [] as string[]);
+  const sinHallar = comprobantes.filter((c) => !registradas.has(c.orderId));
+  const porCliente = await cobrosPorCliente(
+    sinHallar.map((c) => ({
+      clave: c.orderId,
+      monto: c.monto,
+      fecha: c.fecha,
+      nombres: [limpiarCliente(c.cliente), ...(c.binance?.pagador ? clientesDe(c.binance.pagador) : [])],
+    })),
+  );
+  porCliente.forEach((_, id) => registradas.add(id));
   await aprenderDeOdoo(comprobantes, clientes).catch((e: any) => console.error("[binance] pagadores de Odoo:", e?.message));
   return registradas;
 }
@@ -1370,7 +1382,114 @@ async function aprenderDeOdoo(
   );
 }
 
-export type RegistroOdoo = { modelo: "account.payment" | "account.move"; id: number; nombre: string; cliente: string; companyId: number };
+export type RegistroOdoo = {
+  modelo: "account.payment" | "account.move";
+  id: number;
+  nombre: string;
+  cliente: string;
+  companyId: number;
+  /** Hallado por cliente y monto, no por el ID de orden del Memo (`cobrosPorCliente`). */
+  porCliente?: true;
+};
+
+/** Cobro de Odoo sin ID de orden en el Memo, para buscarlo por cliente (`cruzarPorCliente`). */
+export type CobroCliente = { id: number; nombre: string; fecha: string; monto: number; cliente: string; companyId: number };
+
+// El cobro se registra en Odoo con la fecha del pago o despues (CxC lo carga dias despues).
+const COBRO_ANTES_MS = 3 * DIA_MS;
+const COBRO_DESPUES_MS = 20 * DIA_MS;
+
+/** El mismo cliente: uno contiene al otro sin mayusculas, acentos, espacios ni signos ("MF TECH" en "M.F TECH COMPUTER, C.A."). */
+export function mismoCliente(a: string, b: string) {
+  const x = normalNombre(a);
+  const y = normalNombre(b);
+  if (x.length < 4 || y.length < 4) return false;
+  return x.includes(y) || y.includes(x);
+}
+
+/**
+ * Cada pago con el cobro de Odoo del mismo monto, de su cliente (alguno de sus
+ * nombres) y con fecha de 3 dias antes a 20 despues; el mas cercano y cada cobro
+ * una sola vez. Puro, para el chequeo.
+ */
+export function cruzarPorCliente(
+  items: { clave: string; monto: number; fecha: string; nombres: string[] }[],
+  cobros: CobroCliente[],
+): Map<string, CobroCliente> {
+  const salida = new Map<string, CobroCliente>();
+  const usados = new Set<number>();
+  for (const it of [...items].sort((a, b) => a.fecha.localeCompare(b.fecha))) {
+    const t = Date.parse(it.fecha);
+    if (!Number.isFinite(t)) continue;
+    const distancia = (c: CobroCliente) => Math.abs(Date.parse(c.fecha + "T12:00:00Z") - t);
+    const candidatos = cobros
+      .filter((c) => {
+        const d = Date.parse(c.fecha + "T12:00:00Z");
+        return (
+          !usados.has(c.id) &&
+          Math.abs(c.monto - it.monto) < 0.005 &&
+          d >= t - COBRO_ANTES_MS &&
+          d <= t + COBRO_DESPUES_MS &&
+          it.nombres.some((n) => mismoCliente(n, c.cliente))
+        );
+      })
+      .sort((a, b) => distancia(a) - distancia(b));
+    if (!candidatos.length) continue;
+    usados.add(candidatos[0].id);
+    salida.set(it.clave, candidatos[0]);
+  }
+  return salida;
+}
+
+/**
+ * Cobros de Odoo que no traen un ID de orden en el Memo (CxC lo dejo vacio, puso
+ * otra cosa o lo copio mal) y que son del cliente del pago: se buscan por cliente
+ * (la empresa de Odoo), monto y fecha. Los que traen un ID de orden ya se
+ * buscaron por el ID. Un error de Odoo se lanza.
+ */
+export async function cobrosPorCliente(
+  items: { clave: string; monto: number; fecha: string; nombres: string[] }[],
+): Promise<Map<string, CobroCliente>> {
+  const conNombre = items
+    .map((it) => ({ ...it, nombres: it.nombres.filter((n) => normalNombre(n).length >= 4) }))
+    .filter((it) => it.nombres.length && Number.isFinite(Date.parse(it.fecha)));
+  if (!conNombre.length) return new Map();
+  const tiempos = conNombre.map((it) => Date.parse(it.fecha));
+  const dia = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  const filas = await callOdooRPCEstricto<any[]>(
+    "account.payment",
+    "search_read",
+    [[
+      ["state", "!=", "cancel"],
+      ["payment_type", "=", "inbound"],
+      ["partner_id", "!=", false],
+      // Solo los diarios de Binance (Criptos, "USDT $"): no una transferencia de banco del mismo cliente y monto.
+      "|",
+      ["journal_id.name", "ilike", "cripto"],
+      ["journal_id.name", "ilike", "usdt"],
+      ["amount", "in", [...new Set(conNombre.map((it) => Math.round(it.monto * 100) / 100))]],
+      ["date", ">=", dia(Math.min(...tiempos) - COBRO_ANTES_MS)],
+      ["date", "<=", dia(Math.max(...tiempos) + COBRO_DESPUES_MS)],
+    ]],
+    { fields: ["ref", "amount", "date", "name", "partner_id", "company_id"], context: { allowed_company_ids: SEDES_ODOO } },
+  );
+  const sinOrden = (filas || []).filter(
+    (f) => !ordenesDelMemo(String(f.ref || "")).some((o) => fechaDeOrden(o) !== null),
+  );
+  if (!sinOrden.length) return new Map();
+  const nombres = await nombresComerciales(sinOrden.map((f) => f.partner_id[0]));
+  return cruzarPorCliente(
+    conNombre,
+    sinOrden.map((f) => ({
+      id: f.id,
+      nombre: f.name,
+      fecha: f.date,
+      monto: Number(f.amount),
+      cliente: nombres.get(f.partner_id[0]) || f.partner_id[1] || "",
+      companyId: f.company_id?.[0],
+    })),
+  );
+}
 
 /**
  * Pagos del estado de cuenta sin comprobante que igual ya estan registrados en
@@ -1447,6 +1566,15 @@ export async function registrosOdooDePagos(pagos: PagoBinance[]): Promise<Map<st
       if (nombre) r.cliente = nombre;
     });
   }
+  // Los que no salieron por el ID: un cobro sin ID en el Memo de uno de los clientes conocidos del pagador.
+  const porCliente = await cobrosPorCliente(
+    pagos
+      .filter((p) => !salida.has(p.id) && p.clientes?.length)
+      .map((p) => ({ clave: p.id, monto: p.monto, fecha: p.fecha, nombres: p.clientes! })),
+  );
+  porCliente.forEach((c, id) =>
+    salida.set(id, { modelo: "account.payment", id: c.id, nombre: c.nombre, cliente: c.cliente, companyId: c.companyId, porCliente: true }),
+  );
   return salida;
 }
 
