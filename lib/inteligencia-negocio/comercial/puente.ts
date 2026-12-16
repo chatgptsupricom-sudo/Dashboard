@@ -43,7 +43,12 @@ const GUION = `(function () {
     if (servidor === 'Odoo') return pedir('odoo', { query: args && args.query });
     if (servidor === 'Firecrawl') return pedir('usdt', {});
     return Promise.reject(Object.assign(new Error('Conector no disponible en el panel'), { code: 'capability_disabled' })); } };
-  window.claude = { use: function (q) { return Promise.resolve(q === 'mcp' ? mcp : q === 'db' ? db : null); } };
+  var cargas = {
+    listar: function () { return pedir('cargas', {}); },
+    guardar: function (datos, archivo) { return pedir('cargar', { datos: datos, archivo: archivo || null }); },
+    renglones: function (id) { return pedir('carga_renglones', { id: id }); },
+    original: function (id) { return pedir('carga_original', { id: id }); } };
+  window.claude = { use: function (q) { return Promise.resolve(q === 'mcp' ? mcp : q === 'db' ? db : q === 'cargas' ? cargas : null); } };
 })();`;
 
 /** El HTML con el puente puesto antes que cualquier otro script. */

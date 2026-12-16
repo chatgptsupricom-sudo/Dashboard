@@ -23,6 +23,14 @@ interface Version {
 const fecha = (v: string) =>
   new Date(v).toLocaleString("es-VE", { timeZone: "America/Caracas", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
+/** Una carga viaja como formulario: los datos en JSON y el archivo original, si lo hay. */
+function cuerpoCarga(d: any): FormData {
+  const f = new FormData();
+  f.append("datos", JSON.stringify(d?.datos ?? null));
+  if (d?.archivo instanceof Blob) f.append("archivo", d.archivo);
+  return f;
+}
+
 /** Lo único que puede pedir el tablero: cada acción es una API del panel. */
 async function atender(accion: string, d: any): Promise<any> {
   const json = { "Content-Type": "application/json" };
@@ -33,6 +41,10 @@ async function atender(accion: string, d: any): Promise<any> {
     : accion === "leer" ? [`${API}/docs?${q({ coleccion: d?.coleccion })}`, {}]
     : accion === "guardar" ? [`${API}/docs`, { method: "PUT", headers: json, body: JSON.stringify({ coleccion: d?.coleccion, id: d?.id, datos: d?.datos }) }]
     : accion === "borrar" ? [`${API}/docs?${q({ coleccion: d?.coleccion, id: d?.id })}`, { method: "DELETE" }]
+    : accion === "cargas" ? [`${API}/cargas`, {}]
+    : accion === "cargar" ? [`${API}/cargas`, { method: "POST", body: cuerpoCarga(d) }]
+    : accion === "carga_renglones" ? [`${API}/cargas?${q({ id: d?.id, que: "renglones" })}`, {}]
+    : accion === "carga_original" ? [`${API}/cargas?${q({ id: d?.id, que: "original" })}`, {}]
     : null;
   if (!pedido) throw { code: "invalid_argument", message: "acción desconocida" };
   let r: Response;
@@ -41,6 +53,8 @@ async function atender(accion: string, d: any): Promise<any> {
   } catch {
     throw { code: "server_unavailable", message: "El panel no respondió.", retryable: true };
   }
+  // El archivo original vuelve tal cual; todo lo demás es JSON.
+  if (accion === "carga_original" && r.ok) return r.blob();
   const j = await r.json().catch(() => null);
   if (r.ok && j) return j.valor;
   // Los guards del panel responden {error: "texto"}; las APIs del tablero, {error: {code, message}}.
