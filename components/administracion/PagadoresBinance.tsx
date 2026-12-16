@@ -3,6 +3,7 @@
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Aviso, FilaVacia } from "@/components/administracion/comunes";
 import type { Pagador } from "@/lib/administracion/binancePagadores";
@@ -16,15 +17,40 @@ const ORIGEN: Record<Pagador["origen"], string> = {
 };
 const POR_PAGINA = 50;
 
-/** «pagador (cliente)»: el cliente que se sabe que es suyo; si tiene más, «+N» con los demás al pasar el mouse. */
+/**
+ * «pagador (cliente)»: el cliente que se sabe que es suyo (primero el de Odoo); si
+ * tiene más formas del nombre, «+N» se abre con todas.
+ */
 export function PagadorConClientes({ pagador, clientes }: { pagador: string; clientes?: string[] }) {
   const [primero, ...otros] = clientes || [];
   return (
     <>
       {pagador || "—"}
       {primero && (
-        <span className="text-gray-500" title={(clientes || []).join("\n")}>
-          {" "}({primero}){otros.length > 0 && <span className="text-xs"> +{otros.length}</span>}
+        <span className="text-gray-500">
+          {" "}({primero})
+          {otros.length > 0 && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  onClick={(e) => e.stopPropagation()}
+                  className="ml-1 rounded bg-gray-100 px-1 text-xs text-blue-700 hover:bg-gray-200 hover:underline"
+                  aria-label={`Ver los ${otros.length + 1} nombres del cliente`}
+                >
+                  +{otros.length}
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="z-[210] w-72 p-3 text-sm" align="start">
+                <p className="mb-1 font-medium text-gray-700">Nombres del cliente de {pagador}</p>
+                <ul className="list-disc space-y-0.5 pl-4 text-gray-700">
+                  {(clientes || []).map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+              </PopoverContent>
+            </Popover>
+          )}
         </span>
       )}
     </>

@@ -1196,7 +1196,11 @@ const soloDigitos = (s: string) => s.replace(/\D/g, "");
  * primer digito al copiarlo ("62126455275798528"). Un error de Odoo se lanza:
  * mejor no mostrar nada que mostrar como pendiente lo ya registrado.
  */
-export async function ordenesRegistradasEnOdoo(orderIds: string[]): Promise<Set<string>> {
+export async function ordenesRegistradasEnOdoo(
+  orderIds: string[],
+  // Si se pasa, se llena con el cliente de Odoo (partner_id) de cada ID registrado.
+  clientes?: Map<string, { partnerId: number; companyId: number | null }>,
+): Promise<Set<string>> {
   const ids = [...new Set(orderIds.filter((id) => /^\d{15,40}$/.test(id)))];
   const registradas = new Set<string>();
   for (let i = 0; i < ids.length; i += 80) {
@@ -1204,21 +1208,44 @@ export async function ordenesRegistradasEnOdoo(orderIds: string[]): Promise<Set<
     const terminos = tanda.map((id) => ["ref", "ilike", id.slice(-15)]);
     const dominio = [["state", "!=", "cancel"], ...Array(terminos.length - 1).fill("|"), ...terminos];
     const leer = (modelo: string) =>
-      callOdooRPCEstricto<{ ref: string | false }[]>(modelo, "search_read", [dominio], {
-        fields: ["ref"],
-        context: { allowed_company_ids: SEDES_ODOO },
-      });
+      callOdooRPCEstricto<{ ref: string | false; partner_id: [number, string] | false; company_id: [number, string] | false }[]>(
+        modelo,
+        "search_read",
+        [dominio],
+        { fields: ["ref", "partner_id", "company_id"], context: { allowed_company_ids: SEDES_ODOO } },
+      );
     // Algunos se registran con un asiento contable (Operaciones varias) en vez
     // de un pago, con el ID en su Referencia (`account.move.ref`; nov-2026, 1726 de Caracas).
     const [pagos, asientos] = await Promise.all([leer("account.payment"), leer("account.move")]);
     const memos = [...(pagos || []), ...(asientos || [])]
-      .map((p) => soloDigitos(String(p.ref || "")))
-      .filter((m) => m.length >= 15);
+      .map((p) => ({ m: soloDigitos(String(p.ref || "")), p }))
+      .filter(({ m }) => m.length >= 15);
     for (const id of tanda) {
-      if (memos.some((m) => m.includes(id) || id.endsWith(m))) registradas.add(id);
+      const hallado = memos.find(({ m }) => m.includes(id) || id.endsWith(m));
+      if (!hallado) continue;
+      registradas.add(id);
+      if (clientes && hallado.p.partner_id) {
+        clientes.set(id, { partnerId: hallado.p.partner_id[0], companyId: hallado.p.company_id ? hallado.p.company_id[0] : null });
+      }
     }
   }
   return registradas;
+}
+
+/** Nombre de la empresa en Odoo (commercial_partner_id) de cada contacto: un contacto hijo sale como su empresa. */
+export async function nombresComerciales(partnerIds: number[]): Promise<Map<number, string>> {
+  const ids = [...new Set(partnerIds)];
+  const salida = new Map<number, string>();
+  for (let i = 0; i < ids.length; i += 200) {
+    const filas = await callOdooRPCEstricto<{ id: number; commercial_partner_id: [number, string] | false; name: string }[]>(
+      "res.partner",
+      "read",
+      [ids.slice(i, i + 200)],
+      { fields: ["commercial_partner_id", "name"], context: { active_test: false, allowed_company_ids: SEDES_ODOO } },
+    );
+    for (const f of filas || []) salida.set(f.id, f.commercial_partner_id ? f.commercial_partner_id[1] : f.name);
+  }
+  return salida;
 }
 
 /** Linea de un asiento a la cuenta Criptos (Operaciones varias), para `cruzarCambios`. */
@@ -1311,11 +1338,36 @@ export async function cambiosEnOdoo(comprobantes: { orderId: string; monto: numb
  * (`ordenesRegistradasEnOdoo`) o, los que no, como cambio de divisas en asientos
  * a Criptos (`cambiosEnOdoo`). Un error de Odoo se lanza.
  */
-export async function registradasEnOdoo(comprobantes: { orderId: string; monto: number; fecha: string; cliente: string }[]) {
-  const registradas = await ordenesRegistradasEnOdoo(comprobantes.map((c) => c.orderId));
+export async function registradasEnOdoo(
+  comprobantes: { orderId: string; monto: number; fecha: string; cliente: string; binance?: { pagador: string } | null }[],
+) {
+  const clientes = new Map<string, { partnerId: number; companyId: number | null }>();
+  const registradas = await ordenesRegistradasEnOdoo(comprobantes.map((c) => c.orderId), clientes);
   const cambios = await cambiosEnOdoo(comprobantes.filter((c) => !registradas.has(c.orderId)));
   cambios.forEach((_, id) => registradas.add(id));
+  await aprenderDeOdoo(comprobantes, clientes).catch((e: any) => console.error("[binance] pagadores de Odoo:", e?.message));
   return registradas;
+}
+
+/**
+ * El cliente con que CxC registró el pago en Odoo es el nombre de verdad (el del
+ * archivo es como lo escribió quien lo subió): se aprende como origen "odoo".
+ */
+async function aprenderDeOdoo(
+  comprobantes: { orderId: string; binance?: { pagador: string } | null }[],
+  clientes: Map<string, { partnerId: number; companyId: number | null }>,
+) {
+  const conPagador = comprobantes.filter((c) => c.binance?.pagador && clientes.has(c.orderId));
+  if (!conPagador.length) return;
+  const nombres = await nombresComerciales(conPagador.map((c) => clientes.get(c.orderId)!.partnerId));
+  await aprenderPagadores(
+    conPagador.flatMap((c) => {
+      const { partnerId, companyId } = clientes.get(c.orderId)!;
+      const cliente = nombres.get(partnerId);
+      return cliente ? [{ pagador: c.binance!.pagador, cliente, companyId }] : [];
+    }),
+    "odoo",
+  );
 }
 
 export type RegistroOdoo = { modelo: "account.payment" | "account.move"; id: number; nombre: string; cliente: string; companyId: number };
@@ -1382,6 +1434,19 @@ export async function registrosOdooDePagos(pagos: PagoBinance[]): Promise<Map<st
     );
     if (r) salida.set(p.id, r.reg);
   });
+  // El cliente es la empresa de Odoo, no el contacto ("EMPRESA, Juan" sale como "EMPRESA").
+  const partnerDe = new Map<string, number>([
+    ...(cobros || []).filter((r) => r.partner_id).map((r): [string, number] => [`account.payment:${r.id}`, r.partner_id[0]]),
+    ...(asientos || []).filter((r) => r.partner_id).map((r): [string, number] => [`account.move:${r.id}`, r.partner_id[0]]),
+  ]);
+  const ids = [...salida.values()].map((r) => partnerDe.get(`${r.modelo}:${r.id}`)).filter((x): x is number => !!x);
+  if (ids.length) {
+    const nombres = await nombresComerciales(ids).catch(() => new Map<number, string>());
+    salida.forEach((r) => {
+      const nombre = nombres.get(partnerDe.get(`${r.modelo}:${r.id}`) ?? 0);
+      if (nombre) r.cliente = nombre;
+    });
+  }
   return salida;
 }
 

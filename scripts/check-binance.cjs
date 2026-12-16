@@ -200,6 +200,7 @@ assert.strictEqual(fechaDelPago("466010327628775424", Date.parse("2026-11-16T18:
 {
   const { limpiarCliente: l } = stubs["@/lib/administracion/binanceCliente"];
   assert.strictEqual(l("JOSE LINAREZ 30-10-2026"), "JOSE LINAREZ");
+  assert.strictEqual(l("GALLERY EL TIGRE 04-12-20126"), "GALLERY EL TIGRE");
   assert.strictEqual(l("SERVICIOS A S COMPUTER 14-12-2026 -1"), "SERVICIOS A S COMPUTER");
   assert.strictEqual(l("01.- 02-11-2026/WhatsApp Image 2026-11-03 at 2.32.21 PM"), "");
   assert.strictEqual(l("11-2026/ZENVO"), "ZENVO");
