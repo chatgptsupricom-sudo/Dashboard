@@ -61,21 +61,36 @@ export async function clientesDePagadores(): Promise<(pagador: string) => string
       "SELECT pagador_clave, cliente FROM binance_pagadores WHERE descartado = 0 ORDER BY origen = 'manual' DESC, id",
     );
     const mapa = new Map<string, string[]>();
-    for (const r of rows) mapa.set(r.pagador_clave, [...(mapa.get(r.pagador_clave) || []), r.cliente]);
+    for (const r of rows) {
+      const lista = mapa.get(r.pagador_clave) || [];
+      const cliente = limpiarCliente(r.cliente);
+      if (!lista.some((c) => claveNombre(c) === claveNombre(cliente))) mapa.set(r.pagador_clave, [...lista, cliente]);
+    }
     cache = { hasta: Date.now() + 60_000, mapa };
   }
   const mapa = cache.mapa;
   return (pagador) => mapa.get(claveNombre(pagador)) || [];
 }
 
+/**
+ * El cliente sin la carpeta delante ("11-2026/CLIENTE", de antes) ni la fecha detrás
+ * ("JOSE LINAREZ 30-10-2026", "KIMBERLY 14-12-26"): el archivo a veces la lleva.
+ * Se aplica también al leer, así los pares ya guardados con fecha salen limpios.
+ */
+export function limpiarCliente(cliente: string) {
+  return cliente
+    .replace(/^\d{1,2}-\d{4}\//, "")
+    .replace(/[\s_-]+\d{1,2}[-./]\d{1,2}[-./]\d{2,4}$|[\s_-]+\d{8}$/, "")
+    .trim();
+}
+
 /** Pares validos y sin repetir: nombres de 2+ letras utiles, recortados al largo de la columna. */
 export function paresLimpios(pares: { pagador: string; cliente: string; companyId?: number | null }[]) {
   const vistos = new Set<string>();
   return pares
-    // "11-2026/CLIENTE": algunos de antes guardaron la carpeta delante del cliente.
     .map((p) => ({
       pagador: p.pagador.trim().slice(0, 120),
-      cliente: p.cliente.replace(/^\d{1,2}-\d{4}\//, "").trim().slice(0, 190),
+      cliente: limpiarCliente(p.cliente).slice(0, 190),
       companyId: p.companyId ?? null,
     }))
     .filter((p) => {
@@ -114,7 +129,7 @@ export async function listarPagadores(): Promise<Pagador[]> {
   return rows.map((r: any) => ({
     id: r.id,
     pagador: r.pagador,
-    cliente: r.cliente,
+    cliente: limpiarCliente(r.cliente),
     origen: r.origen,
     descartado: !!r.descartado,
     companyId: r.company_id ?? null,
