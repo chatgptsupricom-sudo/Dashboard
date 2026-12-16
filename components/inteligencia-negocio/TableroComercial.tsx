@@ -1,12 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useParams, usePathname } from "next/navigation";
 import { FileUp, History, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { CANAL } from "@/lib/inteligencia-negocio/comercial/puente";
+import { rutaDeVista, vistaDeRuta } from "@/lib/inteligencia-negocio/comercial/secciones";
 
 const API = "/api/inteligencia-negocio/comercial";
 
@@ -67,6 +69,8 @@ async function atender(accion: string, d: any): Promise<any> {
  * (lib/inteligencia-negocio/comercial/puente.ts), no el atributo `sandbox`, que
  * en algunos navegadores no deja cargar la página. Mientras no haya
  * ninguna versión subida se ve el tablero anterior (public/inteligencia-precios).
+ * La sección sale de la dirección (menú «Inteligencia de Mercado»): va en el
+ * layout de /inteligencia_negocio/precios para que el iframe no se recargue.
  */
 export default function TableroComercial() {
   const marco = useRef<HTMLIFrameElement>(null);
@@ -75,6 +79,19 @@ export default function TableroComercial() {
   const [error, setError] = useState("");
   const [abierto, setAbierto] = useState(false);
   const [anterior, setAnterior] = useState(false);
+  const locale = String(useParams()?.locale || "es");
+  const vista = vistaDeRuta(usePathname() || "");
+  const vistaActual = useRef(vista);
+  // Solo para abrir: después se cambia por mensaje, sin tocar el `src`.
+  const [vistaInicial] = useState(vista);
+
+  useEffect(() => {
+    // Si el tablero ya pasó a otra sección mientras esto se dibujaba, manda la dirección de ahora.
+    if (vista === vistaActual.current || vista !== vistaDeRuta(window.location.pathname)) return;
+    vistaActual.current = vista;
+    setAnterior(false);
+    marco.current?.contentWindow?.postMessage({ canal: CANAL, ir: vista }, "*");
+  }, [vista]);
 
   const cargar = useCallback(async () => {
     try {
@@ -94,7 +111,18 @@ export default function TableroComercial() {
     const oir = async (ev: MessageEvent) => {
       const w = marco.current?.contentWindow;
       const m = ev.data;
-      if (!w || ev.source !== w || m?.canal !== CANAL || typeof m.id !== "number") return;
+      if (!w || ev.source !== w || m?.canal !== CANAL) return;
+      if (m.lista) return w.postMessage({ canal: CANAL, ir: vistaActual.current }, "*");
+      if (typeof m.vista === "string") {
+        // Se cambió de sección desde adentro (una tarjeta, la presentación): el menú la sigue.
+        const ruta = rutaDeVista(m.vista || "inicio");
+        if (!ruta || m.vista === vistaActual.current) return;
+        vistaActual.current = vistaDeRuta(ruta);
+        // Solo cambia la dirección (Next la sigue y el menú marca la sección): no hay nada que cargar.
+        window.history.replaceState(null, "", `/${locale}${ruta}`);
+        return;
+      }
+      if (typeof m.id !== "number") return;
       const responder = (x: object) => w.postMessage({ canal: CANAL, id: m.id, ...x }, "*");
       try {
         responder({ valor: await atender(m.accion, m.datos) });
@@ -104,7 +132,7 @@ export default function TableroComercial() {
     };
     window.addEventListener("message", oir);
     return () => window.removeEventListener("message", oir);
-  }, []);
+  }, [locale]);
 
   const activa = versiones?.find((v) => v.activa);
   if (error) {
@@ -146,8 +174,8 @@ export default function TableroComercial() {
         <iframe
           key={activa!.id}
           ref={marco}
-          src={`${API}/tablero?v=${activa!.id}`}
-          title="Inteligencia comercial"
+          src={`${API}/tablero?v=${activa!.id}#${vistaInicial}`}
+          title="Inteligencia de Mercado"
           className="block w-full flex-1 border-0 bg-[#f3f4f6]"
         />
       )}

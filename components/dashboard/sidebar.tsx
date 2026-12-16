@@ -7,6 +7,7 @@ import { puedeEntrarInventario, seccionEnDesarrollo } from "@/lib/inventario-fis
 import { rolePermissions, UserRole } from "@/lib/types";
 import { esRolBI } from "@/lib/auth/inteligenciaNegocio";
 import { esRolMarketingElectro } from "@/lib/auth/marketingElectro";
+import { RUTA_MERCADO, SECCIONES_MERCADO } from "@/lib/inteligencia-negocio/comercial/secciones";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   DndContext,
@@ -176,6 +177,11 @@ export function Sidebar({
   const [isITOpen, setIsITOpen] = useState(false);
   const [isRRHHOpen, setIsRRHHOpen] = useState(false);
   const [isBIOpen, setIsBIOpen] = useState(false);
+  // Abierto al entrar directo a una de sus secciones.
+  const enMercado = !!pathname?.includes(RUTA_MERCADO);
+  const [isMercadoOpen, setIsMercadoOpen] = useState(enMercado);
+  // Al entrar directo a una sección, el menú se corre hasta ella si quedó fuera de la vista.
+  const mostrarActiva = useCallback((el: HTMLAnchorElement | null) => el?.scrollIntoView({ block: "nearest" }), []);
   const [isGMOpen, setIsGMOpen] = useState(false);
   const [isRmaAlmacenOpen, setIsRmaAlmacenOpen] = useState(false);
   const [isSeguridadOpen, setIsSeguridadOpen] = useState(false);
@@ -375,8 +381,6 @@ export function Sidebar({
     { id: "bi_dias_promedio", label: "Días promedio", icon: Timer, slug: "/dias-promedio" },
     // Productos en camino y si ya se vendieron en la sede (lib/inteligencia-negocio/porLlegar.ts).
     { id: "bi_por_llegar", label: "Por llegar", icon: Truck, slug: "/por-llegar" },
-    // Tablero de Inteligencia Comercial (lib/inteligencia-negocio/comercial); antes, Inteligencia de precios.
-    { id: "bi_precios", label: "Inteligencia comercial", icon: DollarSign, slug: "/precios" },
     // El Dashboard de Productos de AdminLeads (rotación de SKUs), para BI fuera del desplegable Leads.
     { id: "bi_rotacion_productos", label: "Rotación productos", icon: Boxes, slug: "/adminleads/dashboard", absoluteHref: true },
     { id: "agenteia", label: t("agente_ia"), icon: BrainCircuit, slug: "/agenteia" },
@@ -948,6 +952,60 @@ export function Sidebar({
                   </Link>
                 );
               })
+            )}
+
+            {/* Submenú Desplegable de INTELIGENCIA DE MERCADO (BI y superadmin): las secciones del tablero de
+                Inteligencia Comercial (lib/inteligencia-negocio/comercial/secciones.ts) */}
+            {(isSuperAdminRole || allowedSections.includes("bi_precios")) && (
+              <div className="space-y-1">
+                <button
+                  onClick={() => setIsMercadoOpen(!isMercadoOpen)}
+                  aria-expanded={isMercadoOpen}
+                  className="w-full group flex items-center justify-between px-4 py-3 rounded-xl transition-all duration-200 hover:bg-slate-800/50 hover:text-white"
+                >
+                  <div className="flex items-center gap-3">
+                    <TrendingUp size={20} className={enMercado ? accentColor : "text-slate-400"} />
+                    <span className="text-sm">Inteligencia de Mercado</span>
+                  </div>
+                  <ChevronDown
+                    size={16}
+                    className={`text-slate-400 transition-transform duration-200 ${isMercadoOpen ? "rotate-180" : ""}`}
+                  />
+                </button>
+
+                {/* Sin animación al cargar la página: `mostrarActiva` necesita el alto real. */}
+                <AnimatePresence initial={false}>
+                  {isMercadoOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      className="pl-9 space-y-1 overflow-hidden"
+                    >
+                      {SECCIONES_MERCADO.map(({ slug, nombre }) => {
+                        const href = `/${locale}${RUTA_MERCADO}${slug && `/${slug}`}`;
+                        const isSubActive = pathname === href;
+                        return (
+                          <Link
+                            key={href}
+                            ref={isSubActive ? mostrarActiva : undefined}
+                            href={href}
+                            onClick={() => {
+                              if (window.matchMedia("(max-width: 767px)").matches) onToggle();
+                            }}
+                          >
+                            <div
+                              className={`px-4 py-2 text-sm rounded-lg transition-colors ${isSubActive ? `${accentColor} font-medium bg-white/5` : "text-slate-400 hover:text-white hover:bg-slate-800/30"}`}
+                            >
+                              {nombre}
+                            </div>
+                          </Link>
+                        );
+                      })}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
             )}
 
             {/* NUEVO: Submenú Desplegable de LEADS */}
@@ -2286,7 +2344,6 @@ export function Sidebar({
                           items: [
                             { label: "Días promedio", slug: "dias-promedio" },
                             { label: "Por llegar", slug: "por-llegar" },
-                            { label: "Inteligencia comercial", slug: "precios" },
                           ],
                         },
                         {

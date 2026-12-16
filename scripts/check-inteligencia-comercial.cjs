@@ -74,6 +74,16 @@ assert.ok(P.errorTablero(html));
 assert.strictEqual(P.errorTablero('<!doctype html><script id="seed">{}</script><script>const Engine = {}</script>'), null);
 assert.ok(P.esColeccion("mercado_cargas") && !P.esColeccion("users_config") && !P.esColeccion(["mercado_cargas"]));
 
+// ── Secciones del menú «Inteligencia de Mercado» ───────────────────────────
+{
+  const { SECCIONES_MERCADO, rutaDeVista, vistaDeRuta } = cargar("secciones.ts");
+  assert.strictEqual(new Set(SECCIONES_MERCADO.map((s) => s.slug)).size, SECCIONES_MERCADO.length);
+  for (const s of SECCIONES_MERCADO) assert.strictEqual(vistaDeRuta("/es" + rutaDeVista(s.vista)), s.vista);
+  assert.strictEqual(vistaDeRuta("/es/inteligencia_negocio/precios/nada"), "inicio");
+  assert.strictEqual(vistaDeRuta("/es/inteligencia_negocio"), "inicio");
+  assert.strictEqual(rutaDeVista("nada"), null);
+}
+
 // ── Historial de cargas: solo entra lo que tiene forma de lista de precios ──
 {
   const { validarCarga, MAX_RENGLONES } = cargar("cargasTipos.ts");
@@ -91,10 +101,11 @@ assert.ok(P.esColeccion("mercado_cargas") && !P.esColeccion("users_config") && !
 (async () => {
   const guion = /<script>([\s\S]*)<\/script>/.exec(P.conPuente(""))[1];
   const pedidos = [];
-  let oir;
+  let oir, cambio;
   const padre = {
     postMessage(m) {
       pedidos.push(m);
+      if (!m.accion) return;
       const valor = m.accion === "leer" ? [{ id: "a", datos: { key: "k1" } }, { id: "b", datos: { key: "k2" } }] : { ok: 1 };
       const r = m.accion === "odoo" && m.datos.query === "mala" ? { error: { code: "tool_error", message: "no" } } : { valor };
       setImmediate(() => {
@@ -103,9 +114,18 @@ assert.ok(P.esColeccion("mercado_cargas") && !P.esColeccion("users_config") && !
       });
     },
   };
-  const w = { parent: padre, fetch: async () => "red", addEventListener: (_, f) => (oir = f) };
+  const lugar = { hash: "", replace(h) { if (h !== this.hash) { this.hash = h; cambio(); } } };
+  const w = { parent: padre, fetch: async () => "red", addEventListener: (que, f) => (que === "message" ? (oir = f) : (cambio = f)) };
   w.window = w;
-  vm.runInNewContext(guion, { window: w, Response, Map, Promise, Object, Error });
+  vm.runInNewContext(guion, { window: w, location: lugar, Response, Map, Promise, Object, Error });
+  // El panel dice qué sección se ve; el tablero solo avisa si se cambió desde adentro.
+  assert.strictEqual(pedidos.pop().lista, true);
+  oir({ source: padre, data: { canal: P.CANAL, ir: "demanda" } });
+  assert.deepStrictEqual([lugar.hash, pedidos.length], ["#demanda", 0]);
+  lugar.replace("#surtido");
+  assert.strictEqual(pedidos.pop().vista, "surtido");
+  oir({ source: {}, data: { canal: P.CANAL, ir: "inicio" } });
+  assert.strictEqual(lugar.hash, "#surtido");
   const [mcp, db, des] = await Promise.all(["mcp", "db", "downloads"].map((x) => w.claude.use(x)));
   assert.strictEqual(des, null);
   assert.deepStrictEqual(await mcp.callTool("Odoo", "run_readonly_query", { query: "q" }), { ok: 1 });
