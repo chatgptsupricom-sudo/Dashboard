@@ -3,6 +3,7 @@ import { gunzip, gzip } from "zlib";
 import { createHash } from "crypto";
 import { db } from "@/lib/db";
 import { conPuente, type Coleccion } from "./puente";
+import type { Carga, DatosCarga, Renglon } from "./cargasTipos";
 
 /**
  * Lo que guarda la Inteligencia Comercial en la MySQL del panel (se crea solo):
@@ -10,6 +11,8 @@ import { conPuente, type Coleccion } from "./puente";
  *   no en el repositorio porque trae adentro costos, márgenes y clientes.
  * - `bi_comercial_docs`: la data compartida del tablero (listas cargadas,
  *   cruces revisados a mano, tasas y cortes diarios), un JSON por documento.
+ * - `bi_comercial_cargas`: historial de cada lista que se carga en el tablero,
+ *   con el archivo original y los precios que quedaron de él.
  */
 
 const comprimir = promisify(gzip);
@@ -43,6 +46,23 @@ function ensureTablas(): Promise<void> {
         updated_by VARCHAR(190) NULL,
         updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         PRIMARY KEY (coleccion, id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    await db.execute(`
+      CREATE TABLE IF NOT EXISTS bi_comercial_cargas (
+        id INT AUTO_INCREMENT PRIMARY KEY,
+        tipo VARCHAR(12) NOT NULL,
+        competidor VARCHAR(80) NOT NULL DEFAULT '',
+        corte DATE NULL,
+        archivo VARCHAR(255) NOT NULL DEFAULT '',
+        iva TINYINT(1) NOT NULL DEFAULT 0,
+        reemplaza TINYINT(1) NOT NULL DEFAULT 0,
+        productos INT NOT NULL DEFAULT 0,
+        renglones LONGBLOB NOT NULL,
+        bytes INT NOT NULL DEFAULT 0,
+        original LONGBLOB NULL,
+        creado_por VARCHAR(190) NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     `);
   })().catch((e) => {
@@ -153,4 +173,42 @@ export async function guardarDoc(coleccion: Coleccion, id: string, datos: unknow
 export async function borrarDoc(coleccion: Coleccion, id: string) {
   await ensureTablas();
   await db.execute("DELETE FROM bi_comercial_docs WHERE coleccion = ? AND id = ?", [coleccion, id]);
+}
+
+// ── Historial de cargas ───────────────────────────────────────────────────────
+
+export async function listarCargas(): Promise<Carga[]> {
+  await ensureTablas();
+  const [filas] = await db.execute<any[]>(
+    `SELECT id, tipo, competidor, DATE_FORMAT(corte, '%Y-%m-%d') AS corte, archivo, iva, reemplaza, productos, bytes, creado_por, created_at
+       FROM bi_comercial_cargas ORDER BY id DESC LIMIT 2000`,
+  );
+  return filas.map((f) => ({ ...f, iva: !!f.iva, reemplaza: !!f.reemplaza }));
+}
+
+export async function guardarCarga(d: DatosCarga, original: Buffer | null, email?: string): Promise<number> {
+  await ensureTablas();
+  const [r] = await db.execute<any>(
+    `INSERT INTO bi_comercial_cargas (tipo, competidor, corte, archivo, iva, reemplaza, productos, renglones, bytes, original, creado_por)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      d.tipo, d.competidor, d.corte, d.archivo, d.iva ? 1 : 0, d.reemplaza ? 1 : 0, d.renglones.length,
+      await comprimir(Buffer.from(JSON.stringify(d.renglones), "utf8")), original?.length ?? 0, original, email || null,
+    ],
+  );
+  return r.insertId;
+}
+
+/** El archivo tal como se subió (null = no se guardó o ya no está). */
+export async function originalDeCarga(id: number): Promise<{ nombre: string; datos: Buffer } | null> {
+  await ensureTablas();
+  const [[f]] = await db.execute<any[]>("SELECT archivo, original FROM bi_comercial_cargas WHERE id = ?", [id]);
+  return f?.original ? { nombre: f.archivo || `carga-${id}`, datos: f.original } : null;
+}
+
+/** Los precios que quedaron de esa carga, aunque después se hayan reemplazado. */
+export async function renglonesDeCarga(id: number): Promise<Renglon[] | null> {
+  await ensureTablas();
+  const [[f]] = await db.execute<any[]>("SELECT renglones FROM bi_comercial_cargas WHERE id = ?", [id]);
+  return f ? JSON.parse((await descomprimir(f.renglones)).toString("utf8")) : null;
 }

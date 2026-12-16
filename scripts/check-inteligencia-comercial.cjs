@@ -74,6 +74,19 @@ assert.ok(P.errorTablero(html));
 assert.strictEqual(P.errorTablero('<!doctype html><script id="seed">{}</script><script>const Engine = {}</script>'), null);
 assert.ok(P.esColeccion("mercado_cargas") && !P.esColeccion("users_config") && !P.esColeccion(["mercado_cargas"]));
 
+// ── Historial de cargas: solo entra lo que tiene forma de lista de precios ──
+{
+  const { validarCarga, MAX_RENGLONES } = cargar("cargasTipos.ts");
+  const bien = { tipo: "carga", competidor: " KODE ", corte: "2026-11-30", archivo: "KODE\n nov.xlsx", iva: true, renglones: [["L3250", "EPSON", "Impresora", 225, 4, "KODE", "2026-11-30"], ["X", "", "", "nada"], ["Y", "", "", 10, "", "KODE", "ayer"], 5] };
+  const r = validarCarga(bien);
+  assert.deepStrictEqual([r.competidor, r.archivo, r.iva, r.reemplaza, r.renglones.length], ["KODE", "KODE nov.xlsx", true, false, 2]);
+  assert.deepStrictEqual(r.renglones[1], ["Y", "", "", 10, null, "KODE", ""]);
+  for (const mal of [null, [], {}, { ...bien, tipo: "otra" }, { ...bien, corte: "30/11/2026" }, { ...bien, competidor: " " }, { ...bien, renglones: null }, { ...bien, renglones: Array(MAX_RENGLONES + 1).fill([]) }])
+    assert.strictEqual(typeof validarCarga(mal), "string");
+  assert.strictEqual(validarCarga({ tipo: "maestra", renglones: [] }).corte, null);
+  assert.strictEqual(validarCarga({ tipo: "eliminacion", corte: "2026-11-30", renglones: [] }).competidor, "");
+}
+
 // ── El puente de verdad, con una página de mentira al otro lado ────────────
 (async () => {
   const guion = /<script>([\s\S]*)<\/script>/.exec(P.conPuente(""))[1];
@@ -103,6 +116,11 @@ assert.ok(P.esColeccion("mercado_cargas") && !P.esColeccion("users_config") && !
   await db.collection("fx_tasas").doc("2026-12-15").set({ usdt: 1 });
   await db.collection("fx_tasas").doc("2026-12-15").delete();
   assert.deepStrictEqual(pedidos.slice(-2).map((p) => [p.accion, p.datos.id]), [["guardar", "2026-12-15"], ["borrar", "2026-12-15"]]);
+  const cargas = await w.claude.use("cargas");
+  await cargas.listar();
+  await cargas.guardar({ tipo: "carga" }, "archivo");
+  await cargas.original(3);
+  assert.deepStrictEqual(pedidos.slice(-3).map((p) => [p.accion, p.datos.id ?? p.datos.archivo]), [["cargas", undefined], ["cargar", "archivo"], ["carga_original", 3]]);
   assert.strictEqual((await w.fetch("data/odoo.json")).status, 404);
   assert.strictEqual(await w.fetch("https://cdn/x"), "red");
 
