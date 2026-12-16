@@ -78,3 +78,12 @@ export function promoVencida(vigenteHasta: string | null | undefined, hoy: strin
 export function visibleEnPais(paisFlyer: string | null | undefined, pais: Pais): boolean {
   return !paisFlyer || paisFlyer === "AMBOS" || paisFlyer === pais;
 }
+
+/**
+ * Orden de lo que diseña Diseño: manda la existencia, pero el precio de venta
+ * también pesa (2 unidades caras no caen al fondo; 100 de casi nada no suben
+ * arriba). Raíces 0,6 / 0,4 de (1 + x): la existencia pesa más que el precio.
+ */
+export function pesoFlyer(existencia: number, precio: number): number {
+  return Math.pow(1 + Math.max(0, existencia || 0), 0.6) * Math.pow(1 + Math.max(0, precio || 0), 0.4);
+}
