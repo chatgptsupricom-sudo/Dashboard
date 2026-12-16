@@ -51,13 +51,13 @@ export function PastillaOscura({ tono, children }: { tono: string; children: Rea
  * capa recortada (si las manchas se salieran del recuadro, el modal se correría al
  * enfocar un botón).
  */
-export function FondoOscuro() {
+export function FondoOscuro({ luces = ["bg-indigo-500/30", "bg-fuchsia-500/20"] }: { luces?: [string, string] }) {
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden" aria-hidden>
-      <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950" />
+      <div className="absolute inset-0 bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950" />
       <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgba(255,255,255,.08)_1px,transparent_0)] [background-size:14px_14px]" />
-      <div className="absolute -left-20 -top-20 h-64 w-64 rounded-full bg-indigo-500/30 blur-3xl" />
-      <div className="absolute -bottom-24 right-0 h-64 w-64 rounded-full bg-fuchsia-500/20 blur-3xl" />
+      <div className={`absolute -left-20 top-24 h-64 w-64 rounded-full blur-3xl ${luces[0]}`} />
+      <div className={`absolute -bottom-24 right-0 h-64 w-64 rounded-full blur-3xl ${luces[1]}`} />
     </div>
   );
 }

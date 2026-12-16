@@ -5,7 +5,6 @@ import { SEDES_SELECCION } from "@/lib/seleccion/tipos";
 import {
   errorAsignar,
   errorSoltar,
-  DEPARTAMENTOS,
   departamentoDe,
   ESTADOS,
   ESTADOS_SOPORTE,
@@ -35,11 +34,10 @@ import {
   etiquetaOscura,
   fechaHora,
   FondoOscuro,
-  PastillaOscura,
   subirArchivos,
   useTicketsEnVivo,
 } from "./comunes";
-import { iniciales, TEMA_TIPO } from "./temas";
+import { BandaDepartamento, iniciales, TEMA_PRIORIDAD, TEMA_TIPO, TEMAS } from "./temas";
 
 const FRASE: Record<string, string> = {
   creado: "abrió el ticket",
@@ -166,6 +164,7 @@ export function DetalleTicket({
   const estados = (Object.keys(ESTADOS_SOPORTE) as EstadoTicket[]).filter((e) => e !== t?.estado);
 
   const IconoTipo = t ? TEMA_TIPO[t.tipo].icono : MessageSquareText;
+  const depto = t ? departamentoDe(t.solicitante_rol) : "otro";
   const select = `${campoOscuro} w-auto py-2 [color-scheme:dark] [&_option]:bg-slate-900`;
 
   return (
@@ -180,41 +179,58 @@ export function DetalleTicket({
           setArchivos((a) => [...a, ...nuevos]);
         }}
       >
-        <FondoOscuro />
+        <FondoOscuro luces={TEMAS[depto].luces} />
 
-        <div className="relative max-h-[92vh] overflow-y-auto p-6 [color-scheme:dark] sm:p-7">
-          <div className="flex items-start gap-3 pr-8">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/20">
-              <IconoTipo className="h-6 w-6" aria-hidden />
-            </span>
-            <div className="min-w-0">
-              <DialogTitle className="text-left text-xl font-bold leading-snug text-white">{t ? t.titulo : "Ticket"}</DialogTitle>
-              <DialogDescription className="mt-0.5 text-left text-sm text-slate-300">
-                {t
-                  ? `Ticket ${t.id} · ${t.solicitante_nombre}${t.solicitante_cids && SEDES_SELECCION[t.solicitante_cids] ? ` (${SEDES_SELECCION[t.solicitante_cids]})` : ""} · ${fechaHora(t.created_at)}`
-                  : "Cargando…"}
-              </DialogDescription>
+        <div className="relative max-h-[92vh] overflow-y-auto [color-scheme:dark]">
+          <BandaDepartamento
+            depto={depto}
+            derecha={t && <span className="rounded-lg bg-black/20 px-2 py-0.5 text-xs font-bold tabular-nums text-white">#{t.id}</span>}
+          >
+            <div className="flex items-start gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/20 ring-1 ring-white/30 backdrop-blur-sm">
+                <IconoTipo className="h-6 w-6 text-white" aria-hidden />
+              </span>
+              <div className="min-w-0">
+                <DialogTitle className="text-left text-xl font-bold leading-snug text-white drop-shadow-sm">{t ? t.titulo : "Ticket"}</DialogTitle>
+                <DialogDescription className="mt-0.5 text-left text-sm text-white/80">
+                  {t
+                    ? `${t.solicitante_nombre}${t.solicitante_cids && SEDES_SELECCION[t.solicitante_cids] ? ` (${SEDES_SELECCION[t.solicitante_cids]})` : ""} · ${fechaHora(t.created_at)}`
+                    : "Cargando…"}
+                </DialogDescription>
+              </div>
             </div>
-          </div>
-          <DialogClose className="absolute right-5 top-5 rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-indigo-400">
-            <X className="h-4 w-4" />
-            <span className="sr-only">Cerrar</span>
-          </DialogClose>
-
-          {!t && !error && <Loader2 className="mx-auto my-10 h-6 w-6 animate-spin text-slate-400" />}
-
-          {t && d && (
-            <div className="mt-6 min-w-0 space-y-5">
-              <div className="flex flex-wrap items-center gap-2">
-                <PastillaOscura tono={ESTADOS[t.estado].tono}>{etiquetaEstado(t.estado, !!esMio)}</PastillaOscura>
-                <PastillaOscura tono={PRIORIDADES[t.prioridad].tono}>Prioridad {PRIORIDADES[t.prioridad].etiqueta.toLowerCase()}</PastillaOscura>
+            {t && (
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold shadow-sm ${TEMA_PRIORIDAD[t.prioridad].chip}`}>
+                  {t.prioridad === "critica" && abierto && (
+                    <span className="relative flex h-1.5 w-1.5">
+                      <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-white opacity-75" />
+                      <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-white" />
+                    </span>
+                  )}
+                  Prioridad {PRIORIDADES[t.prioridad].etiqueta.toLowerCase()}
+                </span>
+                <span className="inline-flex items-center rounded-full bg-white/90 px-2.5 py-0.5 text-xs font-bold text-slate-900 shadow-sm">
+                  {etiquetaEstado(t.estado, !!esMio)}
+                </span>
                 {abierto && t.posicion > 0 && (
-                  <span className="text-sm font-semibold text-slate-200">
+                  <span className="text-xs font-semibold text-white/90">
                     Puesto {t.posicion} de {Math.max(enCola, t.posicion)} en la cola
                   </span>
                 )}
               </div>
+            )}
+          </BandaDepartamento>
+          <DialogClose className="absolute right-4 top-4 rounded-lg bg-black/15 p-1.5 text-white/90 transition hover:bg-black/30 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/70">
+            <X className="h-4 w-4" />
+            <span className="sr-only">Cerrar</span>
+          </DialogClose>
 
+          <div className="p-6 sm:p-7">
+          {!t && !error && <Loader2 className="mx-auto my-10 h-6 w-6 animate-spin text-slate-400" />}
+
+          {t && d && (
+            <div className="min-w-0 space-y-5">
               {permisos.veTodo && t.prioridad_motivo && (
                 <p className="flex items-start gap-2 rounded-2xl bg-violet-500/10 px-3.5 py-2.5 text-sm text-violet-100 ring-1 ring-violet-400/30">
                   <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-violet-300" aria-hidden />
@@ -229,7 +245,6 @@ export function DetalleTicket({
 
               <dl className="grid gap-x-6 gap-y-3 rounded-2xl bg-white/5 p-4 text-sm ring-1 ring-white/10 sm:grid-cols-3">
                 <Dato titulo="Tipo">{TIPOS[t.tipo].etiqueta}</Dato>
-                {permisos.veTodo && <Dato titulo="Departamento">{DEPARTAMENTOS[departamentoDe(t.solicitante_rol)]}</Dato>}
                 {permisos.veTodo && <Dato titulo="Le afecta">{PRIORIDADES[t.prioridad_pedida].ayuda}</Dato>}
                 <Dato titulo="Sección">{t.seccion || "Todo el panel u otra"}</Dato>
                 <Dato titulo="Lo está haciendo">{t.asignado_nombre || "Nadie todavía"}</Dato>
@@ -393,6 +408,7 @@ export function DetalleTicket({
               {error}
             </p>
           )}
+          </div>
         </div>
       </DialogContent>
     </Dialog>
