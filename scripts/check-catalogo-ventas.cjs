@@ -73,4 +73,21 @@ assert.ok(c.notaPrecios(7, "16/12/2026").includes("no incluyen ITBMS"));
 assert.strictEqual(c.nombreArchivo("Valencia", op("categoria=PERIFERICOS DE COMPUTACION&marca=Logitech"), "2026-12-16", "pdf"), "catalogo-supricom-valencia-perifericos-de-computacion-logitech-2026-12-16.pdf");
 assert.strictEqual(c.nombreArchivo("Panamá", op("ids=1,2"), "2026-12-16", "xlsx"), "catalogo-supricom-panama-seleccion-2026-12-16.xlsx");
 
+// Uso interno, demo, RMA y regalías no van al cliente; lo demás sí.
+const ui = (nombre, codigo = "") => c.esDeUsoInterno({ nombre, codigo });
+assert.strictEqual(ui("LAPTOP USO INTENO", "LAPTOPUSOINTENO"), true);
+assert.strictEqual(ui("Laptop uso interno"), true);
+assert.strictEqual(ui("X", "LAPTOPUSOINTERNO"), true);
+assert.strictEqual(ui("HIKVISION SWITCH POE 8 PUERTOS - DEMO.", "DS-3E1309P-EI-M-DEMO"), true);
+assert.strictEqual(ui("EPSON IMPRESORA L3250 A/O 110V (LATIN, E/E UGK) RMA"), true);
+assert.strictEqual(ui("POLO BLANCA REGALIA CANON"), true);
+assert.strictEqual(ui("KINGSTON DISCO DURO INTERNO 500 GB"), false);
+assert.strictEqual(ui("PRIMUS AUDIFONO GAMING HDST ARCUS 100T MULTI PLATAFORMA"), false);
+assert.strictEqual(ui("BROTHER IMPRESORA LASER MFCL5700DW (OPEN BOX)"), false);
+assert.strictEqual(ui("SMARTBITT 12V7AH - BATERIA DE REPUESTO"), false);
+assert.strictEqual(ui("FIRMA DIGITAL", "DEMOLEDOR"), false);
+assert.strictEqual(c.entraAlCatalogo(p({ nombre: "LAPTOP USO INTENO", codigo: "LAPTOPUSOINTENO" }), op("")), false);
+assert.strictEqual(c.marcaVisible("No Asignado"), "");
+assert.strictEqual(c.marcaVisible(" EPSON "), "EPSON");
+
 console.log("catalogo-ventas: ok");
