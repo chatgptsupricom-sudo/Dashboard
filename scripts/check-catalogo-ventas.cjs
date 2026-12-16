@@ -25,6 +25,9 @@ assert.strictEqual(op("ids=3&categoria=LAPTOP&marca=HP").marca, "");
 // Qué entra: solo lo disponible, sin juguetes, y los filtros.
 assert.strictEqual(c.entraAlCatalogo(p({}), op("")), true);
 assert.strictEqual(c.entraAlCatalogo(p({ disponible: 0 }), op("")), false);
+assert.strictEqual(c.entraAlCatalogo(p({ disponible: 1 }), op("")), false); // una sola unidad no sale
+assert.strictEqual(c.entraAlCatalogo(p({ disponible: 2 }), op("")), true);
+assert.strictEqual(c.entraAlCatalogo(p({ enRma: true }), op("")), false); // con unidades en RMA no sale
 assert.strictEqual(c.entraAlCatalogo(p({ categoria: "JUGUETES" }), op("")), false);
 assert.strictEqual(c.entraAlCatalogo(p({}), op("categoria=impresora")), true);
 assert.strictEqual(c.entraAlCatalogo(p({}), op("categoria=All / IMPRESORA")), true);
