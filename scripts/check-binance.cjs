@@ -16,6 +16,12 @@ const stubs = {
   "@/lib/auth/sedeRol": { esRolAdministracion: () => false, sedeDelToken: () => null },
   "@/lib/odoo": { callOdooRPCEstricto: async () => [] },
   "@/lib/administracion/binancePagadores": { aprenderPagadores: async () => {}, clientesDePagadores: async () => () => [] },
+  "@/lib/administracion/binanceCliente": (() => {
+    const c = { exports: {} };
+    const f = fs.readFileSync(path.join(__dirname, "..", "lib/administracion/binanceCliente.ts"), "utf8");
+    new Function("module", "exports", ts.transpileModule(f, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)(c, c.exports);
+    return c.exports;
+  })(),
   "@anthropic-ai/sdk": function () {},
   openai: function () {
     this.chat = { completions: { create: async (pedido) => {
@@ -190,6 +196,21 @@ assert.strictEqual(fechaDelPago("12345678", null, AHORA), null);
 // Manda el ID aunque la imagen diga otra hora (ej. UTC leída como Caracas)...
 assert.strictEqual(fechaDelPago("466010327628775424", Date.parse("2026-11-16T18:36:09Z"), AHORA), fechaDeOrden("466010327628775424", AHORA));
 // Memo con cifras de mas (PBNK1/2026/01604): el ID de 18 cifras sale entre los tramos.
+// El cliente sin carpeta, sin la fecha detrás y vacío si el archivo lo nombró el teléfono.
+{
+  const { limpiarCliente: l } = stubs["@/lib/administracion/binanceCliente"];
+  assert.strictEqual(l("JOSE LINAREZ 30-10-2026"), "JOSE LINAREZ");
+  assert.strictEqual(l("SERVICIOS A S COMPUTER 14-12-2026 -1"), "SERVICIOS A S COMPUTER");
+  assert.strictEqual(l("01.- 02-11-2026/WhatsApp Image 2026-11-03 at 2.32.21 PM"), "");
+  assert.strictEqual(l("11-2026/ZENVO"), "ZENVO");
+  assert.strictEqual(l("2 - JOSE LINARES"), "JOSE LINARES");
+  assert.strictEqual(l("5 SUPERTINTA"), "SUPERTINTA");
+  assert.strictEqual(l("JOSE LINARES -2"), "JOSE LINARES");
+  assert.strictEqual(l("24 HORAS C.A."), "24 HORAS C.A.");
+  assert.strictEqual(l("MF TECH COMPUTER, C.A 15-12-26"), "MF TECH COMPUTER, C.A");
+  assert.strictEqual(l("ABSISCOMP 1215"), "ABSISCOMP 1215");
+  assert.strictEqual(l("GROUP TEC 2224,C.A. PYME"), "GROUP TEC 2224,C.A. PYME");
+}
 assert.ok(m.exports.ordenesDelMemo("46269696726091104256").includes("462696967260911042"));
 assert.deepStrictEqual(m.exports.ordenesDelMemo("Pago 463606913255620608"), ["463606913255620608"]);
 // ...salvo que se separen más de un día: la IA leyó mal un dígito alto del ID.

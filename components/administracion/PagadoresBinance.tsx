@@ -16,14 +16,15 @@ const ORIGEN: Record<Pagador["origen"], string> = {
 };
 const POR_PAGINA = 50;
 
-/** El usuario de Binance y, debajo, los clientes que ya se sabe que son suyos. */
+/** «pagador (cliente)»: el cliente que se sabe que es suyo; si tiene más, «+N» con los demás al pasar el mouse. */
 export function PagadorConClientes({ pagador, clientes }: { pagador: string; clientes?: string[] }) {
+  const [primero, ...otros] = clientes || [];
   return (
     <>
       {pagador || "—"}
-      {!!clientes?.length && (
-        <span className="block text-xs text-gray-500" title="Cliente de este usuario de Binance (Pagadores)">
-          {clientes.join(" · ")}
+      {primero && (
+        <span className="text-gray-500" title={(clientes || []).join("\n")}>
+          {" "}({primero}){otros.length > 0 && <span className="text-xs"> +{otros.length}</span>}
         </span>
       )}
     </>
@@ -94,7 +95,7 @@ export default function PagadoresBinance({ alCambiar }: { alCambiar?: () => void
           }
         }}
       >
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="sm:max-w-5xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Pagadores de Binance</DialogTitle>
           </DialogHeader>
@@ -168,8 +169,15 @@ export default function PagadoresBinance({ alCambiar }: { alCambiar?: () => void
                 )}
                 {visibles.map((p) => (
                   <TableRow key={p.id} className={p.descartado ? "opacity-50" : ""}>
-                    <TableCell>{p.pagador}</TableCell>
-                    <TableCell>
+                    <TableCell className="whitespace-normal break-words">
+                      {p.pagador}
+                      {p.suelto && (
+                        <Badge variant="outline" className="ml-2 border-0 bg-amber-100 text-amber-800" title="Paga por varios clientes: no se le asigna ninguno">
+                          Suelto
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="whitespace-normal break-words">
                       {p.cliente}
                       {p.descartado && (
                         <Badge variant="outline" className="ml-2 border-0 bg-slate-100 text-slate-600">
@@ -177,19 +185,42 @@ export default function PagadoresBinance({ alCambiar }: { alCambiar?: () => void
                         </Badge>
                       )}
                     </TableCell>
-                    <TableCell className="text-xs text-gray-500">
+                    <TableCell className="text-xs text-gray-500 whitespace-normal">
                       {ORIGEN[p.origen] || p.origen}
                       {p.creadoPor && ` · ${p.creadoPor}`}
                     </TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={guardando}
-                        onClick={() => pedir("PATCH", { id: p.id, descartado: !p.descartado })}
-                      >
-                        {p.descartado ? "Volver a usar" : "No es de este cliente"}
-                      </Button>
+                    <TableCell className="text-right whitespace-normal">
+                      {p.suelto ? (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={guardando}
+                          title="Vuelve a aprender sus clientes; los descartados se reactivan uno por uno"
+                          onClick={() => pedir("PATCH", { pagador: p.pagador, suelto: false })}
+                        >
+                          Ya no está suelto
+                        </Button>
+                      ) : (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={guardando}
+                            onClick={() => pedir("PATCH", { id: p.id, descartado: !p.descartado })}
+                          >
+                            {p.descartado ? "Volver a usar" : "No es de este cliente"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            disabled={guardando}
+                            title="Paga por varios clientes (un cambista): no se le asigna ninguno"
+                            onClick={() => pedir("PATCH", { pagador: p.pagador, suelto: true })}
+                          >
+                            Dejar suelto
+                          </Button>
+                        </>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}

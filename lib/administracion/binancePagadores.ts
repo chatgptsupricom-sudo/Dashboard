@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { limpiarCliente } from "@/lib/administracion/binanceCliente";
 
 /**
  * Quien paga en Binance (el usuario: "monsalvespc", "User-d97c0") y de que
@@ -20,7 +21,12 @@ export type Pagador = {
   companyId: number | null;
   creadoPor: string;
   creadoEl: string;
+  /** El pagador quedó suelto: paga por varios clientes (un cambista) y no se le asigna ninguno. */
+  suelto: boolean;
 };
+
+// Fila que marca a un pagador suelto: cliente_clave "*" (claveNombre nunca da "*").
+const SUELTO = "*";
 
 /** Sin mayusculas, acentos, espacios ni signos: "Jose_G Linares" = "josegLinares". */
 export const claveNombre = (s: string) =>
@@ -64,24 +70,12 @@ export async function clientesDePagadores(): Promise<(pagador: string) => string
     for (const r of rows) {
       const lista = mapa.get(r.pagador_clave) || [];
       const cliente = limpiarCliente(r.cliente);
-      if (!lista.some((c) => claveNombre(c) === claveNombre(cliente))) mapa.set(r.pagador_clave, [...lista, cliente]);
+      if (cliente && !lista.some((c) => claveNombre(c) === claveNombre(cliente))) mapa.set(r.pagador_clave, [...lista, cliente]);
     }
     cache = { hasta: Date.now() + 60_000, mapa };
   }
   const mapa = cache.mapa;
   return (pagador) => mapa.get(claveNombre(pagador)) || [];
-}
-
-/**
- * El cliente sin la carpeta delante ("11-2026/CLIENTE", de antes) ni la fecha detrás
- * ("JOSE LINAREZ 30-10-2026", "KIMBERLY 14-12-26"): el archivo a veces la lleva.
- * Se aplica también al leer, así los pares ya guardados con fecha salen limpios.
- */
-export function limpiarCliente(cliente: string) {
-  return cliente
-    .replace(/^\d{1,2}-\d{4}\//, "")
-    .replace(/[\s_-]+\d{1,2}[-./]\d{1,2}[-./]\d{2,4}$|[\s_-]+\d{8}$/, "")
-    .trim();
 }
 
 /** Pares validos y sin repetir: nombres de 2+ letras utiles, recortados al largo de la columna. */
@@ -109,9 +103,10 @@ export async function aprenderPagadores(
   pares: { pagador: string; cliente: string; companyId?: number | null }[],
   origen: Exclude<OrigenPagador, "manual">,
 ) {
-  const limpios = paresLimpios(pares);
-  if (!limpios.length) return;
   await ensureTabla();
+  const sueltos = await pagadoresSueltos();
+  const limpios = paresLimpios(pares).filter((p) => !sueltos.has(claveNombre(p.pagador)));
+  if (!limpios.length) return;
   const [r]: any = await db.query(
     `INSERT IGNORE INTO binance_pagadores (pagador_clave, pagador, cliente_clave, cliente, origen, company_id) VALUES ?`,
     [limpios.map((p) => [claveNombre(p.pagador), p.pagador, claveNombre(p.cliente), p.cliente, origen, p.companyId])],
@@ -119,14 +114,29 @@ export async function aprenderPagadores(
   if (r?.affectedRows) cache = null;
 }
 
+async function pagadoresSueltos() {
+  const [rows]: any = await db.query("SELECT pagador_clave FROM binance_pagadores WHERE cliente_clave = ?", [SUELTO]);
+  return new Set<string>(rows.map((r: any) => r.pagador_clave));
+}
+
+/** Uno por pagador y cliente ya limpio ("JOSE LINARES -1" y "-2" son el mismo). */
 export async function listarPagadores(): Promise<Pagador[]> {
   await ensureTabla();
+  const sueltos = await pagadoresSueltos();
   const [rows]: any = await db.query(
     `SELECT id, pagador, cliente, origen, descartado, company_id, creado_por,
             DATE_FORMAT(created_at, '%Y-%m-%dT%H:%i:%sZ') AS creado_el
        FROM binance_pagadores ORDER BY pagador_clave, descartado, cliente_clave`,
   );
-  return rows.map((r: any) => ({
+  const vistos = new Set<string>();
+  return rows
+    .filter((r: any) => {
+      const llave = `${claveNombre(r.pagador)}|${claveNombre(limpiarCliente(r.cliente))}`;
+      if (!limpiarCliente(r.cliente) || vistos.has(llave)) return false;
+      vistos.add(llave);
+      return true;
+    })
+    .map((r: any) => ({
     id: r.id,
     pagador: r.pagador,
     cliente: limpiarCliente(r.cliente),
@@ -135,6 +145,7 @@ export async function listarPagadores(): Promise<Pagador[]> {
     companyId: r.company_id ?? null,
     creadoPor: r.creado_por || "",
     creadoEl: r.creado_el,
+    suelto: sueltos.has(claveNombre(r.pagador)),
   }));
 }
 
@@ -153,8 +164,36 @@ export async function agregarPagador(pagador: string, cliente: string, quien: st
 }
 
 /** Descartar = "no es de ese cliente": deja de usarse y no se vuelve a aprender. */
+// Va a todas las filas del mismo pagador con el mismo cliente ya limpio, como las muestra la lista.
 export async function descartarPagador(id: number, descartado: boolean, quien: string) {
   await ensureTabla();
-  await db.query("UPDATE binance_pagadores SET descartado = ?, actualizado_por = ? WHERE id = ?", [descartado ? 1 : 0, quien, id]);
+  const [[fila]]: any = await db.query("SELECT pagador_clave, cliente FROM binance_pagadores WHERE id = ?", [id]);
+  if (!fila) return;
+  const [rows]: any = await db.query("SELECT id, cliente FROM binance_pagadores WHERE pagador_clave = ? AND cliente_clave <> ?", [fila.pagador_clave, SUELTO]);
+  const clave = claveNombre(limpiarCliente(fila.cliente));
+  const ids = rows.filter((r: any) => claveNombre(limpiarCliente(r.cliente)) === clave).map((r: any) => r.id);
+  await db.query("UPDATE binance_pagadores SET descartado = ?, actualizado_por = ? WHERE id IN (?)", [descartado ? 1 : 0, quien, ids.length ? ids : [id]]);
+  cache = null;
+}
+
+/**
+ * Dejar suelto a un pagador que paga por varios clientes (un cambista): se descartan
+ * todos sus clientes y no se le vuelve a aprender ninguno. Quitarlo no reactiva lo
+ * descartado: se vuelve a usar cliente por cliente.
+ */
+export async function soltarPagador(pagador: string, suelto: boolean, quien: string) {
+  const clave = claveNombre(pagador);
+  if (clave.length < 2) throw new Error("Falta el usuario de Binance");
+  await ensureTabla();
+  if (suelto) {
+    await db.query("UPDATE binance_pagadores SET descartado = 1, actualizado_por = ? WHERE pagador_clave = ?", [quien, clave]);
+    await db.query(
+      `INSERT INTO binance_pagadores (pagador_clave, pagador, cliente_clave, cliente, origen, descartado, creado_por)
+       VALUES (?, ?, ?, '', 'manual', 1, ?) ON DUPLICATE KEY UPDATE actualizado_por = VALUES(creado_por)`,
+      [clave, pagador.trim().slice(0, 120), SUELTO, quien],
+    );
+  } else {
+    await db.query("DELETE FROM binance_pagadores WHERE pagador_clave = ? AND cliente_clave = ?", [clave, SUELTO]);
+  }
   cache = null;
 }
