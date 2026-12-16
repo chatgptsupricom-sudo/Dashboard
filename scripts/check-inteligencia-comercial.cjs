@@ -76,12 +76,15 @@ assert.ok(P.esColeccion("mercado_cargas") && !P.esColeccion("users_config") && !
 
 // ── Secciones del menú «Inteligencia de Mercado» ───────────────────────────
 {
-  const { SECCIONES_MERCADO, rutaDeVista, vistaDeRuta } = cargar("secciones.ts");
+  const { SECCIONES_MERCADO, SECCIONES_MENU, rutaDeVista, vistaDeRuta } = cargar("secciones.ts");
   assert.strictEqual(new Set(SECCIONES_MERCADO.map((s) => s.slug)).size, SECCIONES_MERCADO.length);
   for (const s of SECCIONES_MERCADO) assert.strictEqual(vistaDeRuta("/es" + rutaDeVista(s.vista)), s.vista);
   assert.strictEqual(vistaDeRuta("/es/inteligencia_negocio/precios/nada"), "inicio");
   assert.strictEqual(vistaDeRuta("/es/inteligencia_negocio"), "inicio");
   assert.strictEqual(rutaDeVista("nada"), null);
+  // Inicio y Modificaciones no salen en el menú, pero sus páginas siguen abriendo
+  assert.deepStrictEqual(SECCIONES_MENU.map((s) => s.slug), ["benchmark", "evolucion", "estructura", "surtido", "portafolio", "demanda", "cargas"]);
+  assert.strictEqual(vistaDeRuta("/es/inteligencia_negocio/precios/modificaciones"), "modificaciones");
 }
 
 // ── Historial de cargas: solo entra lo que tiene forma de lista de precios ──

@@ -7,7 +7,7 @@ import { puedeEntrarInventario, seccionEnDesarrollo } from "@/lib/inventario-fis
 import { rolePermissions, UserRole } from "@/lib/types";
 import { esRolBI } from "@/lib/auth/inteligenciaNegocio";
 import { esRolMarketingElectro } from "@/lib/auth/marketingElectro";
-import { RUTA_MERCADO, SECCIONES_MERCADO } from "@/lib/inteligencia-negocio/comercial/secciones";
+import { RUTA_MERCADO, SECCIONES_MENU } from "@/lib/inteligencia-negocio/comercial/secciones";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   DndContext,
@@ -982,8 +982,8 @@ export function Sidebar({
                       exit={{ opacity: 0, height: 0 }}
                       className="pl-9 space-y-1 overflow-hidden"
                     >
-                      {SECCIONES_MERCADO.map(({ slug, nombre }) => {
-                        const href = `/${locale}${RUTA_MERCADO}${slug && `/${slug}`}`;
+                      {SECCIONES_MENU.map(({ slug, nombre }) => {
+                        const href = `/${locale}${RUTA_MERCADO}/${slug}`;
                         const isSubActive = pathname === href;
                         return (
                           <Link
