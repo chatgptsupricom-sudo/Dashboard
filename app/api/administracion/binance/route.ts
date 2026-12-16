@@ -89,12 +89,16 @@ export async function GET(request: NextRequest) {
         registrados: conciliados.filter((c) => registradas.has(c.orderId)).length,
         // Lineas del estado de cuenta que ningun comprobante tomo: lo que falta
         // pedirle al cliente. La cuenta de Binance es una para las tres sedes y el
-        // estado de cuenta lo sube cualquiera (hoy Caracas): no se filtra por sede.
+        // estado de cuenta lo sube cualquiera (hoy Caracas): no se filtra por sede, salvo lo que otra sede ya registró en Odoo.
         // odoo: el cobro de Odoo de ese pago (registrado sin comprobante), null = no está, undefined = Odoo no respondió.
         // Dos lecturas del mismo pago (una con la hora corrida) dan el mismo cobro de Odoo: va una.
         sinComprobante: sinComprobante
           .map((p) => ({ ...p, odoo: enOdoo ? (enOdoo.get(p.id) ?? null) : undefined }))
-          .filter((p, i, todos) => !p.odoo || todos.findIndex((q) => q.odoo?.modelo === p.odoo!.modelo && q.odoo?.id === p.odoo!.id) === i),
+          .filter((p, i, todos) => !p.odoo || todos.findIndex((q) => q.odoo?.modelo === p.odoo!.modelo && q.odoo?.id === p.odoo!.id) === i)
+          // Un pago que otra sede ya registró en su Odoo es de esa sede: no se le
+          // muestra a esta (dic-2026, Caracas veía los registrados en Valencia).
+          // El SuperAdmin (sede null) ve todos.
+          .filter((p) => sede === null || !p.odoo || Number(p.odoo.companyId) === Number(sede)),
       });
     }
     const [datos, borrables] = await Promise.all([
