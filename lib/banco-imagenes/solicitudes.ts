@@ -1,7 +1,8 @@
 import { getConnection, query } from "@/lib/db";
 import { callOdooRPCEstricto } from "@/lib/odoo";
-import { almacenSede } from "@/lib/compras/datosOdoo";
-import { errorPromo, type DatosPromo, type Pais, type TipoFlyer, type TipoSolicitud } from "@/lib/banco-imagenes/tiposFlyer";
+import { almacenSede, catalogo } from "@/lib/compras/datosOdoo";
+import { listasDeSede, preciosDeLaLista } from "@/lib/tienda-web/clientes/precios";
+import { errorPromo, pesoFlyer, type DatosPromo, type Pais, type TipoFlyer, type TipoSolicitud } from "@/lib/banco-imagenes/tiposFlyer";
 
 /**
  * Solicitudes de flyers de los vendedores (Banco de Flyers).
@@ -1220,6 +1221,14 @@ export type TrabajoDiseno = {
   urgencia: Urgencia;
   paraCuando: string | null;
   solicitudes: { id: number; codigo: string; vendedor: string }[];
+  /** Solicitud de marca o categoría completa a la que pertenece: se muestran juntos. */
+  grupo?: { solicitudId: number; codigo: string; titulo: string } | null;
+  /** Existencia en el almacén principal de la sede (solo con `ordenar`). */
+  existencia?: number | null;
+  /** Precio de venta en la lista principal de la sede (solo con `ordenar`; null = sin precio). */
+  precio?: number | null;
+  /** Sede de la solicitud, para leer su existencia. */
+  companyId?: number;
 };
 
 /**
@@ -1227,7 +1236,7 @@ export type TrabajoDiseno = {
  * producto salen una vez aunque los pidan varios vendedores; lo demás, un
  * renglón por ítem. Primero lo urgente y lo de fecha más cercana.
  */
-export async function porDisenar(cids: SedeFlyers): Promise<TrabajoDiseno[]> {
+export async function porDisenar(cids: SedeFlyers, ordenar = false): Promise<TrabajoDiseno[]> {
   await asegurarTablas();
   const [sede, deSede] = condSede("s.company_id", cids);
   const r = await query(
@@ -1235,7 +1244,7 @@ export async function porDisenar(cids: SedeFlyers): Promise<TrabajoDiseno[]> {
             s.id AS solicitud_id, s.codigo, s.vendedor_nombre, s.tipo, s.tipo_flyer, s.pais, s.urgencia,
             DATE_FORMAT(s.para_cuando, '%Y-%m-%d') AS para_cuando, s.precio_promo,
             DATE_FORMAT(s.vigente_desde, '%Y-%m-%d') AS vigente_desde, DATE_FORMAT(s.vigente_hasta, '%Y-%m-%d') AS vigente_hasta,
-            s.condiciones
+            s.condiciones, s.company_id, s.marca AS sol_marca, s.categoria AS sol_categoria
        FROM flyer_solicitud_items i
        JOIN flyer_solicitudes s ON s.id = i.solicitud_id
       WHERE i.estado = 'pendiente' AND s.estado = 'en_desarrollo'${sede}
@@ -1264,7 +1273,17 @@ export async function porDisenar(cids: SedeFlyers): Promise<TrabajoDiseno[]> {
       urgencia: "normal" as Urgencia,
       paraCuando: null as string | null,
       solicitudes: [] as TrabajoDiseno["solicitudes"],
+      grupo: null as TrabajoDiseno["grupo"] | null,
+      existencia: null as number | null,
+      companyId: Number(x.company_id) || 9,
     };
+    if (!t.grupo && (x.tipo === "marca" || x.tipo === "categoria")) {
+      const titulo =
+        x.tipo === "marca"
+          ? `Marca completa: ${x.sol_marca || x.marca || ""}${x.sol_categoria ? `, ${x.sol_categoria}` : ""}`
+          : `Categoría completa: ${x.sol_categoria || x.categoria || ""}`;
+      t.grupo = { solicitudId: Number(x.solicitud_id), codigo: x.codigo, titulo };
+    }
     if (x.urgencia === "alta") t.urgencia = "alta";
     if (x.para_cuando && (!t.paraCuando || x.para_cuando < t.paraCuando)) t.paraCuando = x.para_cuando;
     if (!t.solicitudes.some((s) => s.id === Number(x.solicitud_id))) {
@@ -1272,10 +1291,45 @@ export async function porDisenar(cids: SedeFlyers): Promise<TrabajoDiseno[]> {
     }
     porClave.set(clave, t);
   }
-  return [...porClave.values()].sort(
+  const cola = [...porClave.values()].sort(
     (a, b) =>
       (a.urgencia === "alta" ? 0 : 1) - (b.urgencia === "alta" ? 0 : 1) ||
       (a.paraCuando || "9999").localeCompare(b.paraCuando || "9999") ||
       b.solicitudes.length - a.solicitudes.length,
   );
+  if (!ordenar) return cola;
+
+  // Los de una misma marca/categoría completa van juntos, en el lugar del primero de la cola,
+  // y adentro de más a menos importante (pesoFlyer: existencia y precio de venta).
+  const peso = await pesosDeTrabajos(cola);
+  const grupos = new Map<string, TrabajoDiseno[]>();
+  for (const t of cola) {
+    const k = t.grupo ? `g${t.grupo.solicitudId}` : `t${t.itemId ?? `p${t.pendienteId}`}`;
+    grupos.set(k, [...(grupos.get(k) || []), t]);
+  }
+  return [...grupos.values()].flatMap((g) => (g.length > 1 ? g.sort((a, b) => (peso.get(b) ?? 0) - (peso.get(a) ?? 0)) : g));
+}
+
+/** Existencia y precio de venta de la lista principal de la sede (se anotan en cada trabajo) y peso de cada producto de Odoo. Si Odoo falla, todo pesa 0. */
+async function pesosDeTrabajos(cola: TrabajoDiseno[]): Promise<Map<TrabajoDiseno, number>> {
+  const peso = new Map<TrabajoDiseno, number>();
+  const sedes = [...new Set(cola.filter((t) => t.grupo && t.odooProductId).map((t) => t.companyId ?? 9))];
+  await Promise.all(
+    sedes.map(async (c) => {
+      try {
+        const [{ stock }, cat, [principal]] = await Promise.all([almacenSede(c), catalogo(), listasDeSede(c)]);
+        const { precios } = principal ? await preciosDeLaLista(principal.id, c) : { precios: {} as Record<number, number> };
+        for (const t of cola) {
+          if ((t.companyId ?? 9) !== c || !t.grupo || !t.odooProductId) continue;
+          t.existencia = stock.get(t.odooProductId)?.fisico ?? 0;
+          const tmpl = cat.get(t.odooProductId)?.tmplId;
+          t.precio = (tmpl && precios[tmpl]) || null;
+          peso.set(t, pesoFlyer(t.existencia, t.precio ?? 0));
+        }
+      } catch (e) {
+        console.error(`Por diseñar: existencia de la sede ${c}:`, e);
+      }
+    }),
+  );
+  return peso;
 }

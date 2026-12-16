@@ -15,6 +15,7 @@ const stubs = {
   "@/lib/db": { db: {}, query: async () => ({ rows: [] }) },
   "@/lib/auth/sedeRol": { esRolAdministracion: () => false, sedeDelToken: () => null },
   "@/lib/odoo": { callOdooRPCEstricto: async () => [] },
+  "@/lib/administracion/binancePagadores": { aprenderPagadores: async () => {}, clientesDePagadores: async () => () => [] },
   "@anthropic-ai/sdk": function () {},
   openai: function () {
     this.chat = { completions: { create: async (pedido) => {
@@ -94,6 +95,14 @@ const base = (id, fecha, monto, extra = {}) => ({
 const pago = (id, fecha, monto, pagador = "Otro") => ({ id: `e${id}`, fecha, monto, moneda: "USDT", tipo: "Estado de cuenta", pagador });
 const estados = (bases, pagos) => cruzar(bases, pagos, "estado").comprobantes.map((c) => [c.estado, c.binance?.id ?? null]);
 
+// Pagador conocido de ese cliente (binance_pagadores): el nombre no se parece, pero se concilia.
+{
+  const bases = [base("1", "2026-10-29T18:42:00Z", 1272, { cliente: "MONSALVES" })];
+  const pagos = [pago(1, "2026-10-29T18:42:00Z", 1272, "jperez77"), pago(2, "2026-10-30T18:42:00Z", 1272)];
+  assert.strictEqual(cruzar(bases, pagos, "estado").comprobantes[0].estado, "nombre_distinto");
+  const conocidos = (p) => (p === "jperez77" ? ["INVERSIONES SUMINISTROS MONSALVES PC"] : []);
+  assert.strictEqual(cruzar(bases, pagos, "estado", conocidos).comprobantes[0].estado, "conciliado");
+}
 // Subidos antes de sacar la fecha del ID (dic-2026): sin hora, pero el ID da la hora del pago.
 // ABSISCOMP 1215: ID = 13/11 14:55:34 UTC, estado 13:55:34 UTC (una hora corrida): por revisar.
 assert.deepStrictEqual(estados(
@@ -180,6 +189,9 @@ assert.strictEqual(fechaDelPago("999999999999999999", imagen, AHORA), imagen);
 assert.strictEqual(fechaDelPago("12345678", null, AHORA), null);
 // Manda el ID aunque la imagen diga otra hora (ej. UTC leída como Caracas)...
 assert.strictEqual(fechaDelPago("466010327628775424", Date.parse("2026-11-16T18:36:09Z"), AHORA), fechaDeOrden("466010327628775424", AHORA));
+// Memo con cifras de mas (PBNK1/2026/01604): el ID de 18 cifras sale entre los tramos.
+assert.ok(m.exports.ordenesDelMemo("46269696726091104256").includes("462696967260911042"));
+assert.deepStrictEqual(m.exports.ordenesDelMemo("Pago 463606913255620608"), ["463606913255620608"]);
 // ...salvo que se separen más de un día: la IA leyó mal un dígito alto del ID.
 assert.strictEqual(fechaDelPago("456010327628775424", imagen, AHORA), imagen);
 

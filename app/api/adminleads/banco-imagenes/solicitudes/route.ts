@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
     const url = new URL(request.url);
     // «Por diseñar» de Diseño: lo aprobado y sin hacer.
     if (url.searchParams.get("vista") === "por_disenar") {
-      return NextResponse.json({ success: true, trabajos: await porDisenar(cids) });
+      return NextResponse.json({ success: true, trabajos: await porDisenar(cids, true) });
     }
     // Contador del menú de Diseño: cuántos flyers tiene por diseñar.
     if (url.searchParams.get("vista") === "conteo") {
