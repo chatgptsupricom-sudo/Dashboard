@@ -382,9 +382,9 @@ function ProductoCard({
   onAlternar: () => void;
 }) {
   const t = useTranslations("superadmin.catalogo");
-  const imagen = producto.image_128
-    ? `data:image/png;base64,${producto.image_128}`
-    : null;
+  // La foto se pide aparte (GET /api/vendedores/catalogo/foto/<id>); sin foto en Odoo responde 404.
+  const [sinFoto, setSinFoto] = useState(false);
+  const imagen: string | null = !sinFoto && producto.foto ? producto.foto : null;
   const categoria = Array.isArray(producto.categ_id)
     ? producto.categ_id[1]
     : null;
@@ -421,6 +421,8 @@ function ProductoCard({
               <img
                 src={imagen}
                 alt={nombreLimpio}
+                onError={() => setSinFoto(true)}
+                loading="lazy"
                 className="w-full h-full object-contain p-2"
               />
             ) : (

@@ -134,7 +134,6 @@ export async function GET(request: Request) {
               "company_sale_price",
               "categ_id",
               "barcode",
-              "image_1024",
               "uom_id",
               "x_studio_marca",
             ],
@@ -188,6 +187,9 @@ export async function GET(request: Request) {
       const s = stock.get(p.id);
       p.existencia = s?.fisico ?? 0;
       p.reservado = s?.reservado ?? 0;
+      // La foto se pide aparte (antes venía la de 1024 px de cada producto aquí
+      // adentro: 121 MB en Valencia, dic-2026, y la pantalla no cargaba).
+      p.foto = `/api/vendedores/catalogo/foto/${p.id}`;
       // Compatibilidad: qty_available = existencia del almacén principal.
       p.qty_available = p.existencia;
     });

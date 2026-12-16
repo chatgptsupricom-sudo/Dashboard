@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 /**
  * «Catálogo PDF» de la pantalla Catálogo: el catálogo con fotos para mandarle al cliente
  * (`GET /api/vendedores/catalogo/pdf`, lib/catalogo/catalogoPdf.ts). Toma la categoría y los productos marcados
- * de la pantalla; aquí se elige además la marca, si van los precios y si van las cantidades.
+ * de la pantalla; aquí se cambia la categoría y se elige la marca, si van los precios y si van las cantidades.
  */
 export function DescargarCatalogoPdf({
   categoria,
@@ -22,25 +22,35 @@ export function DescargarCatalogoPdf({
 }) {
   const [abierto, setAbierto] = useState(false);
   const [marcas, setMarcas] = useState<string[]>([]);
+  const [categorias, setCategorias] = useState<string[]>([]);
   const [marca, setMarca] = useState("");
+  // Arranca con la categoría elegida en la pantalla y se puede cambiar aquí.
+  const [cat, setCat] = useState("");
   const [precios, setPrecios] = useState(true);
   const [cantidades, setCantidades] = useState(false);
   const [bajando, setBajando] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (abierto) setCat(categoria !== "todas" ? categoria.split("/").pop()!.trim() : "");
+  }, [abierto, categoria]);
+
+  useEffect(() => {
     if (!abierto || marcas.length) return;
     fetch("/api/vendedores/catalogo/pdf?filtros=1")
       .then((r) => r.json())
-      .then((j) => setMarcas(Array.isArray(j?.marcas) ? j.marcas : []))
+      .then((j) => {
+        setMarcas(Array.isArray(j?.marcas) ? j.marcas : []);
+        setCategorias(Array.isArray(j?.categorias) ? j.categorias : []);
+      })
       .catch(() => {});
   }, [abierto, marcas.length]);
 
   const porSeleccion = seleccionados.length > 0;
   const alcance = porSeleccion
     ? `Los ${seleccionados.length} productos que marcaste.`
-    : categoria !== "todas"
-      ? `La categoría ${categoria}${marca ? `, marca ${marca}` : ""}.`
+    : cat
+      ? `La categoría ${cat}${marca ? `, marca ${marca}` : ""}.`
       : marca
         ? `Todos los productos de ${marca}.`
         : "Todos los productos disponibles (puede tardar un minuto).";
@@ -52,7 +62,7 @@ export function DescargarCatalogoPdf({
       const params = new URLSearchParams({ precios: precios ? "1" : "0", cantidades: cantidades ? "1" : "0" });
       if (porSeleccion) params.set("ids", seleccionados.join(","));
       else {
-        if (categoria !== "todas") params.set("categoria", categoria);
+        if (cat) params.set("categoria", cat);
         if (marca) params.set("marca", marca);
       }
       const res = await fetch(`/api/vendedores/catalogo/pdf?${params}`);
@@ -100,6 +110,25 @@ export function DescargarCatalogoPdf({
               <span className="block text-xs font-semibold uppercase tracking-wide text-slate-500">Qué productos</span>
               {alcance}
             </div>
+
+            {!porSeleccion && (
+              <label className="block space-y-1">
+                <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Categoría</span>
+                <select
+                  value={cat}
+                  onChange={(e) => setCat(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">Todas las categorías</option>
+                  {/* La de la pantalla, aunque la lista todavía no haya llegado. */}
+                  {[...new Set([...(cat ? [cat] : []), ...categorias])].map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             {!porSeleccion && (
               <label className="block space-y-1">

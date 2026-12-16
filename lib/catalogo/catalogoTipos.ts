@@ -71,10 +71,27 @@ export function leerOpciones(p: URLSearchParams): OpcionesCatalogo {
   };
 }
 
+/**
+ * Lo que está en el almacén principal y se puede vender en Odoo pero no es para el cliente (dic-2026): la
+ * «LAPTOP USO INTENO» de Valencia, los switches «- DEMO» de Hikvision en Caracas, una EPSON «… RMA» y las
+ * regalías (polos Canon) de Panamá. Se reconoce por el nombre o el código, palabra entera.
+ */
+const USO_INTERNO = /(^|[^a-z0-9])(uso\s*inte?r?no|uso\s*interno|consumo\s*interno|demo|rma|regal[ií]as?)([^a-z0-9]|$)/i;
+export function esDeUsoInterno(p: Pick<ProductoCatalogo, "nombre" | "codigo">): boolean {
+  return USO_INTERNO.test(p.nombre) || USO_INTERNO.test(p.codigo.replace(/[-_.]/g, " ")) || /usointe?r?no/i.test(p.codigo);
+}
+
+/** La marca como sale al cliente: «No Asignado» de Odoo es que no tiene. */
+export function marcaVisible(marca: string | null | undefined): string {
+  const m = String(marca || "").trim();
+  return /^(no\s*asignad[oa]|sin\s*marca|n\/?a)$/i.test(m) ? "" : m;
+}
+
 /** ¿Entra al catálogo? (lo que ya trae el filtro de Odoo: se vende y es almacenable). */
 export function entraAlCatalogo(p: ProductoCatalogo, op: OpcionesCatalogo): boolean {
   if (!(p.disponible > 0)) return false;
   if (categoriaOculta(p.categoria)) return false;
+  if (esDeUsoInterno(p)) return false;
   if (op.ids.length) return op.ids.includes(p.id);
   if (op.categoria && p.categoria.toLowerCase() !== nombreCategoria(op.categoria).toLowerCase()) return false;
   if (op.marca && p.marca.toLowerCase() !== op.marca.toLowerCase()) return false;

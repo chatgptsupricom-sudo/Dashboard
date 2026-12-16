@@ -10,7 +10,7 @@
 import { almacenSede, cachear } from "@/lib/compras/datosOdoo";
 import { callOdooRPCEstricto } from "@/lib/odoo";
 import { listasDeSede, preciosDeLaLista } from "@/lib/tienda-web/clientes/precios";
-import { entraAlCatalogo, nombreCategoria, type OpcionesCatalogo, type ProductoCatalogo } from "./catalogoTipos";
+import { entraAlCatalogo, marcaVisible, nombreCategoria, type OpcionesCatalogo, type ProductoCatalogo } from "./catalogoTipos";
 
 export const NOMBRE_SEDE: Record<number, string> = { 9: "Valencia", 10: "Caracas", 7: "Panamá" };
 
@@ -40,7 +40,7 @@ function productosDeSede(cid: number): Promise<{ productos: ProductoCatalogo[]; 
     const productos = filas.map((f): ProductoCatalogo => {
       const s = stock.get(f.id)!;
       const plantilla = m2o(f.product_tmpl_id)?.[0] ?? 0;
-      const marca = m2o(f.spiff_brand_id)?.[1] || m2o(f.x_studio_marca)?.[1] || "";
+      const marca = marcaVisible(m2o(f.spiff_brand_id)?.[1] || m2o(f.x_studio_marca)?.[1] || "");
       return {
         id: f.id,
         plantilla,
