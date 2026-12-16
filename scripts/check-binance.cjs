@@ -238,6 +238,13 @@ assert.strictEqual(fechaDelPago("466010327628775424", Date.parse("2026-11-16T18:
 }
 assert.ok(m.exports.ordenesDelMemo("46269696726091104256").includes("462696967260911042"));
 assert.deepStrictEqual(m.exports.ordenesDelMemo("Pago 463606913255620608"), ["463606913255620608"]);
+// Memo con la ultima cifra perdida (PBNK1/2026/01610, IMPRINK): da la hora del pago.
+assert.ok(m.exports.ordenesDelMemo("46267285534365698").some((o) => {
+  const h = m.exports.fechaDeOrden(o);
+  return h !== null && Math.abs(h - Date.parse("2026-10-29T14:53:57Z")) < 2000;
+}));
+// Y con la primera perdida.
+assert.ok(m.exports.ordenesDelMemo("62672855343656980").includes("462672855343656980"));
 // ...salvo que se separen más de un día: la IA leyó mal un dígito alto del ID.
 assert.strictEqual(fechaDelPago("456010327628775424", imagen, AHORA), imagen);
 

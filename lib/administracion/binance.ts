@@ -1205,7 +1205,8 @@ export async function ordenesRegistradasEnOdoo(
   const registradas = new Set<string>();
   for (let i = 0; i < ids.length; i += 80) {
     const tanda = ids.slice(i, i + 80);
-    const terminos = tanda.map((id) => ["ref", "ilike", id.slice(-15)]);
+    // Cifras 2 a 16 del ID: estan aunque el Memo haya perdido la primera o la ultima.
+    const terminos = tanda.map((id) => ["ref", "ilike", id.slice(1, 16)]);
     const dominio = [["state", "!=", "cancel"], ...Array(terminos.length - 1).fill("|"), ...terminos];
     const leer = (modelo: string) =>
       callOdooRPCEstricto<{ ref: string | false; partner_id: [number, string] | false; company_id: [number, string] | false }[]>(
@@ -1221,7 +1222,7 @@ export async function ordenesRegistradasEnOdoo(
       .map((p) => ({ m: soloDigitos(String(p.ref || "")), p }))
       .filter(({ m }) => m.length >= 15);
     for (const id of tanda) {
-      const hallado = memos.find(({ m }) => m.includes(id) || id.endsWith(m));
+      const hallado = memos.find(({ m }) => m.includes(id) || id.endsWith(m) || id.startsWith(m));
       if (!hallado) continue;
       registradas.add(id);
       if (clientes && hallado.p.partner_id) {
@@ -1501,10 +1502,19 @@ export async function cobrosPorCliente(
 /**
  * IDs de orden posibles en un Memo de Odoo. Un numero de mas de 19 cifras es
  * un ID con digitos de mas pegados (dic-2026, PBNK1/2026/01604 de Valencia:
- * 46269696726091104256): se prueban sus tramos de 18 y 19 cifras.
+ * 46269696726091104256): se prueban sus tramos de 18 y 19 cifras. Uno de
+ * menos de 18 cifras es un ID al que se le perdieron cifras al copiarlo: las
+ * ultimas (dic-2026, PBNK1/2026/01610 de IMPRINK: 46267285534365698, del pago
+ * del 29/10 a las 10:53:57) se completan con ceros, que no mueven la hora; la
+ * primera (62126455275798528) se prueba con cada digito. Solo amarra con el
+ * monto y la hora del pago, asi que las de mas no dan un falso registrado.
  */
 export function ordenesDelMemo(ref: string): string[] {
   return (ref.match(/\d{15,}/g) || []).flatMap((n) => {
+    if (n.length < 18) {
+      const primera = n.length === 17 ? Array.from({ length: 9 }, (_, d) => `${d + 1}${n}`) : [];
+      return [n, n.padEnd(18, "0"), ...primera];
+    }
     if (n.length <= 19) return [n];
     const tramos: string[] = [];
     for (const largo of [18, 19]) for (let i = 0; i + largo <= n.length; i++) tramos.push(n.slice(i, i + largo));
