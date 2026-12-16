@@ -6,7 +6,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Aviso, BotonExcel, FilaVacia } from "@/components/administracion/comunes";
 import ConciliacionBinance, { imprimirComprobantes } from "@/components/administracion/ConciliacionBinance";
 import PagadoresBinance, { PagadorConClientes } from "@/components/administracion/PagadoresBinance";
-import type { Comprobante, PagoBinance, RegistroOdoo } from "@/lib/administracion/binance";
+import type { Comprobante, PagoBinance, PosibleOdoo, RegistroOdoo } from "@/lib/administracion/binance";
 import { ETIQUETA_ESTADO } from "@/lib/administracion/binanceEstados";
 import { Bitcoin, Printer, ChevronLeft, ChevronRight, Loader2, Search, Upload, ClipboardList, FileQuestion } from "lucide-react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -52,7 +52,37 @@ function diasDeSemana(lunes: string) {
 }
 
 // Pago sin comprobante con su cobro de Odoo: null = no está registrado, undefined = Odoo no respondió.
-type PagoSin = PagoBinance & { odoo?: RegistroOdoo | null };
+// posibleOdoo: un cobro o asiento que puede ser el suyo sin el ID de orden: no cuenta como registrado.
+type PagoSin = PagoBinance & { odoo?: RegistroOdoo | null; posibleOdoo?: PosibleOdoo | null };
+type Conciliado = Comprobante & { posibleOdoo?: PosibleOdoo | null };
+const ODOO_URL = (process.env.NEXT_PUBLIC_ODOO_URL || "https://supricom2.odoo.com").replace(/\/$/, "");
+const textoPosible = (p?: PosibleOdoo | null) =>
+  p ? `${p.nombre}${p.cliente ? ` · ${p.cliente}` : ""}${p.companyId && SEDE[p.companyId] ? ` (${SEDE[p.companyId]})` : ""} · ${p.fecha.split("-").reverse().join("/")}: ${p.motivo}` : "";
+
+/** «Posible en Odoo»: lo que puede ser el registro sin el ID de orden, con enlace para revisarlo y corregir el Memo. */
+function PosibleEnOdoo({ posible }: { posible?: PosibleOdoo | null }) {
+  if (!posible) return null;
+  return (
+    <div className="mt-0.5 max-w-xs text-xs text-amber-700" title="No cuenta como registrado: revísalo y, si es, corrige el Memo en Odoo con el ID de orden">
+      Posible en Odoo:{" "}
+      {posible.id ? (
+        <a
+          href={`${ODOO_URL}/web#id=${posible.id}&model=${posible.modelo}&view_type=form${posible.companyId ? `&cids=${posible.companyId}` : ""}`}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="font-medium underline"
+        >
+          {posible.nombre}
+        </a>
+      ) : (
+        posible.nombre
+      )}
+      {posible.cliente ? ` · ${posible.cliente}` : ""}
+      {posible.companyId && SEDE[posible.companyId] ? ` (${SEDE[posible.companyId]})` : ""} · {posible.fecha.split("-").reverse().join("/")}
+      <div className="text-amber-600">{posible.motivo}</div>
+    </div>
+  );
+}
 const SEDE: Record<number, string> = { 9: "Valencia", 10: "Caracas", 7: "Panamá" };
 const textoOdoo = (p: PagoSin) =>
   p.odoo === undefined ? "Sin dato" : p.odoo ? `Registrado: ${p.odoo.nombre}${p.odoo.cliente ? ` · ${p.odoo.cliente}` : ""}${SEDE[p.odoo.companyId] ? ` (${SEDE[p.odoo.companyId]})` : ""}` : "No registrado";
@@ -90,13 +120,13 @@ export default function BinanceCxCPage() {
   const [semana, setSemana] = useState(opciones[0].value);
   const [buscar, setBuscar] = useState("");
   const [dia, setDia] = useState<string | null>(null);
-  const [conciliados, setConciliados] = useState<Comprobante[] | null>(null);
+  const [conciliados, setConciliados] = useState<Conciliado[] | null>(null);
   // Conciliados de la semana que ya estan como pago en Odoo (no se muestran).
   const [registrados, setRegistrados] = useState(0);
   // Pagos del estado de cuenta de la sede que ningun comprobante tomo.
   const [sinComprobante, setSinComprobante] = useState<PagoSin[]>([]);
   const [buscarSin, setBuscarSin] = useState("");
-  const [filtroOdoo, setFiltroOdoo] = useState<"todos" | "registrado" | "no">("todos");
+  const [filtroOdoo, setFiltroOdoo] = useState<"todos" | "registrado" | "no" | "posible">("todos");
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -144,7 +174,11 @@ export default function BinanceCxCPage() {
     : lista;
   const textoSin = buscarSin.trim().toLowerCase();
   const porOdoo =
-    filtroOdoo === "todos" ? sinComprobante : sinComprobante.filter((p) => (filtroOdoo === "registrado" ? !!p.odoo : p.odoo === null));
+    filtroOdoo === "todos"
+      ? sinComprobante
+      : sinComprobante.filter((p) =>
+          filtroOdoo === "registrado" ? !!p.odoo : filtroOdoo === "posible" ? p.odoo === null && !!p.posibleOdoo : p.odoo === null,
+        );
   const pagosSin = textoSin
     ? porOdoo.filter((p) =>
         [p.pagador, ...(p.clientes || []), String(p.monto), cifra(p.monto), fechaHora(p.fecha), textoOdoo(p)].some((v) => v.toLowerCase().includes(textoSin)),
@@ -321,6 +355,7 @@ export default function BinanceCxCPage() {
                           <Badge variant="outline" className="border-0 bg-emerald-100 text-emerald-800">
                             {ETIQUETA_ESTADO[c.estado]}
                           </Badge>
+                          <PosibleEnOdoo posible={c.posibleOdoo} />
                         </TableCell>
                         <TableCell>{c.binance?.pagador || "—"}</TableCell>
                         <TableCell>
@@ -372,6 +407,7 @@ export default function BinanceCxCPage() {
                 <option value="todos">Todos ({sinComprobante.length})</option>
                 <option value="registrado">Registrado en Odoo ({sinComprobante.filter((p) => p.odoo).length})</option>
                 <option value="no">No registrado ({sinComprobante.filter((p) => p.odoo === null).length})</option>
+                <option value="posible">Posible en Odoo, revisar ({sinComprobante.filter((p) => p.odoo === null && p.posibleOdoo).length})</option>
               </select>
               <div className="relative w-full sm:w-72">
                 <Search className="h-4 w-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -396,6 +432,7 @@ export default function BinanceCxCPage() {
                       Monto: p.monto,
                       Moneda: p.moneda,
                       Odoo: p.odoo === undefined ? "Sin dato" : p.odoo ? "Registrado" : "No registrado",
+                      "Posible en Odoo (revisar)": p.odoo ? "" : textoPosible(p.posibleOdoo),
                       "Pago en Odoo": p.odoo?.nombre || "",
                       "Cliente en Odoo": p.odoo?.cliente || "",
                       Sede: p.odoo ? SEDE[p.odoo.companyId] || "" : "",
@@ -449,14 +486,12 @@ export default function BinanceCxCPage() {
                                 {p.odoo.cliente ? ` · ${p.odoo.cliente}` : ""}
                                 {SEDE[p.odoo.companyId] ? ` (${SEDE[p.odoo.companyId]})` : ""}
                               </div>
-                              {p.odoo.porCliente && (
-                                <div className="text-xs text-amber-700" title="El Memo del cobro no trae el ID de orden: se halló por el cliente, el monto y la fecha">
-                                  Hallado por cliente y monto, revisar
-                                </div>
-                              )}
                             </div>
                           ) : (
-                            <span className="text-xs text-gray-400">{p.odoo === null ? "No registrado en Odoo" : "Sin dato"}</span>
+                            <>
+                              <span className="text-xs text-gray-400">{p.odoo === null ? "No registrado en Odoo" : "Sin dato"}</span>
+                              <PosibleEnOdoo posible={p.posibleOdoo} />
+                            </>
                           )}
                         </TableCell>
                         <TableCell>
