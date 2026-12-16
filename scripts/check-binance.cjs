@@ -32,7 +32,31 @@ const stubs = {
 };
 const m = { exports: {} };
 new Function("require", "module", "exports", js)((id) => stubs[id] ?? require(id), m, m.exports);
-const { cruzar, mismoPagador, horaCorrida, copiasDePagos, cruzarCambios } = m.exports;
+const { cruzar, mismoPagador, horaCorrida, copiasDePagos, cruzarCambios, cruzarPorCliente, mismoCliente } = m.exports;
+
+// Cobro de Odoo sin ID de orden en el Memo: por cliente, monto y fecha.
+{
+  assert.ok(mismoCliente("MF TECH", "M.F TECH COMPUTER, C.A."));
+  assert.ok(!mismoCliente("MF TECH COMPUTER", "HARDCORE COMPUTER C.A"), "una palabra en comun no basta");
+  assert.ok(!mismoCliente("ABC", "ABC COMPUTER"), "menos de 4 letras no cuenta");
+  const K = (id, fecha, monto, cliente) => ({ id, nombre: "PCRIP/" + id, fecha, monto, cliente, companyId: 9 });
+  const cobros = [
+    K(1, "2026-12-05", 500, "INVERSIONES ZENVO, C.A."), K(2, "2026-12-03", 500, "INVERSIONES ZENVO, C.A."),
+    K(3, "2026-12-04", 500, "HARDCORE COMPUTER C.A"), K(4, "2026-11-20", 700, "INVERSIONES ZENVO, C.A."),
+    K(5, "2027-01-10", 700, "INVERSIONES ZENVO, C.A."),
+  ];
+  const I = (clave, fecha, monto, nombres) => ({ clave, fecha, monto, nombres });
+  const r = cruzarPorCliente([
+    I("a", "2026-12-02T15:00:00Z", 500, ["ZENVO"]), I("b", "2026-12-02T16:00:00Z", 500, ["2-ZENVO", "INVERSIONES ZENVO, C.A."]),
+    I("c", "2026-12-02T17:00:00Z", 500, ["ZENVO"]), I("d", "2026-12-02T18:00:00Z", 700, ["ZENVO"]),
+    I("e", "2026-12-02T19:00:00Z", 500, ["MF TECH COMPUTER"]),
+  ], cobros);
+  assert.strictEqual(r.get("a")?.id, 2, "el mas cercano");
+  assert.strictEqual(r.get("b")?.id, 1, "cada cobro una vez");
+  assert.ok(!r.has("c"), "ya no quedan cobros de ZENVO por 500");
+  assert.ok(!r.has("d"), "700: uno 12 dias antes y otro 39 despues, fuera de la ventana");
+  assert.ok(!r.has("e"), "HARDCORE COMPUTER no es MF TECH COMPUTER");
+}
 
 // Cambios de divisas de JOSE LINAREZ (dic-2026): asientos a Criptos sin ID de orden.
 {
@@ -200,6 +224,7 @@ assert.strictEqual(fechaDelPago("466010327628775424", Date.parse("2026-11-16T18:
 {
   const { limpiarCliente: l } = stubs["@/lib/administracion/binanceCliente"];
   assert.strictEqual(l("JOSE LINAREZ 30-10-2026"), "JOSE LINAREZ");
+  assert.strictEqual(l("GALLERY EL TIGRE 04-12-20126"), "GALLERY EL TIGRE");
   assert.strictEqual(l("SERVICIOS A S COMPUTER 14-12-2026 -1"), "SERVICIOS A S COMPUTER");
   assert.strictEqual(l("01.- 02-11-2026/WhatsApp Image 2026-11-03 at 2.32.21 PM"), "");
   assert.strictEqual(l("11-2026/ZENVO"), "ZENVO");
@@ -213,6 +238,13 @@ assert.strictEqual(fechaDelPago("466010327628775424", Date.parse("2026-11-16T18:
 }
 assert.ok(m.exports.ordenesDelMemo("46269696726091104256").includes("462696967260911042"));
 assert.deepStrictEqual(m.exports.ordenesDelMemo("Pago 463606913255620608"), ["463606913255620608"]);
+// Memo con la ultima cifra perdida (PBNK1/2026/01610, IMPRINK): da la hora del pago.
+assert.ok(m.exports.ordenesDelMemo("46267285534365698").some((o) => {
+  const h = m.exports.fechaDeOrden(o);
+  return h !== null && Math.abs(h - Date.parse("2026-10-29T14:53:57Z")) < 2000;
+}));
+// Y con la primera perdida.
+assert.ok(m.exports.ordenesDelMemo("62672855343656980").includes("462672855343656980"));
 // ...salvo que se separen más de un día: la IA leyó mal un dígito alto del ID.
 assert.strictEqual(fechaDelPago("456010327628775424", imagen, AHORA), imagen);
 

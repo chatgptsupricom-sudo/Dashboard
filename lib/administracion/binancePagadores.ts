@@ -64,7 +64,7 @@ export async function clientesDePagadores(): Promise<(pagador: string) => string
   if (!cache || cache.hasta < Date.now()) {
     await ensureTabla();
     const [rows]: any = await db.query(
-      "SELECT pagador_clave, cliente FROM binance_pagadores WHERE descartado = 0 ORDER BY origen = 'manual' DESC, id",
+      "SELECT pagador_clave, cliente FROM binance_pagadores WHERE descartado = 0 ORDER BY origen = 'manual' DESC, origen = 'odoo' DESC, id",
     );
     const mapa = new Map<string, string[]>();
     for (const r of rows) {

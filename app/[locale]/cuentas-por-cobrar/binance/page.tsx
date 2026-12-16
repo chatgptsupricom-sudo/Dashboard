@@ -449,6 +449,11 @@ export default function BinanceCxCPage() {
                                 {p.odoo.cliente ? ` · ${p.odoo.cliente}` : ""}
                                 {SEDE[p.odoo.companyId] ? ` (${SEDE[p.odoo.companyId]})` : ""}
                               </div>
+                              {p.odoo.porCliente && (
+                                <div className="text-xs text-amber-700" title="El Memo del cobro no trae el ID de orden: se halló por el cliente, el monto y la fecha">
+                                  Hallado por cliente y monto, revisar
+                                </div>
+                              )}
                             </div>
                           ) : (
                             <span className="text-xs text-gray-400">{p.odoo === null ? "No registrado en Odoo" : "Sin dato"}</span>

@@ -15,7 +15,7 @@ export function limpiarCliente(cliente: string | null | undefined) {
     .replace(/^.*[\\/]/, "")
     // "2 - JOSE LINARES", "5 SUPERTINTA": el número con que se ordenan varios del mismo cliente.
     .replace(/^\s*(?:\d{1,2}\s*-\s*|\d\s+)/, "")
-    .replace(/(?:[\s_-]+\d{1,2}[-./]\d{1,2}[-./]\d{2,4}|[\s_-]+\d{8})(?:\s*-\s*\d{1,2})?$/, "")
+    .replace(/(?:[\s_-]+\d{1,2}[-./]\d{1,2}[-./]\d{2,5}|[\s_-]+\d{8})(?:\s*-\s*\d{1,2})?$/, "")
     // "JOSE LINARES -2": la copia numerada (con espacio antes: "ABC-1" se deja).
     .replace(/\s+-\s*\d{1,2}$/, "")
     .trim();
