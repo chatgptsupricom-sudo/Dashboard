@@ -18,7 +18,7 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
-import { type ReactNode } from "react";
+import { type CSSProperties, type ReactNode } from "react";
 
 /**
  * Cómo se ve cada departamento en el tablero de tickets (las clases van
@@ -38,6 +38,8 @@ export type Tema = {
   borde: string;
   /** Los dos resplandores del fondo oscuro de los modales (FondoOscuro). */
   luces: [string, string];
+  /** Los dos colores de los botones y focos de los modales (--acento, --acento2). */
+  acento: [string, string];
 };
 
 export const TEMAS: Record<Departamento, Tema> = {
@@ -49,6 +51,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     solido: "bg-slate-800",
     borde: "hover:border-amber-400",
     luces: ["bg-amber-500/25", "bg-slate-400/20"],
+    acento: ["#f59e0b", "#b45309"],
   },
   ventas: {
     icono: Handshake,
@@ -58,6 +61,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     solido: "bg-emerald-600",
     borde: "hover:border-emerald-400",
     luces: ["bg-emerald-500/30", "bg-teal-500/20"],
+    acento: ["#10b981", "#0d9488"],
   },
   finanzas: {
     icono: Landmark,
@@ -67,6 +71,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     solido: "bg-orange-500",
     borde: "hover:border-orange-400",
     luces: ["bg-orange-500/30", "bg-amber-400/20"],
+    acento: ["#f59e0b", "#ea580c"],
   },
   almacen: {
     icono: Warehouse,
@@ -76,6 +81,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     solido: "bg-sky-600",
     borde: "hover:border-sky-400",
     luces: ["bg-sky-500/30", "bg-blue-500/20"],
+    acento: ["#0ea5e9", "#2563eb"],
   },
   compras: {
     icono: ShoppingCart,
@@ -85,6 +91,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     solido: "bg-violet-600",
     borde: "hover:border-violet-400",
     luces: ["bg-violet-500/30", "bg-fuchsia-500/20"],
+    acento: ["#8b5cf6", "#c026d3"],
   },
   marketing: {
     icono: Megaphone,
@@ -94,6 +101,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     solido: "bg-pink-500",
     borde: "hover:border-pink-400",
     luces: ["bg-pink-500/30", "bg-fuchsia-500/20"],
+    acento: ["#ec4899", "#c026d3"],
   },
   rma: {
     icono: Wrench,
@@ -103,6 +111,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     solido: "bg-red-500",
     borde: "hover:border-red-400",
     luces: ["bg-red-500/30", "bg-orange-500/20"],
+    acento: ["#f97316", "#e11d48"],
   },
   talento: {
     icono: HeartHandshake,
@@ -112,6 +121,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     solido: "bg-indigo-600",
     borde: "hover:border-indigo-400",
     luces: ["bg-indigo-500/30", "bg-blue-500/20"],
+    acento: ["#6366f1", "#1d4ed8"],
   },
   bi: {
     icono: BarChart3,
@@ -121,6 +131,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     solido: "bg-blue-600",
     borde: "hover:border-blue-400",
     luces: ["bg-blue-500/30", "bg-indigo-500/20"],
+    acento: ["#3b82f6", "#4f46e5"],
   },
   tecnologia: {
     icono: Cpu,
@@ -130,6 +141,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     solido: "bg-teal-600",
     borde: "hover:border-teal-400",
     luces: ["bg-teal-500/30", "bg-emerald-500/20"],
+    acento: ["#14b8a6", "#047857"],
   },
   otro: {
     icono: Building2,
@@ -139,6 +151,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     solido: "bg-slate-500",
     borde: "hover:border-slate-400",
     luces: ["bg-slate-400/25", "bg-slate-500/20"],
+    acento: ["#94a3b8", "#475569"],
   },
 };
 
@@ -205,3 +218,7 @@ export function BandaDepartamento({
     </div>
   );
 }
+
+/** Variables de color del departamento para el DialogContent (botones, focos, burbujas de comentarios). */
+export const estiloAcento = (depto: Departamento) =>
+  ({ "--acento": TEMAS[depto].acento[0], "--acento2": TEMAS[depto].acento[1] }) as CSSProperties;

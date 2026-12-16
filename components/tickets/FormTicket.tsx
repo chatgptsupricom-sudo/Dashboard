@@ -5,7 +5,7 @@ import { DEPARTAMENTOS, departamentoDe, PRIORIDADES, TIPOS, validarTicket, type 
 import { describirRol } from "@/lib/usuarios/descripcionRol";
 import { Bug, Loader2, MessageSquarePlus, Rocket, Send, Wand2, X, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { BandaDepartamento, TEMAS } from "./temas";
+import { BandaDepartamento, estiloAcento, TEMAS } from "./temas";
 import { archivosPegados, CampoArchivos, campoOscuro, dialogoOscuro, enviar, etiquetaOscura, FondoOscuro, subirArchivos } from "./comunes";
 
 // Mismo estilo que la tarjeta oscura de arriba del tablero (PantallaTickets).
@@ -76,6 +76,7 @@ export function FormTicket({
       <DialogContent
         showCloseButton={false}
         className={`${dialogoOscuro} sm:max-w-2xl`}
+        style={estiloAcento(depto)}
         onPaste={(e) => {
           const nuevos = archivosPegados(e);
           if (!nuevos.length) return;
@@ -227,7 +228,7 @@ export function FormTicket({
               type="button"
               onClick={guardar}
               disabled={guardando}
-              className="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-fuchsia-500 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-indigo-900/40 transition hover:from-indigo-400 hover:to-fuchsia-400 disabled:opacity-60"
+              className="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-(--acento) to-(--acento2) px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-(--acento)/25 transition hover:brightness-110 disabled:opacity-60"
             >
               {guardando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" aria-hidden />}
               Enviar ticket

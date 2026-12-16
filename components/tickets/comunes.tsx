@@ -22,15 +22,18 @@ export async function enviar(url: string, method: string, cuerpo: object | FormD
 
 /** Campo de texto y etiqueta sobre el fondo oscuro de los modales de tickets. */
 export const campoOscuro =
-  "w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm text-white placeholder:text-slate-500 transition focus:border-indigo-400/70 focus:bg-white/10 focus:outline-none focus:ring-2 focus:ring-indigo-500/30 disabled:opacity-60";
+  "w-full rounded-xl border border-white/10 bg-white/5 px-3 py-2.5 text-sm text-white placeholder:text-slate-500 transition focus:border-(--acento)/70 focus:bg-white/10 focus:outline-none focus:ring-2 focus:ring-(--acento)/30 disabled:opacity-60";
 export const etiquetaOscura = "text-[11px] font-semibold uppercase tracking-wider text-slate-400";
-/** Botones: el principal (degradado), el secundario (vidrio) y el elegido (blanco). */
+/**
+ * Botones: el principal (degradado), el secundario (vidrio) y el elegido (lleno), con
+ * los colores del departamento: el DialogContent lleva `style={estiloAcento(depto)}` (temas.tsx).
+ */
 export const botonPrimario =
-  "inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-500 to-fuchsia-500 px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-indigo-900/40 transition hover:from-indigo-400 hover:to-fuchsia-400 disabled:opacity-50";
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-(--acento) to-(--acento2) px-4 py-2 text-sm font-semibold text-white shadow-lg shadow-(--acento)/25 transition hover:brightness-110 disabled:opacity-50";
 export const botonSecundario =
-  "inline-flex items-center justify-center gap-2 rounded-xl bg-white/5 px-3.5 py-2 text-sm font-semibold text-slate-200 ring-1 ring-white/15 transition hover:bg-white/10 hover:text-white disabled:opacity-50";
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-white/5 px-3.5 py-2 text-sm font-semibold text-slate-200 ring-1 ring-white/15 transition hover:bg-(--acento)/15 hover:text-white hover:ring-(--acento)/50 disabled:opacity-50";
 export const botonElegido =
-  "inline-flex items-center justify-center gap-2 rounded-xl bg-white px-3.5 py-2 text-sm font-semibold text-slate-900 ring-1 ring-white transition disabled:opacity-50";
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-(--acento) px-3.5 py-2 text-sm font-semibold text-white shadow-md shadow-(--acento)/25 ring-1 ring-(--acento) transition disabled:opacity-50";
 /** Clases del DialogContent oscuro (con `showCloseButton={false}` y <FondoOscuro/> adentro). */
 export const dialogoOscuro = "overflow-hidden border-white/10 bg-slate-950 p-0 text-white shadow-2xl shadow-indigo-950/50 sm:rounded-3xl";
 
@@ -147,7 +150,7 @@ export function CampoArchivos({
       <label
         className={`flex w-fit cursor-pointer items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-sm font-medium focus-within:ring-2 ${
           oscuro
-            ? "border-white/25 text-slate-300 focus-within:ring-indigo-400 hover:border-indigo-300 hover:bg-white/5 hover:text-white"
+            ? "border-white/25 text-slate-300 focus-within:ring-(--acento) hover:border-(--acento) hover:bg-(--acento)/10 hover:text-white"
             : "border-slate-300 text-slate-600 focus-within:ring-blue-500 hover:border-blue-400 hover:text-blue-700"
         }`}
       >
