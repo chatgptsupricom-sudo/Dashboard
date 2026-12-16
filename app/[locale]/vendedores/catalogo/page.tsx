@@ -238,6 +238,7 @@
 "use client";
 
 import { Card, CardContent } from "@/components/ui/card";
+import { DescargarCatalogoPdf } from "@/components/catalogo/DescargarCatalogoPdf";
 import { motion } from "framer-motion";
 import {
   Boxes,
@@ -260,6 +261,7 @@ const COLUMNAS_DISPONIBLES = [
   { key: "marca", label: "Marca" },
   { key: "stock", label: "Existencia" },
   { key: "reservado", label: "Reservado" },
+  { key: "disponible", label: "Disponible" },
   { key: "precio", label: "Precio" },
   { key: "imagen", label: "Imagen" },
 ];
@@ -423,8 +425,8 @@ export default function CatalogoPage() {
         </div>
 
         {/* Buscador + Exportar */}
-        <div className="flex gap-2 w-full lg:w-auto">
-          <div className="relative flex-1 lg:w-96">
+        <div className="flex flex-wrap sm:flex-nowrap gap-2 w-full lg:w-auto">
+          <div className="relative flex-1 min-w-full sm:min-w-0 lg:w-96">
             <Search
               className="absolute left-3 top-3.5 text-zinc-400"
               size={18}
@@ -437,6 +439,11 @@ export default function CatalogoPage() {
               className="w-full pl-10 pr-4 py-3 rounded-2xl border border-zinc-200 bg-white text-sm focus:ring-2 focus:ring-blue-500 focus:border-transparent outline-none transition-all"
             />
           </div>
+          <DescargarCatalogoPdf
+            categoria={categoria}
+            seleccionados={[...seleccionados]}
+            deshabilitado={cargando || productos.length === 0}
+          />
           <button
             onClick={() => setModalExport(true)}
             disabled={cargando || exportando || productos.length === 0}
