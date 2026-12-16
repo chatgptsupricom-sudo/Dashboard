@@ -1,6 +1,6 @@
 "use client";
 
-import { type Departamento, type Prioridad, type TipoTicket } from "@/lib/tickets/tipos";
+import { DEPARTAMENTOS, type Departamento, type Prioridad, type TipoTicket } from "@/lib/tickets/tipos";
 import {
   BarChart3,
   Bug,
@@ -18,6 +18,7 @@ import {
   Wrench,
   type LucideIcon,
 } from "lucide-react";
+import { type ReactNode } from "react";
 
 /**
  * Cómo se ve cada departamento en el tablero de tickets (las clases van
@@ -35,6 +36,8 @@ export type Tema = {
   solido: string;
   /** Borde de la tarjeta al pasar el mouse. */
   borde: string;
+  /** Los dos resplandores del fondo oscuro de los modales (FondoOscuro). */
+  luces: [string, string];
 };
 
 export const TEMAS: Record<Departamento, Tema> = {
@@ -45,6 +48,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     texto: "text-amber-800",
     solido: "bg-slate-800",
     borde: "hover:border-amber-400",
+    luces: ["bg-amber-500/25", "bg-slate-400/20"],
   },
   ventas: {
     icono: Handshake,
@@ -53,6 +57,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     texto: "text-emerald-700",
     solido: "bg-emerald-600",
     borde: "hover:border-emerald-400",
+    luces: ["bg-emerald-500/30", "bg-teal-500/20"],
   },
   finanzas: {
     icono: Landmark,
@@ -61,6 +66,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     texto: "text-orange-700",
     solido: "bg-orange-500",
     borde: "hover:border-orange-400",
+    luces: ["bg-orange-500/30", "bg-amber-400/20"],
   },
   almacen: {
     icono: Warehouse,
@@ -69,6 +75,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     texto: "text-sky-700",
     solido: "bg-sky-600",
     borde: "hover:border-sky-400",
+    luces: ["bg-sky-500/30", "bg-blue-500/20"],
   },
   compras: {
     icono: ShoppingCart,
@@ -77,6 +84,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     texto: "text-violet-700",
     solido: "bg-violet-600",
     borde: "hover:border-violet-400",
+    luces: ["bg-violet-500/30", "bg-fuchsia-500/20"],
   },
   marketing: {
     icono: Megaphone,
@@ -85,6 +93,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     texto: "text-pink-700",
     solido: "bg-pink-500",
     borde: "hover:border-pink-400",
+    luces: ["bg-pink-500/30", "bg-fuchsia-500/20"],
   },
   rma: {
     icono: Wrench,
@@ -93,6 +102,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     texto: "text-red-700",
     solido: "bg-red-500",
     borde: "hover:border-red-400",
+    luces: ["bg-red-500/30", "bg-orange-500/20"],
   },
   talento: {
     icono: HeartHandshake,
@@ -101,6 +111,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     texto: "text-indigo-700",
     solido: "bg-indigo-600",
     borde: "hover:border-indigo-400",
+    luces: ["bg-indigo-500/30", "bg-blue-500/20"],
   },
   bi: {
     icono: BarChart3,
@@ -109,6 +120,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     texto: "text-blue-700",
     solido: "bg-blue-600",
     borde: "hover:border-blue-400",
+    luces: ["bg-blue-500/30", "bg-indigo-500/20"],
   },
   tecnologia: {
     icono: Cpu,
@@ -117,6 +129,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     texto: "text-teal-700",
     solido: "bg-teal-600",
     borde: "hover:border-teal-400",
+    luces: ["bg-teal-500/30", "bg-emerald-500/20"],
   },
   otro: {
     icono: Building2,
@@ -125,6 +138,7 @@ export const TEMAS: Record<Departamento, Tema> = {
     texto: "text-slate-700",
     solido: "bg-slate-500",
     borde: "hover:border-slate-400",
+    luces: ["bg-slate-400/25", "bg-slate-500/20"],
   },
 };
 
@@ -151,3 +165,43 @@ export const iniciales = (n: string) =>
     .slice(0, 2)
     .map((p) => p[0]!.toUpperCase())
     .join("") || "?";
+
+/**
+ * Cabecera de los modales de tickets con el diseño de la tarjeta del tablero:
+ * el degradado del departamento, la trama de puntos, su ícono grande de fondo
+ * y el brillo que la cruza. Va arriba del DialogContent, sin padding afuera.
+ */
+export function BandaDepartamento({
+  depto,
+  etiqueta,
+  derecha,
+  children,
+}: {
+  depto: Departamento;
+  /** Texto de la línea de arriba; por defecto, el nombre del departamento. */
+  etiqueta?: string;
+  /** Lo que va a la derecha de esa línea (el número del ticket). */
+  derecha?: ReactNode;
+  children: ReactNode;
+}) {
+  const tema = TEMAS[depto];
+  const Icono = tema.icono;
+  return (
+    <div className={`group relative overflow-hidden bg-gradient-to-br ${tema.banda} px-6 pb-5 pt-5 sm:px-7`}>
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgba(255,255,255,.18)_1px,transparent_0)] [background-size:12px_12px]" />
+      <Icono
+        className="pointer-events-none absolute -bottom-8 -right-6 h-40 w-40 rotate-[-12deg] text-white/15 transition duration-700 group-hover:rotate-0 group-hover:scale-105"
+        aria-hidden
+      />
+      <div className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/20 to-transparent transition-transform duration-1000 group-hover:translate-x-[300%]" />
+      <div className="relative flex items-center gap-2 pr-10">
+        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/20 backdrop-blur-sm">
+          <Icono className="h-4 w-4 text-white" aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1 truncate text-xs font-bold uppercase tracking-wider text-white/95">{etiqueta ?? DEPARTAMENTOS[depto]}</span>
+        {derecha}
+      </div>
+      <div className="relative mt-3 pr-6">{children}</div>
+    </div>
+  );
+}

@@ -1,10 +1,11 @@
 "use client";
 
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { PRIORIDADES, TIPOS, validarTicket, type Prioridad, type TipoTicket } from "@/lib/tickets/tipos";
+import { DEPARTAMENTOS, departamentoDe, PRIORIDADES, TIPOS, validarTicket, type Prioridad, type TipoTicket } from "@/lib/tickets/tipos";
 import { describirRol } from "@/lib/usuarios/descripcionRol";
 import { Bug, Loader2, MessageSquarePlus, Rocket, Send, Wand2, X, type LucideIcon } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { BandaDepartamento, TEMAS } from "./temas";
 import { archivosPegados, CampoArchivos, campoOscuro, dialogoOscuro, enviar, etiquetaOscura, FondoOscuro, subirArchivos } from "./comunes";
 
 // Mismo estilo que la tarjeta oscura de arriba del tablero (PantallaTickets).
@@ -44,6 +45,7 @@ export function FormTicket({
   const [error, setError] = useState<string | null>(null);
   // Las secciones del menú de su rol, con los nombres del correo de bienvenida.
   const grupos = useMemo(() => describirRol(rol).grupos, [rol]);
+  const depto = departamentoDe(rol);
 
   useEffect(() => {
     if (!abierto) return;
@@ -81,29 +83,32 @@ export function FormTicket({
           setArchivos((a) => [...a, ...nuevos]);
         }}
       >
-        <FondoOscuro />
+        <FondoOscuro luces={TEMAS[depto].luces} />
 
-        <div className="relative max-h-[90vh] overflow-y-auto p-6 [color-scheme:dark] sm:p-7">
-          <div className="flex items-start gap-3 pr-8">
-            <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/20">
-              <MessageSquarePlus className="h-6 w-6" aria-hidden />
-            </span>
-            <div>
-              <DialogTitle className="text-xl font-bold text-white">Reportar al equipo del panel</DialogTitle>
-              <DialogDescription className="mt-0.5 text-sm text-slate-300">
-                Le llega a los desarrolladores del panel, que lo priorizan. Mientras más claro, más rápido se resuelve.
-              </DialogDescription>
+        <div className="relative max-h-[90vh] overflow-y-auto [color-scheme:dark]">
+          <BandaDepartamento depto={depto} etiqueta={`Desde ${DEPARTAMENTOS[depto]}`}>
+            <div className="flex items-start gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/20 ring-1 ring-white/30 backdrop-blur-sm">
+                <MessageSquarePlus className="h-6 w-6 text-white" aria-hidden />
+              </span>
+              <div>
+                <DialogTitle className="text-xl font-bold text-white drop-shadow-sm">Reportar al equipo del panel</DialogTitle>
+                <DialogDescription className="mt-0.5 text-sm text-white/80">
+                  Le llega a los desarrolladores del panel, que lo priorizan. Mientras más claro, más rápido se resuelve.
+                </DialogDescription>
+              </div>
             </div>
-          </div>
+          </BandaDepartamento>
           <DialogClose
             disabled={guardando}
-            className="absolute right-5 top-5 rounded-lg p-1.5 text-slate-400 transition hover:bg-white/10 hover:text-white focus:outline-none focus:ring-2 focus:ring-indigo-400 disabled:opacity-50"
+            className="absolute right-4 top-4 rounded-lg bg-black/15 p-1.5 text-white/90 transition hover:bg-black/30 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/70 disabled:opacity-50"
           >
             <X className="h-4 w-4" />
             <span className="sr-only">Cerrar</span>
           </DialogClose>
 
-          <div className="mt-6 grid gap-5">
+          <div className="p-6 sm:p-7">
+          <div className="grid gap-5">
             <fieldset className="space-y-2">
               <legend className={etiqueta}>¿Qué es?</legend>
               <div className="grid gap-2 sm:grid-cols-3">
@@ -227,6 +232,7 @@ export function FormTicket({
               {guardando ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" aria-hidden />}
               Enviar ticket
             </button>
+          </div>
           </div>
         </div>
       </DialogContent>
