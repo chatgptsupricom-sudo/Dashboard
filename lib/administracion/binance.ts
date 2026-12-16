@@ -1303,6 +1303,20 @@ export type RegistroOdoo = { modelo: "account.payment" | "account.move"; id: num
  * del mismo monto cuyo ID de orden da la hora del pago (+-2 min, o corrida horas
  * enteras: estado leido en hora de Panama). Un error de Odoo se lanza.
  */
+/**
+ * IDs de orden posibles en un Memo de Odoo. Un numero de mas de 19 cifras es
+ * un ID con digitos de mas pegados (dic-2026, PBNK1/2026/01604 de Valencia:
+ * 46269696726091104256): se prueban sus tramos de 18 y 19 cifras.
+ */
+export function ordenesDelMemo(ref: string): string[] {
+  return (ref.match(/\d{15,}/g) || []).flatMap((n) => {
+    if (n.length <= 19) return [n];
+    const tramos: string[] = [];
+    for (const largo of [18, 19]) for (let i = 0; i + largo <= n.length; i++) tramos.push(n.slice(i, i + largo));
+    return tramos;
+  });
+}
+
 export async function registrosOdooDePagos(pagos: PagoBinance[]): Promise<Map<string, RegistroOdoo>> {
   const salida = new Map<string, RegistroOdoo>();
   if (!pagos.length) return salida;
@@ -1330,11 +1344,11 @@ export async function registrosOdooDePagos(pagos: PagoBinance[]): Promise<Map<st
     ...(cobros || []).map((r) => ({ r, modelo: "account.payment" as const, monto: Number(r.amount) })),
     ...(asientos || []).map((r) => ({ r, modelo: "account.move" as const, monto: Number(r.amount_total) })),
   ].flatMap(({ r, modelo, monto }) => {
-    const orden = /\d{15,19}/.exec(String(r.ref || ""))?.[0];
-    const hora = orden ? fechaDeOrden(orden) : null;
-    return hora === null
-      ? []
-      : [{ hora, monto, reg: { modelo, id: r.id, nombre: r.name, cliente: r.partner_id?.[1] || "", companyId: r.company_id?.[0] } }];
+    const horas = ordenesDelMemo(String(r.ref || ""))
+      .map((o) => fechaDeOrden(o))
+      .filter((h): h is number => h !== null);
+    const reg = { modelo, id: r.id, nombre: r.name, cliente: r.partner_id?.[1] || "", companyId: r.company_id?.[0] };
+    return horas.map((hora) => ({ hora, monto, reg }));
   });
   pagos.forEach((p, i) => {
     const r = registros.find(

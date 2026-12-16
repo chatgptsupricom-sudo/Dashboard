@@ -180,6 +180,9 @@ assert.strictEqual(fechaDelPago("999999999999999999", imagen, AHORA), imagen);
 assert.strictEqual(fechaDelPago("12345678", null, AHORA), null);
 // Manda el ID aunque la imagen diga otra hora (ej. UTC leída como Caracas)...
 assert.strictEqual(fechaDelPago("466010327628775424", Date.parse("2026-11-16T18:36:09Z"), AHORA), fechaDeOrden("466010327628775424", AHORA));
+// Memo con cifras de mas (PBNK1/2026/01604): el ID de 18 cifras sale entre los tramos.
+assert.ok(m.exports.ordenesDelMemo("46269696726091104256").includes("462696967260911042"));
+assert.deepStrictEqual(m.exports.ordenesDelMemo("Pago 463606913255620608"), ["463606913255620608"]);
 // ...salvo que se separen más de un día: la IA leyó mal un dígito alto del ID.
 assert.strictEqual(fechaDelPago("456010327628775424", imagen, AHORA), imagen);
 
