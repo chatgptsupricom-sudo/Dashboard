@@ -27,6 +27,8 @@ import {
   NOMBRE_SEDE,
   registradasEnOdoo,
   registrosOdooDePagos,
+  posiblesEnOdoo,
+  type PosibleOdoo,
   conRegistroOdoo,
   esRolCxC,
   esLado,
@@ -72,8 +74,11 @@ export async function GET(request: NextRequest) {
       const { comprobantes, sinComprobante } = await conciliacion(semana, sede);
       const conciliados = comprobantes.filter((c) => c.estado === "conciliado" || c.estado === "manual");
       let registradas: Set<string>;
+      // Lo que pudo ser el registro en Odoo de lo que no se halló por el ID de orden: solo para revisar.
+      const posibles = new Map<string, PosibleOdoo>();
+      const usados = new Set<string>();
       try {
-        registradas = await registradasEnOdoo(conciliados);
+        registradas = await registradasEnOdoo(conciliados, { posibles, usados });
       } catch (e: any) {
         console.error("[binance] pagos en Odoo:", e?.message);
         return NextResponse.json({ error: "No se pudo consultar en Odoo qué pagos ya están registrados" }, { status: 502 });
@@ -92,11 +97,22 @@ export async function GET(request: NextRequest) {
           }),
           "odoo",
         ).catch((e: any) => console.error("[binance] pagadores:", e?.message));
+        enOdoo.forEach((r) => usados.add(`${r.modelo}:${r.id}`));
+        await posiblesEnOdoo(
+          sinComprobante
+            .filter((p) => !enOdoo.has(p.id))
+            .map((p) => ({ clave: p.id, monto: p.monto, fecha: p.fecha, nombres: p.clientes || [] })),
+          usados,
+        )
+          .then((m) => m.forEach((p, k) => posibles.set(k, p)))
+          .catch((e: any) => console.error("[binance] posibles sin comprobante:", e?.message));
       }
       return NextResponse.json({
         success: true,
         semana,
-        conciliados: conciliados.filter((c) => !registradas.has(c.orderId)),
+        conciliados: conciliados
+          .filter((c) => !registradas.has(c.orderId))
+          .map((c) => ({ ...c, posibleOdoo: posibles.get(c.orderId) ?? null })),
         registrados: conciliados.filter((c) => registradas.has(c.orderId)).length,
         // Lineas del estado de cuenta que ningun comprobante tomo: lo que falta
         // pedirle al cliente. La cuenta de Binance es una para las tres sedes y el
@@ -104,7 +120,8 @@ export async function GET(request: NextRequest) {
         // odoo: el cobro de Odoo de ese pago (registrado sin comprobante), null = no está, undefined = Odoo no respondió.
         // Dos lecturas del mismo pago (una con la hora corrida) dan el mismo cobro de Odoo: va una.
         sinComprobante: sinComprobante
-          .map((p) => ({ ...p, odoo: enOdoo ? (enOdoo.get(p.id) ?? null) : undefined }))
+          // posibleOdoo: un cobro o asiento que puede ser el suyo sin el ID de orden (no cuenta como registrado).
+          .map((p) => ({ ...p, odoo: enOdoo ? (enOdoo.get(p.id) ?? null) : undefined, posibleOdoo: posibles.get(p.id) ?? null }))
           .filter((p, i, todos) => !p.odoo || todos.findIndex((q) => q.odoo?.modelo === p.odoo!.modelo && q.odoo?.id === p.odoo!.id) === i)
           // Un pago que otra sede ya registró en su Odoo es de esa sede: no se le
           // muestra a esta (dic-2026, Caracas veía los registrados en Valencia).

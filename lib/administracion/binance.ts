@@ -1199,7 +1199,7 @@ const soloDigitos = (s: string) => s.replace(/\D/g, "");
 export async function ordenesRegistradasEnOdoo(
   orderIds: string[],
   // Si se pasa, se llena con el cliente de Odoo (partner_id) de cada ID registrado.
-  clientes?: Map<string, { partnerId: number; companyId: number | null }>,
+  clientes?: Map<string, { partnerId: number; companyId: number | null; registro: string }>,
 ): Promise<Set<string>> {
   const ids = [...new Set(orderIds.filter((id) => /^\d{15,40}$/.test(id)))];
   const registradas = new Set<string>();
@@ -1218,15 +1218,22 @@ export async function ordenesRegistradasEnOdoo(
     // Algunos se registran con un asiento contable (Operaciones varias) en vez
     // de un pago, con el ID en su Referencia (`account.move.ref`; nov-2026, 1726 de Caracas).
     const [pagos, asientos] = await Promise.all([leer("account.payment"), leer("account.move")]);
-    const memos = [...(pagos || []), ...(asientos || [])]
-      .map((p) => ({ m: soloDigitos(String(p.ref || "")), p }))
+    const memos = [
+      ...(pagos || []).map((p) => ({ p, registro: `account.payment:${(p as any).id}` })),
+      ...(asientos || []).map((p) => ({ p, registro: `account.move:${(p as any).id}` })),
+    ]
+      .map(({ p, registro }) => ({ m: soloDigitos(String(p.ref || "")), p, registro }))
       .filter(({ m }) => m.length >= 15);
     for (const id of tanda) {
       const hallado = memos.find(({ m }) => m.includes(id) || id.endsWith(m) || id.startsWith(m));
       if (!hallado) continue;
       registradas.add(id);
       if (clientes && hallado.p.partner_id) {
-        clientes.set(id, { partnerId: hallado.p.partner_id[0], companyId: hallado.p.company_id ? hallado.p.company_id[0] : null });
+        clientes.set(id, {
+          partnerId: hallado.p.partner_id[0],
+          companyId: hallado.p.company_id ? hallado.p.company_id[0] : null,
+          registro: hallado.registro,
+        });
       }
     }
   }
@@ -1341,24 +1348,36 @@ export async function cambiosEnOdoo(comprobantes: { orderId: string; monto: numb
  */
 export async function registradasEnOdoo(
   comprobantes: { orderId: string; monto: number; fecha: string; cliente: string; binance?: { pagador: string } | null }[],
+  // Si se pasa: lo que pudo ser de cada comprobante no registrado (solo para revisar)
+  // y los cobros y asientos ya tomados, para no sugerirlos a otro pago.
+  extra?: { posibles: Map<string, PosibleOdoo>; usados: Set<string> },
 ) {
-  const clientes = new Map<string, { partnerId: number; companyId: number | null }>();
+  const clientes = new Map<string, { partnerId: number; companyId: number | null; registro: string }>();
   const registradas = await ordenesRegistradasEnOdoo(comprobantes.map((c) => c.orderId), clientes);
   const cambios = await cambiosEnOdoo(comprobantes.filter((c) => !registradas.has(c.orderId)));
   cambios.forEach((_, id) => registradas.add(id));
-  // Ultimo intento: un cobro sin ID de orden en el Memo, del mismo monto y del cliente.
-  const clientesDe = await clientesDePagadores().catch(() => () => [] as string[]);
-  const sinHallar = comprobantes.filter((c) => !registradas.has(c.orderId));
-  const porCliente = await cobrosPorCliente(
-    sinHallar.map((c) => ({
-      clave: c.orderId,
-      monto: c.monto,
-      fecha: c.fecha,
-      nombres: [limpiarCliente(c.cliente), ...(c.binance?.pagador ? clientesDe(c.binance.pagador) : [])],
-    })),
-  );
-  porCliente.forEach((_, id) => registradas.add(id));
   await aprenderDeOdoo(comprobantes, clientes).catch((e: any) => console.error("[binance] pagadores de Odoo:", e?.message));
+  if (extra) {
+    clientes.forEach((c) => extra.usados.add(c.registro));
+    cambios.forEach((asientos) => asientos.forEach((a) => extra.usados.add(`asiento:${a}`)));
+    try {
+      const clientesDe = await clientesDePagadores().catch(() => () => [] as string[]);
+      const posibles = await posiblesEnOdoo(
+        comprobantes
+          .filter((c) => !registradas.has(c.orderId))
+          .map((c) => ({
+            clave: c.orderId,
+            monto: c.monto,
+            fecha: c.fecha,
+            nombres: [limpiarCliente(c.cliente), ...(c.binance?.pagador ? clientesDe(c.binance.pagador) : [])],
+          })),
+        extra.usados,
+      );
+      posibles.forEach((p, k) => extra.posibles.set(k, p));
+    } catch (e: any) {
+      console.error("[binance] posibles en Odoo:", e?.message);
+    }
+  }
   return registradas;
 }
 
@@ -1368,7 +1387,7 @@ export async function registradasEnOdoo(
  */
 async function aprenderDeOdoo(
   comprobantes: { orderId: string; binance?: { pagador: string } | null }[],
-  clientes: Map<string, { partnerId: number; companyId: number | null }>,
+  clientes: Map<string, { partnerId: number; companyId: number | null; registro: string }>,
 ) {
   const conPagador = comprobantes.filter((c) => c.binance?.pagador && clientes.has(c.orderId));
   if (!conPagador.length) return;
@@ -1383,22 +1402,40 @@ async function aprenderDeOdoo(
   );
 }
 
-export type RegistroOdoo = {
+export type RegistroOdoo = { modelo: "account.payment" | "account.move"; id: number; nombre: string; cliente: string; companyId: number };
+
+/**
+ * Un cobro o asiento de Odoo que puede ser el de este pago pero no se amarra por
+ * el ID de orden: no cuenta como registrado, se muestra para que CxC lo revise y,
+ * si es, corrija el Memo en Odoo con el ID de orden.
+ */
+export type PosibleOdoo = {
   modelo: "account.payment" | "account.move";
   id: number;
   nombre: string;
   cliente: string;
-  companyId: number;
-  /** Hallado por cliente y monto, no por el ID de orden del Memo (`cobrosPorCliente`). */
-  porCliente?: true;
+  companyId: number | null;
+  fecha: string;
+  motivo: string;
 };
 
-/** Cobro de Odoo sin ID de orden en el Memo, para buscarlo por cliente (`cruzarPorCliente`). */
-export type CobroCliente = { id: number; nombre: string; fecha: string; monto: number; cliente: string; companyId: number };
+/** Cobro de un diario de Binance, candidato a ser el de un pago por su cliente (`cruzarPorCliente`). */
+export type CobroCliente = {
+  id: number;
+  nombre: string;
+  fecha: string;
+  monto: number;
+  cliente: string;
+  companyId: number | null;
+  /** El Memo trae un ID de orden (que no dio la hora de este pago). */
+  conId: boolean;
+};
 
-// El cobro se registra en Odoo con la fecha del pago o despues (CxC lo carga dias despues).
+// Sin ID en el Memo, el cobro se registra con la fecha del pago o dias despues.
 const COBRO_ANTES_MS = 3 * DIA_MS;
 const COBRO_DESPUES_MS = 20 * DIA_MS;
+// Con un ID que no es de este pago (copiado mal o de otro pago), solo el mismo dia (+-1).
+const COBRO_CON_ID_MS = DIA_MS;
 
 /** El mismo cliente: uno contiene al otro sin mayusculas, acentos, espacios ni signos ("MF TECH" en "M.F TECH COMPUTER, C.A."). */
 export function mismoCliente(a: string, b: string) {
@@ -1409,9 +1446,9 @@ export function mismoCliente(a: string, b: string) {
 }
 
 /**
- * Cada pago con el cobro de Odoo del mismo monto, de su cliente (alguno de sus
- * nombres) y con fecha de 3 dias antes a 20 despues; el mas cercano y cada cobro
- * una sola vez. Puro, para el chequeo.
+ * Cada pago con el cobro de Odoo del mismo monto y de su cliente (alguno de sus
+ * nombres): sin ID en el Memo, de 3 dias antes a 20 despues; con un ID que no es
+ * el suyo, el mismo dia. El mas cercano y cada cobro una sola vez. Puro, para el chequeo.
  */
 export function cruzarPorCliente(
   items: { clave: string; monto: number; fecha: string; nombres: string[] }[],
@@ -1422,19 +1459,15 @@ export function cruzarPorCliente(
   for (const it of [...items].sort((a, b) => a.fecha.localeCompare(b.fecha))) {
     const t = Date.parse(it.fecha);
     if (!Number.isFinite(t)) continue;
+    const dia = Date.parse(it.fecha.slice(0, 10) + "T12:00:00Z");
     const distancia = (c: CobroCliente) => Math.abs(Date.parse(c.fecha + "T12:00:00Z") - t);
     const candidatos = cobros
       .filter((c) => {
         const d = Date.parse(c.fecha + "T12:00:00Z");
-        return (
-          !usados.has(c.id) &&
-          Math.abs(c.monto - it.monto) < 0.005 &&
-          d >= t - COBRO_ANTES_MS &&
-          d <= t + COBRO_DESPUES_MS &&
-          it.nombres.some((n) => mismoCliente(n, c.cliente))
-        );
+        const enFecha = c.conId ? Math.abs(d - dia) <= COBRO_CON_ID_MS : d >= t - COBRO_ANTES_MS && d <= t + COBRO_DESPUES_MS;
+        return !usados.has(c.id) && Math.abs(c.monto - it.monto) < 0.005 && enFecha && it.nombres.some((n) => mismoCliente(n, c.cliente));
       })
-      .sort((a, b) => distancia(a) - distancia(b));
+      .sort((a, b) => Number(a.conId) - Number(b.conId) || distancia(a) - distancia(b));
     if (!candidatos.length) continue;
     usados.add(candidatos[0].id);
     salida.set(it.clave, candidatos[0]);
@@ -1443,53 +1476,142 @@ export function cruzarPorCliente(
 }
 
 /**
- * Cobros de Odoo que no traen un ID de orden en el Memo (CxC lo dejo vacio, puso
- * otra cosa o lo copio mal) y que son del cliente del pago: se buscan por cliente
- * (la empresa de Odoo), monto y fecha. Los que traen un ID de orden ya se
- * buscaron por el ID. Un error de Odoo se lanza.
+ * Cambios de divisas cuya etiqueta dice el monto del pago ("cambio de 4603.70"),
+ * aunque no traiga el nombre: de 20 dias antes a 3 despues, todas las lineas con
+ * ese monto en la etiqueta. Puro, para el chequeo.
  */
-export async function cobrosPorCliente(
+export function cruzarCambiosPorMonto(
+  items: { clave: string; monto: number; fecha: string }[],
+  lineas: LineaCambio[],
+): Map<string, { lineas: LineaCambio[]; suma: number }> {
+  const salida = new Map<string, { lineas: LineaCambio[]; suma: number }>();
+  const usadas = new Set<number>();
+  const igual = (a: number, b: number) => Math.abs(a - b) < 0.005;
+  for (const it of [...items].sort((a, b) => a.fecha.localeCompare(b.fecha))) {
+    const t = Date.parse(it.fecha);
+    if (!Number.isFinite(t)) continue;
+    const dicen = lineas.filter((l) => {
+      const d = Date.parse(l.fecha + "T12:00:00Z");
+      return !usadas.has(l.id) && d >= t - 20 * DIA_MS && d <= t + 3 * DIA_MS && numerosDe(l.texto).some((n) => igual(n, it.monto));
+    });
+    if (!dicen.length) continue;
+    dicen.forEach((l) => usadas.add(l.id));
+    salida.set(it.clave, { lineas: dicen, suma: Math.round(dicen.reduce((s, l) => s + l.monto, 0) * 100) / 100 });
+  }
+  return salida;
+}
+
+/**
+ * Lo que pudo ser el registro en Odoo de pagos que no se hallaron por el ID de
+ * orden: un cobro de los diarios de Binance (Criptos, "USDT $") de su cliente y
+ * del mismo monto (`cruzarPorCliente`) o un cambio a Criptos cuya etiqueta dice
+ * el monto (`cruzarCambiosPorMonto`). Nada de esto cuenta como registrado: se
+ * muestra para revisar. `usados` (modelo:id o asiento:nombre) no se sugiere y se
+ * le suma lo sugerido. Un error de Odoo se lanza.
+ */
+export async function posiblesEnOdoo(
   items: { clave: string; monto: number; fecha: string; nombres: string[] }[],
-): Promise<Map<string, CobroCliente>> {
-  const conNombre = items
-    .map((it) => ({ ...it, nombres: it.nombres.filter((n) => normalNombre(n).length >= 4) }))
-    .filter((it) => it.nombres.length && Number.isFinite(Date.parse(it.fecha)));
-  if (!conNombre.length) return new Map();
-  const tiempos = conNombre.map((it) => Date.parse(it.fecha));
+  usados: Set<string>,
+): Promise<Map<string, PosibleOdoo>> {
+  const conFecha = items.filter((it) => Number.isFinite(Date.parse(it.fecha)));
+  const salida = new Map<string, PosibleOdoo>();
+  if (!conFecha.length) return salida;
+  const tiempos = conFecha.map((it) => Date.parse(it.fecha));
   const dia = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-  const filas = await callOdooRPCEstricto<any[]>(
-    "account.payment",
-    "search_read",
-    [[
-      ["state", "!=", "cancel"],
-      ["payment_type", "=", "inbound"],
-      ["partner_id", "!=", false],
-      // Solo los diarios de Binance (Criptos, "USDT $"): no una transferencia de banco del mismo cliente y monto.
-      "|",
-      ["journal_id.name", "ilike", "cripto"],
-      ["journal_id.name", "ilike", "usdt"],
-      ["amount", "in", [...new Set(conNombre.map((it) => Math.round(it.monto * 100) / 100))]],
-      ["date", ">=", dia(Math.min(...tiempos) - COBRO_ANTES_MS)],
-      ["date", "<=", dia(Math.max(...tiempos) + COBRO_DESPUES_MS)],
-    ]],
-    { fields: ["ref", "amount", "date", "name", "partner_id", "company_id"], context: { allowed_company_ids: SEDES_ODOO } },
-  );
-  const sinOrden = (filas || []).filter(
-    (f) => !ordenesDelMemo(String(f.ref || "")).some((o) => fechaDeOrden(o) !== null),
-  );
-  if (!sinOrden.length) return new Map();
-  const nombres = await nombresComerciales(sinOrden.map((f) => f.partner_id[0]));
-  return cruzarPorCliente(
-    conNombre,
-    sinOrden.map((f) => ({
+  const contexto = { allowed_company_ids: SEDES_ODOO };
+  const [cobros, lineasCambio] = await Promise.all([
+    callOdooRPCEstricto<any[]>(
+      "account.payment",
+      "search_read",
+      [[
+        ["state", "!=", "cancel"],
+        ["payment_type", "=", "inbound"],
+        ["partner_id", "!=", false],
+        // Solo los diarios de Binance: no una transferencia de banco del mismo cliente y monto.
+        "|",
+        ["journal_id.name", "ilike", "cripto"],
+        ["journal_id.name", "ilike", "usdt"],
+        ["amount", "in", [...new Set(conFecha.map((it) => Math.round(it.monto * 100) / 100))]],
+        ["date", ">=", dia(Math.min(...tiempos) - COBRO_ANTES_MS)],
+        ["date", "<=", dia(Math.max(...tiempos) + COBRO_DESPUES_MS)],
+      ]],
+      { fields: ["ref", "amount", "date", "name", "partner_id", "company_id"], context: contexto },
+    ),
+    callOdooRPCEstricto<any[]>(
+      "account.move.line",
+      "search_read",
+      [[
+        ["parent_state", "=", "posted"],
+        ["journal_id.type", "=", "general"],
+        ["account_id.name", "ilike", "cripto"],
+        ["debit", ">", 0],
+        ["date", ">=", dia(Math.min(...tiempos) - 21 * DIA_MS)],
+        ["date", "<=", dia(Math.max(...tiempos) + 4 * DIA_MS)],
+      ]],
+      { fields: ["date", "debit", "name", "ref", "partner_id", "move_id", "company_id"], context: contexto },
+    ),
+  ]);
+  const libres = (cobros || []).filter((f) => !usados.has(`account.payment:${f.id}`));
+  const nombres = libres.length ? await nombresComerciales(libres.map((f) => f.partner_id[0])) : new Map<number, string>();
+  const porCliente = cruzarPorCliente(
+    conFecha.map((it) => ({ ...it, nombres: it.nombres.filter((n) => normalNombre(n).length >= 4) })).filter((it) => it.nombres.length),
+    libres.map((f) => ({
       id: f.id,
       nombre: f.name,
       fecha: f.date,
       monto: Number(f.amount),
       cliente: nombres.get(f.partner_id[0]) || f.partner_id[1] || "",
-      companyId: f.company_id?.[0],
+      companyId: f.company_id?.[0] ?? null,
+      conId: ordenesDelMemo(String(f.ref || "")).some((o) => fechaDeOrden(o) !== null),
     })),
   );
+  porCliente.forEach((c, clave) => {
+    usados.add(`account.payment:${c.id}`);
+    salida.set(clave, {
+      modelo: "account.payment",
+      id: c.id,
+      nombre: c.nombre,
+      cliente: c.cliente,
+      companyId: c.companyId,
+      fecha: c.fecha,
+      motivo: c.conId
+        ? "Mismo cliente, monto y día, pero el ID de orden del Memo no es el de este pago"
+        : "Mismo cliente y monto, pero el Memo no trae el ID de orden",
+    });
+  });
+  const moveDe = new Map<number, { moveId: number; companyId: number | null }>();
+  const lineas: LineaCambio[] = (lineasCambio || [])
+    .filter((l) => !/\d{15,}/.test(String(l.ref || "")) && !usados.has(`asiento:${String(l.move_id?.[1] || "").replace(/\s*\(.*$/, "")}`))
+    .map((l) => {
+      moveDe.set(l.id, { moveId: l.move_id?.[0], companyId: l.company_id?.[0] ?? null });
+      return {
+        id: l.id,
+        fecha: l.date,
+        monto: Number(l.debit),
+        texto: `${l.name || ""} ${l.partner_id?.[1] || ""}`.trim(),
+        asiento: String(l.move_id?.[1] || "").replace(/\s*\(.*$/, ""),
+      };
+    });
+  const cambios = cruzarCambiosPorMonto(conFecha.filter((it) => !salida.has(it.clave)), lineas);
+  cambios.forEach(({ lineas: ls, suma }, clave) => {
+    const asientos = [...new Set(ls.map((l) => l.asiento))];
+    asientos.forEach((a) => usados.add(`asiento:${a}`));
+    const monto = conFecha.find((it) => it.clave === clave)!.monto;
+    const primera = moveDe.get(ls[0].id);
+    salida.set(clave, {
+      modelo: "account.move",
+      id: primera?.moveId ?? 0,
+      nombre: asientos.join(", "),
+      cliente: ls[0].texto,
+      companyId: primera?.companyId ?? null,
+      fecha: ls[0].fecha,
+      motivo:
+        Math.abs(suma - monto) < 0.005
+          ? "Cambio a Criptos: la etiqueta dice el monto, sin el ID de orden"
+          : `Cambio a Criptos: la etiqueta dice el monto, pero los asientos suman ${suma}`,
+    });
+  });
+  return salida;
 }
 
 /**
@@ -1576,15 +1698,6 @@ export async function registrosOdooDePagos(pagos: PagoBinance[]): Promise<Map<st
       if (nombre) r.cliente = nombre;
     });
   }
-  // Los que no salieron por el ID: un cobro sin ID en el Memo de uno de los clientes conocidos del pagador.
-  const porCliente = await cobrosPorCliente(
-    pagos
-      .filter((p) => !salida.has(p.id) && p.clientes?.length)
-      .map((p) => ({ clave: p.id, monto: p.monto, fecha: p.fecha, nombres: p.clientes! })),
-  );
-  porCliente.forEach((c, id) =>
-    salida.set(id, { modelo: "account.payment", id: c.id, nombre: c.nombre, cliente: c.cliente, companyId: c.companyId, porCliente: true }),
-  );
   return salida;
 }
 

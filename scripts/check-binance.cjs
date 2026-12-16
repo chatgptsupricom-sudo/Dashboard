@@ -32,14 +32,14 @@ const stubs = {
 };
 const m = { exports: {} };
 new Function("require", "module", "exports", js)((id) => stubs[id] ?? require(id), m, m.exports);
-const { cruzar, mismoPagador, horaCorrida, copiasDePagos, cruzarCambios, cruzarPorCliente, mismoCliente } = m.exports;
+const { cruzar, mismoPagador, horaCorrida, copiasDePagos, cruzarCambios, cruzarPorCliente, mismoCliente, cruzarCambiosPorMonto } = m.exports;
 
 // Cobro de Odoo sin ID de orden en el Memo: por cliente, monto y fecha.
 {
   assert.ok(mismoCliente("MF TECH", "M.F TECH COMPUTER, C.A."));
   assert.ok(!mismoCliente("MF TECH COMPUTER", "HARDCORE COMPUTER C.A"), "una palabra en comun no basta");
   assert.ok(!mismoCliente("ABC", "ABC COMPUTER"), "menos de 4 letras no cuenta");
-  const K = (id, fecha, monto, cliente) => ({ id, nombre: "PCRIP/" + id, fecha, monto, cliente, companyId: 9 });
+  const K = (id, fecha, monto, cliente, conId = false) => ({ id, nombre: "PCRIP/" + id, fecha, monto, cliente, companyId: 9, conId });
   const cobros = [
     K(1, "2026-12-05", 500, "INVERSIONES ZENVO, C.A."), K(2, "2026-12-03", 500, "INVERSIONES ZENVO, C.A."),
     K(3, "2026-12-04", 500, "HARDCORE COMPUTER C.A"), K(4, "2026-11-20", 700, "INVERSIONES ZENVO, C.A."),
@@ -56,6 +56,34 @@ const { cruzar, mismoPagador, horaCorrida, copiasDePagos, cruzarCambios, cruzarP
   assert.ok(!r.has("c"), "ya no quedan cobros de ZENVO por 500");
   assert.ok(!r.has("d"), "700: uno 12 dias antes y otro 39 despues, fuera de la ventana");
   assert.ok(!r.has("e"), "HARDCORE COMPUTER no es MF TECH COMPUTER");
+  // Con un ID en el Memo que no es el suyo: solo el mismo dia (TECNOPOLIS 1750, PBNK1/2026/01589).
+  const t = cruzarPorCliente(
+    [I("f", "2026-10-29T17:35:17Z", 1750, ["TECNOPOLIS MARACAIBO"]), I("g", "2026-10-29T15:10:56Z", 1343.6, ["TECNOPOLIS MARACAIBO"])],
+    [K(10, "2026-10-29", 1750, "TECNOPOLIS MARACAIBO, C.A", true), K(11, "2026-11-25", 1343.6, "TECNOPOLIS MARACAIBO, C.A", true)],
+  );
+  assert.strictEqual(t.get("f")?.id, 10);
+  assert.ok(!t.has("g"), "con ID de otro pago y casi un mes despues no se sugiere");
+}
+
+// Cambios a Criptos cuya etiqueta dice el monto, sin el nombre (dic-2026, Genesiscrisel / José Linarez).
+{
+  const L = (id, fecha, monto, texto, asiento) => ({ id, fecha, monto, texto, asiento });
+  const lineas = [
+    L(1, "2026-11-20", 4603.7, "cambio de 4603.70", "inv01599"),
+    L(2, "2026-11-19", 4600, "cambio de 9100", "inv01601"), L(3, "2026-11-19", 4500, "CAMBIO DE 9100", "inv01600"),
+    L(4, "2026-11-25", 2000, "jose linares cambio de 15000$", "inv01635"), L(5, "2026-11-25", 4500, "CAMBIO DE LINARES DE 15000", "inv01636"),
+    L(6, "2026-11-25", 4500, "JOSE LINARES CAMBIO DE 15000", "inv01637"), L(7, "2026-11-25", 4500, "JOSE LINARES CAMBIO DE 15000", "inv01638"),
+    L(8, "2026-11-10", 4500, "cambio de 16400", "inv01603"),
+  ];
+  const I = (clave, fecha, monto) => ({ clave, fecha, monto });
+  const r = cruzarCambiosPorMonto(
+    [I("a", "2026-11-21T12:42:40Z", 4603.7), I("b", "2026-11-19T21:44:34Z", 9100), I("c", "2026-11-25T23:44:52Z", 15000), I("d", "2026-12-01T12:28:01Z", 4500)],
+    lineas,
+  );
+  assert.deepStrictEqual(r.get("a")?.lineas.map((l) => l.asiento), ["inv01599"]);
+  assert.strictEqual(r.get("b")?.suma, 9100);
+  assert.strictEqual(r.get("c")?.suma, 15500, "dicen 15000 pero suman 15500: se avisa");
+  assert.ok(!r.has("d"), "ninguna etiqueta dice 4500");
 }
 
 // Cambios de divisas de JOSE LINAREZ (dic-2026): asientos a Criptos sin ID de orden.
