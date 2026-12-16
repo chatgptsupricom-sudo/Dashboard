@@ -18,7 +18,8 @@ function cargar(archivo, falsos = {}) {
   new Function("require", "module", "exports", js)(req, m, m.exports);
   return m.exports;
 }
-const { consultaPermitida } = cargar("consultas.ts");
+const { sqlCambiosPrecio } = cargar("cambiosPrecio.ts");
+const { consultaPermitida } = cargar("consultas.ts", { "./cambiosPrecio": { sqlCambiosPrecio } });
 const P = cargar("puente.ts");
 const plantillas = require(path.join(DIR, "consultas.json"));
 
@@ -42,6 +43,24 @@ for (const [nombre, sql] of Object.entries(plantillas)) {
 }
 for (const mala of [null, 5, {}, "", "SELECT login, password FROM res_users", "SELECT 1"]) assert.strictEqual(consultaPermitida(mala), null);
 assert.strictEqual(consultaPermitida(llena(plantillas.cambios_pares).replace(",34,100)", ",34,(SELECT 1))")), null);
+
+// «cambios_precio» se ejecuta con su versión rápida, con las fechas del tablero
+{
+  const total = plantillas.cambios_precio.split("{f}").length - 1;
+  let n = 0;
+  const q = plantillas.cambios_precio.replace(/\{f\}/g, () => (++n === total ? "2026-05-15" : "2026-03-15"));
+  const r = consultaPermitida(q);
+  assert.strictEqual(r.nombre, "cambios_precio");
+  assert.ok(r.sql.startsWith("SELECT '<<<'||") && r.sql.includes("WITH ev AS MATERIALIZED") && !/[\n$]/.test(r.sql));
+  assert.ok(r.sql.includes("pi.write_date>='2026-05-15'") && r.sql.includes("so.date_order>='2026-03-15'"));
+  assert.strictEqual(r.sql.match(/\d{4}-\d{2}-\d{2}/g).length, 2);
+  assert.ok(!/\b(INSERT INTO|UPDATE \w+ SET|DELETE FROM|DROP|ALTER|GRANT|COPY|pg_sleep|pg_read)\b/i.test(r.sql));
+  // Si las fechas no vienen como se espera, va la del tablero.
+  const rara = q.replace("2026-03-15", "2026-03-16");
+  assert.strictEqual(consultaPermitida(rara).sql, rara);
+  // Las demás se ejecutan tal cual.
+  assert.strictEqual(consultaPermitida(llena(plantillas.productos)).sql, llena(plantillas.productos));
+}
 
 // ── El HTML se sirve aislado y con el puente antes que sus scripts ─────────
 assert.ok(/^sandbox /.test(P.CSP_TABLERO) && !P.CSP_TABLERO.includes("allow-same-origin"));

@@ -1,3 +1,4 @@
+import { sqlCambiosPrecio } from "./cambiosPrecio";
 import PLANTILLAS from "./consultas.json";
 
 /**
@@ -11,6 +12,9 @@ import PLANTILLAS from "./consultas.json";
  *
  * Si el tablero cambia o suma una consulta, se agrega aquí: sin eso responde
  * «consulta no autorizada».
+ *
+ * Una consulta lenta se puede ejecutar con otro SQL que dé lo mismo (RAPIDAS),
+ * sin cambiar el HTML: se reconoce la del tablero y se corre la otra.
  */
 
 const FECHA = "\\d{4}-\\d{2}-\\d{2}";
@@ -38,10 +42,21 @@ const PERMITIDAS = Object.entries(PLANTILLAS as Record<string, string>).map(([no
 
 export const MAX_CONSULTA = 120_000;
 
+/** SQL que se ejecuta en lugar del que mandó el tablero; null = se ejecuta el suyo. */
+const RAPIDAS: Record<string, (sql: string) => string | null> = {
+  cambios_precio: (sql) => {
+    // Todas las fechas son la de las ventas menos la última, la de los cambios.
+    const fechas = sql.match(new RegExp(FECHA, "g")) || [];
+    const cambios = fechas.pop();
+    const ventas = fechas[0];
+    return cambios && ventas && fechas.every((f) => f === ventas) ? espacios(sqlCambiosPrecio(ventas, cambios)) : null;
+  },
+};
+
 /** La consulta que se puede ejecutar (con su nombre), o null si no es una de las del tablero. */
 export function consultaPermitida(sql: unknown): { nombre: string; sql: string } | null {
   if (typeof sql !== "string" || sql.length > MAX_CONSULTA) return null;
   const limpia = espacios(sql);
   const p = PERMITIDAS.find((x) => x.re.test(limpia));
-  return p ? { nombre: p.nombre, sql: limpia } : null;
+  return p ? { nombre: p.nombre, sql: RAPIDAS[p.nombre]?.(limpia) ?? limpia } : null;
 }
