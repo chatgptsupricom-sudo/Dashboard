@@ -15,6 +15,7 @@ const stubs = {
   "@/lib/db": { db: {}, query: async () => ({ rows: [] }) },
   "@/lib/auth/sedeRol": { esRolAdministracion: () => false, sedeDelToken: () => null },
   "@/lib/odoo": { callOdooRPCEstricto: async () => [] },
+  "@/lib/administracion/binancePagadores": { aprenderPagadores: async () => {}, clientesDePagadores: async () => () => [] },
   "@anthropic-ai/sdk": function () {},
   openai: function () {
     this.chat = { completions: { create: async (pedido) => {
@@ -94,6 +95,14 @@ const base = (id, fecha, monto, extra = {}) => ({
 const pago = (id, fecha, monto, pagador = "Otro") => ({ id: `e${id}`, fecha, monto, moneda: "USDT", tipo: "Estado de cuenta", pagador });
 const estados = (bases, pagos) => cruzar(bases, pagos, "estado").comprobantes.map((c) => [c.estado, c.binance?.id ?? null]);
 
+// Pagador conocido de ese cliente (binance_pagadores): el nombre no se parece, pero se concilia.
+{
+  const bases = [base("1", "2026-10-29T18:42:00Z", 1272, { cliente: "MONSALVES" })];
+  const pagos = [pago(1, "2026-10-29T18:42:00Z", 1272, "jperez77"), pago(2, "2026-10-30T18:42:00Z", 1272)];
+  assert.strictEqual(cruzar(bases, pagos, "estado").comprobantes[0].estado, "nombre_distinto");
+  const conocidos = (p) => (p === "jperez77" ? ["INVERSIONES SUMINISTROS MONSALVES PC"] : []);
+  assert.strictEqual(cruzar(bases, pagos, "estado", conocidos).comprobantes[0].estado, "conciliado");
+}
 // Subidos antes de sacar la fecha del ID (dic-2026): sin hora, pero el ID da la hora del pago.
 // ABSISCOMP 1215: ID = 13/11 14:55:34 UTC, estado 13:55:34 UTC (una hora corrida): por revisar.
 assert.deepStrictEqual(estados(

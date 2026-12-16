@@ -35,6 +35,7 @@ import {
   sedeBinance,
 } from "@/lib/administracion/binance";
 import { respuestaSedeNoPermitida } from "@/lib/auth/sedeRol";
+import { aprenderPagadores } from "@/lib/administracion/binancePagadores";
 import { descargarDeDrive, ErrorDrive } from "@/lib/administracion/googleDrive";
 
 const MAX_BYTES = 8 * 1024 * 1024;
@@ -82,6 +83,16 @@ export async function GET(request: NextRequest) {
         console.error("[binance] sin comprobante en Odoo:", e?.message);
         return null;
       });
+      // El cliente del cobro de Odoo es de quien pago: se aprende (binance_pagadores).
+      if (enOdoo) {
+        await aprenderPagadores(
+          sinComprobante.flatMap((p) => {
+            const r = enOdoo.get(p.id);
+            return r?.cliente ? [{ pagador: p.pagador, cliente: r.cliente, companyId: r.companyId ?? null }] : [];
+          }),
+          "odoo",
+        ).catch((e: any) => console.error("[binance] pagadores:", e?.message));
+      }
       return NextResponse.json({
         success: true,
         semana,

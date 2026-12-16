@@ -8,6 +8,7 @@ import * as XLSX from "xlsx";
 import { db, query } from "@/lib/db";
 import { esRolAdministracion, sedeDelToken } from "@/lib/auth/sedeRol";
 import { callOdooRPCEstricto } from "@/lib/odoo";
+import { aprenderPagadores, clientesDePagadores } from "@/lib/administracion/binancePagadores";
 
 /**
  * Conciliacion de pagos de Binance Pay (rol Administracion). La cuenta de
@@ -91,6 +92,8 @@ export type PagoBinance = {
   /** Cuando se subio el estado de cuenta con este pago (no viene con la API). */
   subidoEl?: string;
   fechaUtcConfirmada?: boolean;
+  /** Clientes de quien pago, de lo aprendido en `binance_pagadores` (solo en lo que devuelve la conciliacion). */
+  clientes?: string[];
 };
 
 /**
@@ -533,7 +536,13 @@ export function mismoPagador(a: string, b: string) {
  * margen. Un comprobante sin hora solo se acepta si su monto sale una sola vez
  * (en su dia, o en la semana si tampoco trae dia); con la API queda para revisar.
  */
-export function cruzar(bases: BaseComprobante[], pagos: PagoBinance[], origen: OrigenPagos) {
+export function cruzar(
+  bases: BaseComprobante[],
+  pagos: PagoBinance[],
+  origen: OrigenPagos,
+  /** Clientes ya conocidos de cada pagador (`binance_pagadores`): cuentan como nombre parecido. */
+  clientesDe: (pagador: string) => string[] = () => [],
+) {
   const porId = new Map(pagos.map((p) => [p.id, p]));
   const usados = new Set<string>(origen === "api" ? bases.map((b) => b.orderId).filter((id) => porId.has(id)) : []);
   const margen = origen === "estado" ? MARGEN_ESTADO_MS : MARGEN_POR_HORA_MS;
@@ -629,7 +638,9 @@ export function cruzar(bases: BaseComprobante[], pagos: PagoBinance[], origen: O
     const estado =
       origen !== "estado" || otraZona
         ? "por_monto_hora"
-        : horaYMontoUnico || nombreParecido(base.cliente, pago.pagador)
+        : horaYMontoUnico ||
+            nombreParecido(base.cliente, pago.pagador) ||
+            clientesDe(pago.pagador).some((k) => nombreParecido(base.cliente, k))
           ? "conciliado"
           : "nombre_distinto";
     salida[i] = { ...base, fecha: base.fechaEstimada ? pago.fecha : base.fecha, estado, binance: pago };
@@ -764,7 +775,19 @@ export async function conciliacionSemana(
     }
   }
 
-  const { comprobantes, usados } = cruzar(bases, pagos, origen);
+  // Quien paga y de que cliente es: se usa al cruzar y se aprende de lo conciliado (solo entradas).
+  const clientesDe = lado === "entrada" ? await clientesDePagadores().catch(() => () => [] as string[]) : () => [] as string[];
+  const { comprobantes, usados } = cruzar(bases, pagos, origen, clientesDe);
+  if (lado === "entrada" && origen === "estado") {
+    const companyDe = new Map<number, number | null>(rows.map((r: any) => [r.id, r.company_id ?? null]));
+    await aprenderPagadores(
+      comprobantes
+        .filter((c) => c.binance && (c.estado === "conciliado" || c.estado === "manual"))
+        .map((c) => ({ pagador: c.binance!.pagador, cliente: c.cliente, companyId: companyDe.get(c.id) ?? null })),
+      "comprobante",
+    ).catch((e: any) => console.error("[binance] pagadores:", e?.message));
+  }
+  const conClientes = <T extends PagoBinance>(p: T): T => ({ ...p, clientes: clientesDe(p.pagador) });
   const enSemana = (p: PagoBinance) => {
     const t = Date.parse(p.fecha);
     return t >= rango.desde && t <= rango.hasta;
@@ -779,7 +802,7 @@ export async function conciliacionSemana(
           ),
         )
       : new Set<string>();
-  const sinComprobante = pagos.filter((p) => !usados.has(p.id) && !copias.has(p.id) && enSemana(p));
+  const sinComprobante = pagos.filter((p) => !usados.has(p.id) && !copias.has(p.id) && enSemana(p)).map(conClientes);
   const deLaSemana = pagos.filter((p) => enSemana(p) && !copias.has(p.id));
   const visibles = comprobantes.filter(deLaSede).map((c) => ({
     ...c,
@@ -792,7 +815,7 @@ export async function conciliacionSemana(
   const pagosSemana: PagoConComprobante[] = deLaSemana.map((p) => {
     const c = porPago.get(p.id);
     const comprobante = !c ? null : deLaSede(c) ? { estado: c.estado, cliente: c.cliente, orderId: c.orderId } : { otraSede: true as const };
-    return { ...p, comprobante };
+    return conClientes({ ...p, comprobante });
   });
   return { comprobantes: visibles, sinComprobante, pagos: pagosSemana, errorBinance: null, origen, movimientos };
 }

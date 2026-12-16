@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Aviso, BotonExcel, FilaVacia } from "@/components/administracion/comunes";
 import ConciliacionBinance, { imprimirComprobantes } from "@/components/administracion/ConciliacionBinance";
+import PagadoresBinance, { PagadorConClientes } from "@/components/administracion/PagadoresBinance";
 import type { Comprobante, PagoBinance, RegistroOdoo } from "@/lib/administracion/binance";
 import { ETIQUETA_ESTADO } from "@/lib/administracion/binanceEstados";
 import { Bitcoin, Printer, ChevronLeft, ChevronRight, Loader2, Search, Upload, ClipboardList, FileQuestion } from "lucide-react";
@@ -146,7 +147,7 @@ export default function BinanceCxCPage() {
     filtroOdoo === "todos" ? sinComprobante : sinComprobante.filter((p) => (filtroOdoo === "registrado" ? !!p.odoo : p.odoo === null));
   const pagosSin = textoSin
     ? porOdoo.filter((p) =>
-        [p.pagador, String(p.monto), cifra(p.monto), fechaHora(p.fecha), textoOdoo(p)].some((v) => v.toLowerCase().includes(textoSin)),
+        [p.pagador, ...(p.clientes || []), String(p.monto), cifra(p.monto), fechaHora(p.fecha), textoOdoo(p)].some((v) => v.toLowerCase().includes(textoSin)),
       )
     : porOdoo;
   const registradosSin = pagosSin.filter((p) => p.odoo).length;
@@ -377,11 +378,12 @@ export default function BinanceCxCPage() {
                 <input
                   value={buscarSin}
                   onChange={(e) => setBuscarSin(e.target.value)}
-                  placeholder="Buscar pagador, monto o pago de Odoo"
+                  placeholder="Buscar pagador, cliente, monto o pago de Odoo"
                   aria-label="Buscar pagos sin comprobante"
                   className="border rounded-lg pl-9 pr-3 py-2 text-sm bg-white w-full"
                 />
               </div>
+              <PagadoresBinance alCambiar={cargar} />
               <BotonExcel
                 archivo={`binance-sin-comprobante-${semana}`}
                 hojas={() => [
@@ -390,6 +392,7 @@ export default function BinanceCxCPage() {
                     filas: pagosSin.map((p) => ({
                       Fecha: fechaHora(p.fecha),
                       Pagador: p.pagador,
+                      "Cliente del pagador": (p.clientes || []).join(" · "),
                       Monto: p.monto,
                       Moneda: p.moneda,
                       Odoo: p.odoo === undefined ? "Sin dato" : p.odoo ? "Registrado" : "No registrado",
@@ -430,7 +433,9 @@ export default function BinanceCxCPage() {
                     {pagosSin.map((p) => (
                       <TableRow key={p.id}>
                         <TableCell className="whitespace-nowrap">{fechaHora(p.fecha)}</TableCell>
-                        <TableCell>{p.pagador || "—"}</TableCell>
+                        <TableCell>
+                          <PagadorConClientes pagador={p.pagador} clientes={p.clientes} />
+                        </TableCell>
                         <TableCell className="text-right whitespace-nowrap">{cifra(p.monto)}</TableCell>
                         <TableCell>{p.moneda}</TableCell>
                         <TableCell>
