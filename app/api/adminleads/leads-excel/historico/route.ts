@@ -42,11 +42,17 @@ export async function GET(request: NextRequest) {
         sede ? [sede] : [],
       ),
       query(
-        `SELECT COALESCE(NULLIF(campana_editada, ''), NULLIF(campana, ''), 'Sin campaña') AS campana,
+        // La campaña se calcula en una subconsulta y se agrupa por un nombre que
+        // no es columna: con "GROUP BY campana" MySQL agrupaba por la columna
+        // `campana` y no por la expresión, y con only_full_group_by (producción)
+        // rechazaba la consulta por `campana_editada` (dic-2026, 500 en la pestaña).
+        `SELECT nombre_campana AS campana,
                 DATE_FORMAT(MIN(fecha_interaccion), '%Y-%m-%d') AS desde,
                 DATE_FORMAT(MAX(fecha_interaccion), '%Y-%m-%d') AS hasta, ${campos}
-           FROM leads_historicos WHERE ${donde}
-          GROUP BY campana ORDER BY desde DESC`,
+           FROM (SELECT COALESCE(NULLIF(campana_editada, ''), NULLIF(campana, ''), 'Sin campaña') AS nombre_campana,
+                        fecha_interaccion, estatus, monto
+                   FROM leads_historicos WHERE ${donde}) h
+          GROUP BY nombre_campana ORDER BY desde DESC`,
         sede ? [sede] : [],
       ),
     ]);
