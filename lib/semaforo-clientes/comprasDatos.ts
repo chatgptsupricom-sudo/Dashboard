@@ -1,7 +1,7 @@
 import { cachear, catalogo, diaLocal, dominioVentas, hoyCaracas, idsPorCodigo, leerTodo } from "@/lib/compras/datosOdoo";
 import { query } from "@/lib/db";
 import { SIN_MARCA, claveMarca } from "@/lib/metas-marca/marcas";
-import { SQL_SIN_INTERCOMPANIA, desdeOdoo, normalizarRif, rangoSmartbit } from "@/lib/smartbit";
+import { SQL_SIN_INTERCOMPANIA, desdeOdoo, rangoSmartbit } from "@/lib/smartbit";
 import { resumirCompras, type InfoProducto, type Movimiento, type RespuestaCompras } from "./compras";
 import { datosDeSede } from "./datos";
 import { DIAS_HISTORIA, sumarDias, type ConfigSemaforo } from "./tipos";
@@ -10,7 +10,8 @@ import { DIAS_HISTORIA, sumarDias, type ConfigSemaforo } from "./tipos";
  * Compras por marca y producto de una parte de la cartera (reglas en
  * ./compras.ts). Cartera, RIF repetidos e intercompañía: los del Semáforo
  * (`datosDeSede`). Venta: `dominioVentas` de Compras desde el corte y Smartbit
- * antes (18 meses en total), empatado por RIF y por código de artículo; lo que
+ * antes (18 meses en total), con los clientes que ya empató el Semáforo
+ * (`codigosSmartbit`) y los productos por código de artículo; lo que
  * no está en el catálogo de Odoo sale con el nombre y la marca de Smartbit.
  */
 
@@ -71,33 +72,33 @@ async function infoOdoo(ids: Set<string>): Promise<Map<string, InfoProducto>> {
   return info;
 }
 
-const MAX_RIF_SQL = 1000;
+const MAX_CODIGOS_SQL = 1000;
 
-async function leerSmartbit(companyId: number, clientePorRif: Map<string, number>, desde: string, hoy: string) {
+async function leerSmartbit(companyId: number, clientePorCodigo: Map<string, number>, desde: string, hoy: string) {
   const movs: Movimiento[] = [];
   const info = new Map<string, InfoProducto>();
   const rango = rangoSmartbit(desde, hoy);
-  if (!rango || !clientePorRif.size) return { movs, info };
-  const rifs = [...clientePorRif.keys()];
-  const enSql = rifs.length <= MAX_RIF_SQL;
-  const RIF = "REGEXP_REPLACE(UPPER(codigo_cliente), '[^A-Z0-9]', '')";
+  if (!rango || !clientePorCodigo.size) return { movs, info };
+  const clientes = [...clientePorCodigo.keys()];
+  const enSql = clientes.length <= MAX_CODIGOS_SQL;
+  const CLIENTE = "REGEXP_REPLACE(UPPER(codigo_cliente), '[^A-Z0-9]', '')";
   const [{ rows }, codigos] = await Promise.all([
     query(
-      `SELECT ${RIF} AS rif, UPPER(TRIM(codigo_articulo)) AS codigo, fecha, MAX(articulo) AS articulo, MAX(marca) AS marca,
+      `SELECT ${CLIENTE} AS cod_cliente, UPPER(TRIM(codigo_articulo)) AS codigo, fecha, MAX(articulo) AS articulo, MAX(marca) AS marca,
               SUM(CASE WHEN venta >= 0 AND unidades > 0 THEN unidades ELSE 0 END) AS u_compra,
               SUM(CASE WHEN venta >= 0 AND unidades > 0 THEN venta ELSE 0 END) AS m_compra,
               SUM(CASE WHEN venta >= 0 AND unidades > 0 THEN 0 ELSE ABS(unidades) END) AS u_dev,
               SUM(CASE WHEN venta >= 0 AND unidades > 0 THEN 0 ELSE ABS(venta) END) AS m_dev
          FROM ventas_smartbit
         WHERE company_id = ? AND fecha BETWEEN ? AND ? AND codigo_cliente IS NOT NULL AND codigo_articulo IS NOT NULL
-          AND ${SQL_SIN_INTERCOMPANIA}${enSql ? ` AND ${RIF} IN (${rifs.map(() => "?").join(", ")})` : ""}
-        GROUP BY rif, codigo, fecha`,
-      [companyId, rango[0], rango[1], ...(enSql ? rifs : [])],
+          AND ${SQL_SIN_INTERCOMPANIA}${enSql ? ` AND ${CLIENTE} IN (${clientes.map(() => "?").join(", ")})` : ""}
+        GROUP BY cod_cliente, codigo, fecha`,
+      [companyId, rango[0], rango[1], ...(enSql ? clientes : [])],
     ),
     idsPorCodigo(),
   ]);
   for (const f of rows as any[]) {
-    const clienteId = clientePorRif.get(String(f.rif));
+    const clienteId = clientePorCodigo.get(String(f.cod_cliente));
     const codigo = String(f.codigo || "");
     if (!clienteId || !codigo) continue;
     // Smartbit escribe "CRG-051D/CF232A" donde Odoo tiene "CRG-051D-CF232A".
@@ -121,7 +122,7 @@ export async function comprasDe(
   soloVendedor?: number,
 ): Promise<RespuestaCompras | null> {
   const hoy = hoyCaracas();
-  const { contactos, alias } = await datosDeSede(companyId);
+  const { contactos, alias, codigosSmartbit, sinSmartbit: sedeSinSmartbit } = await datosDeSede(companyId);
   if ("clienteId" in alcance) {
     const c = contactos.get(alcance.clienteId);
     if (!c || (soloVendedor !== undefined && c.vendedorId !== soloVendedor)) return null;
@@ -132,15 +133,11 @@ export async function comprasDe(
   return cachear(`semaforo|compras|${companyId}|${hoy}|${JSON.stringify(alcance)}|${cfg.factorAmarillo}|${cfg.factorRojo}|${cfg.diasMinimos}|${cfg.minCompras}`, async () => {
     const desde = sumarDias(hoy, -DIAS_HISTORIA);
     const ids = [...alias].filter(([, cliente]) => entra(cliente)).map(([id]) => id);
-    const porRif = new Map<string, number>();
-    for (const c of contactos.values()) {
-      const rif = normalizarRif(c.rif);
-      if (entra(c.id) && rif.length >= 5 && !porRif.has(rif)) porRif.set(rif, c.id);
-    }
-    let sinSmartbit = false;
+    const porCodigo = new Map([...codigosSmartbit].filter(([, cliente]) => entra(cliente)));
+    let sinSmartbit = sedeSinSmartbit;
     const [odoo, smartbit] = await Promise.all([
       leerOdoo(companyId, ids, (id) => alias.get(id) ?? null, desde, hoy),
-      leerSmartbit(companyId, porRif, desde, hoy).catch((e: any) => {
+      leerSmartbit(companyId, porCodigo, desde, hoy).catch((e: any) => {
         sinSmartbit = true;
         console.error("[semaforo-clientes] compras, no se pudo leer ventas_smartbit:", e?.message);
         return { movs: [] as Movimiento[], info: new Map<string, InfoProducto>() };

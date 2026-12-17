@@ -3,6 +3,7 @@ import { cachear, diaLocal, dominioVentas, hoyCaracas, leerTodo } from "@/lib/co
 import { partnersIntercompania } from "@/lib/intercompania";
 import { callOdooRPCEstricto } from "@/lib/odoo";
 import { SQL_SIN_INTERCOMPANIA, desdeOdoo, normalizarRif, rangoSmartbit } from "@/lib/smartbit";
+import { clientesPorCodigo } from "./empateNombres";
 import {
   CONFIG_INICIAL,
   DIAS_HISTORIA,
@@ -23,7 +24,8 @@ import {
  *   vendedor es el asignado en Odoo (`user_id`). Un cliente de otra sede (o
  *   sin sede) que compró en esta también entra, con su vendedor.
  * - Compras = Odoo desde el corte (`dominioVentas`, por día y tipo de
- *   documento) + Smartbit antes del corte, empatado por RIF.
+ *   documento) + Smartbit antes del corte, empatado por RIF (en Panamá por
+ *   nombre, ./empateNombres.ts: allá el código es un número interno).
  * - Último contacto comercial, lo más reciente de: una cotización o pedido
  *   de venta (cualquier estado), una nota, correo o actividad hecha en el
  *   contacto en Odoo, y una visita realizada del panel (`weekly_visits`, por
@@ -169,6 +171,8 @@ interface DatosSede {
   contacto: Map<number, { dia: string; origen: string }>;
   /** Cada contacto de Odoo (hijos y RIF repetidos incluidos) → su cliente en `contactos`. */
   alias: Map<number, number>;
+  /** `codigo_cliente` de Smartbit (solo letras y números) → su cliente en `contactos`. */
+  codigosSmartbit: Map<string, number>;
   sinSmartbit: boolean;
 }
 
@@ -269,32 +273,35 @@ async function leerSede(companyId: number, hoy: string): Promise<DatosSede> {
     else sumar(id, dia, -monto, true);
   }
 
-  // Smartbit antes del corte, por RIF.
+  // Smartbit antes del corte, por RIF o, si el código no lo es, por nombre.
   let sinSmartbit = false;
+  let codigosSmartbit = new Map<string, number>();
   const rango = rangoSmartbit(inicio, hoy);
   if (rango) {
-    const porRif = new Map<string, number>();
-    for (const c of contactos.values()) {
-      const rif = normalizarRif(c.rif);
-      if (rif.length >= 5 && !porRif.has(rif)) porRif.set(rif, c.id);
-    }
     try {
       const { rows } = await query(
-        `SELECT REGEXP_REPLACE(UPPER(codigo_cliente), '[^A-Z0-9]', '') AS rif, fecha,
+        `SELECT REGEXP_REPLACE(UPPER(codigo_cliente), '[^A-Z0-9]', '') AS codigo, cliente, fecha,
                 SUM(CASE WHEN venta > 0 THEN venta ELSE 0 END) AS compra,
                 SUM(CASE WHEN venta < 0 THEN -venta ELSE 0 END) AS devolucion
            FROM ventas_smartbit
           WHERE company_id = ? AND fecha BETWEEN ? AND ? AND codigo_cliente IS NOT NULL
             AND ${SQL_SIN_INTERCOMPANIA}
-          GROUP BY rif, fecha`,
+          GROUP BY codigo, cliente, fecha`,
         [companyId, rango[0], rango[1]],
       );
-      for (const f of rows as any[]) {
-        const id = porRif.get(String(f.rif));
+      const filas = (rows as any[]).map((f) => ({
+        codigo: String(f.codigo || ""),
+        nombre: String(f.cliente || ""),
+        dia: f.fecha instanceof Date ? diaLocal(f.fecha) : String(f.fecha).slice(0, 10),
+        compra: Number(f.compra) || 0,
+        devolucion: Number(f.devolucion) || 0,
+      }));
+      codigosSmartbit = clientesPorCodigo([...contactos.values()], filas);
+      for (const f of filas) {
+        const id = codigosSmartbit.get(f.codigo);
         if (!id) continue;
-        const dia = f.fecha instanceof Date ? diaLocal(f.fecha) : String(f.fecha).slice(0, 10);
-        if (Number(f.compra) > 0) sumar(id, dia, Number(f.compra), false);
-        if (Number(f.devolucion) > 0) sumar(id, dia, Number(f.devolucion), true);
+        if (f.compra > 0) sumar(id, f.dia, f.compra, false);
+        if (f.devolucion > 0) sumar(id, f.dia, f.devolucion, true);
       }
     } catch (e: any) {
       sinSmartbit = true;
@@ -363,6 +370,7 @@ async function leerSede(companyId: number, hoy: string): Promise<DatosSede> {
     alias,
     compras: new Map([...compras].map(([id, dias]) => [id, [...dias.values()]])),
     contacto,
+    codigosSmartbit,
     sinSmartbit,
   };
 }

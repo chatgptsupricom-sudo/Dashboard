@@ -701,7 +701,7 @@ function Reglas({ config, editable, alGuardar }: { config: ConfigSemaforo; edita
           </p>
           <p>
             <b>Venta</b>: facturas y recibos de Odoo en USD sin IVA, notas de crédito restando, sin servicios ni empresas
-            del grupo; antes de abril de 2026, Smartbit por RIF. <b>Último contacto</b>: la cotización o pedido más reciente,
+            del grupo; antes de abril de 2026, Smartbit por RIF (en Panamá, por nombre del cliente). <b>Último contacto</b>: la cotización o pedido más reciente,
             una nota, correo o actividad en el contacto de Odoo, o una visita del vendedor anotada en el panel.
           </p>
         </CardContent>
