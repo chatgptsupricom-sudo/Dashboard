@@ -25,6 +25,7 @@ import {
   type Opcion,
 } from "@/components/ventas/MetodoRetiroCampos";
 import { VerAutorizacion } from "@/components/ventas/AutorizacionTransporte";
+import { EVENTO_METODO_GUARDADO } from "@/components/ventas/AvisoMetodoRetiro";
 import {
   AlertTriangle,
   Building2,
@@ -74,7 +75,7 @@ type Pedido = {
 /** Los pedidos pendientes de un cliente. */
 type Cliente = { clave: string; nombre: string; pedidos: Pedido[] };
 
-type Estado = "todos" | "pendientes" | "con_metodo" | "en_despacho";
+type Estado = "todos" | "facturados_sin" | "pendientes" | "con_metodo" | "en_despacho";
 type Facturacion = "todas" | "facturados" | "sin_facturar";
 type Orden = "antiguos" | "recientes" | "monto";
 
@@ -87,7 +88,10 @@ function fecha(v: string | null) {
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("es-VE", { day: "2-digit", month: "short" });
 }
 
-function estadoDe(p: Pedido): Exclude<Estado, "todos"> {
+/** Ya facturado y sin método: Almacén lo está esperando. Es parte de "pendientes". */
+const urgente = (p: Pedido) => !p.metodo && !p.en_despacho && p.facturas.length > 0;
+
+function estadoDe(p: Pedido): Exclude<Estado, "todos" | "facturados_sin"> {
   if (p.en_despacho) return "en_despacho";
   return p.metodo ? "con_metodo" : "pendientes";
 }
@@ -107,7 +111,9 @@ const firmaMetodo = (m: FilaMetodo | null) => (m ? `${m.metodo}|${m.ruta_id ?? "
  * método de una vez. Muchas veces se factura por separado lo que sale en un
  * solo viaje; guardados juntos, la ruta gratis se decide con la suma.
  *
- * El Asistente de Ventas ve los de todos los vendedores y lo carga por ellos.
+ * El Asistente de Ventas ve los de todos los vendedores y lo carga por ellos;
+ * la Gerencia de Ventas los ve sin cambiar nada. Si hay pedidos facturados sin
+ * método, la pantalla abre en esos (ticket #11).
  * Almacén no registra el egreso de un pedido sin método.
  */
 export function MetodoRetiro() {
@@ -116,6 +122,7 @@ export function MetodoRetiro() {
   const [rutas, setRutas] = useState<Opcion[]>([]);
   const [agencias, setAgencias] = useState<Opcion[]>([]);
   const [porVendedor, setPorVendedor] = useState(false);
+  const [soloLectura, setSoloLectura] = useState(false);
   const [loading, setLoading] = useState(true);
   const [recargando, setRecargando] = useState(false);
   const [error, setError] = useState("");
@@ -148,6 +155,8 @@ export function MetodoRetiro() {
         setRutas(j.rutas || []);
         setAgencias(j.agencias || []);
         setPorVendedor(!!j.puedeElegirVendedor);
+        setSoloLectura(!!j.soloLectura);
+        if (inicial && (j.pedidos || []).some(urgente)) setEstado("facturados_sin");
         setSeleccion({});
         setBorradores({});
       } catch (e: any) {
@@ -198,15 +207,18 @@ export function MetodoRetiro() {
   }, [delVendedor, busqueda, filtroMetodo, facturacion]);
 
   const conteo = useMemo(() => {
-    const c = { todos: base.length, pendientes: 0, con_metodo: 0, en_despacho: 0 };
-    for (const p of base) c[estadoDe(p)]++;
+    const c = { todos: base.length, facturados_sin: 0, pendientes: 0, con_metodo: 0, en_despacho: 0 };
+    for (const p of base) {
+      c[estadoDe(p)]++;
+      if (urgente(p)) c.facturados_sin++;
+    }
     return c;
   }, [base]);
 
   // Los clientes con algún pedido que pasa los filtros. Adentro se ven todos
   // sus pedidos (del vendedor elegido), para poder juntarlos.
   const clientes = useMemo(() => {
-    const pasan = new Set(base.filter((p) => estado === "todos" || estadoDe(p) === estado).map((p) => p.sale_id));
+    const pasan = new Set(base.filter((p) => estado === "todos" || (estado === "facturados_sin" ? urgente(p) : estadoDe(p) === estado)).map((p) => p.sale_id));
     const porClave = new Map<string, Cliente>();
     for (const p of delVendedor) {
       const clave = claveCliente(p);
@@ -247,7 +259,7 @@ export function MetodoRetiro() {
 
   // Elegidos de entrada: los que todavía no tienen método.
   const elegidos = (c: Cliente): number[] =>
-    seleccion[c.clave] ?? c.pedidos.filter((p) => !p.metodo && !p.en_despacho).map((p) => p.sale_id);
+    soloLectura ? [] : seleccion[c.clave] ?? c.pedidos.filter((p) => !p.metodo && !p.en_despacho).map((p) => p.sale_id);
 
   // El formulario parte del método que ya tienen los elegidos, si es el mismo.
   const borrador = (c: Cliente): Borrador => {
@@ -307,6 +319,7 @@ export function MetodoRetiro() {
       setPedidos((prev) => prev.map((x) => (nuevos.has(x.sale_id) ? { ...x, metodo: nuevos.get(x.sale_id)! } : x)));
       cancelar(c);
       setGuardados((prev) => ({ ...prev, [c.clave]: true }));
+      window.dispatchEvent(new Event(EVENTO_METODO_GUARDADO));
       if (tocaOtros) void cargarSilencioso();
     } catch (e: any) {
       setErrores((prev) => ({ ...prev, [c.clave]: e?.message || t("error_guardar") }));
@@ -326,6 +339,7 @@ export function MetodoRetiro() {
   };
 
   const tarjetas: { id: Estado; icono: any; color: string; activo: string }[] = [
+    { id: "facturados_sin", icono: FileText, color: "text-red-600 bg-red-100", activo: "ring-red-400 border-red-300 bg-red-50/60" },
     { id: "pendientes", icono: AlertTriangle, color: "text-amber-600 bg-amber-100", activo: "ring-amber-400 border-amber-300 bg-amber-50/60" },
     { id: "con_metodo", icono: CheckCircle2, color: "text-violet-600 bg-violet-100", activo: "ring-violet-400 border-violet-300 bg-violet-50/60" },
     { id: "en_despacho", icono: Lock, color: "text-sky-600 bg-sky-100", activo: "ring-sky-400 border-sky-300 bg-sky-50/60" },
@@ -342,7 +356,7 @@ export function MetodoRetiro() {
           </div>
           <div className="min-w-0">
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900 leading-tight">{t("titulo")}</h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">{t(porVendedor ? "desc_asistente" : "desc_vendedor")}</p>
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">{t(soloLectura ? "desc_gerencia" : porVendedor ? "desc_asistente" : "desc_vendedor")}</p>
           </div>
         </div>
         <Button
@@ -359,7 +373,7 @@ export function MetodoRetiro() {
       </div>
 
       {/* Resumen: cada tarjeta filtra por estado (cuenta pedidos) */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-3">
         {tarjetas.map(({ id, icono: Icono, color, activo }) => (
           <button
             key={id}
@@ -367,6 +381,8 @@ export function MetodoRetiro() {
             onClick={() => setEstado(id)}
             aria-pressed={estado === id}
             className={`text-left rounded-2xl border bg-white p-3 sm:p-4 shadow-sm transition-all hover:shadow-md ${
+              id === "facturados_sin" ? "col-span-2 lg:col-span-1 " : ""
+            }${
               estado === id ? `ring-2 ${activo}` : "border-slate-200"
             }`}
           >
@@ -492,7 +508,7 @@ export function MetodoRetiro() {
       ) : clientes.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white py-12 sm:py-16 px-4 text-center">
           <div className="mx-auto mb-3 w-12 h-12 rounded-full bg-slate-100 flex items-center justify-center">
-            {estado === "pendientes" && !hayFiltros && pedidos.length ? (
+            {(estado === "pendientes" || estado === "facturados_sin") && !hayFiltros && pedidos.length ? (
               <CheckCircle2 className="w-6 h-6 text-emerald-500" />
             ) : (
               <Inbox className="w-6 h-6 text-slate-400" />
@@ -501,8 +517,8 @@ export function MetodoRetiro() {
           <p className="text-sm text-slate-600">
             {hayFiltros
               ? t("sin_resultados")
-              : estado === "pendientes" && pedidos.length
-                ? t("todo_listo")
+              : (estado === "pendientes" || estado === "facturados_sin") && pedidos.length
+                ? t(estado === "pendientes" ? "todo_listo" : "facturados_listos")
                 : pedidos.length
                   ? t("sin_resultados")
                   : t("sin_pedidos")}
@@ -527,7 +543,7 @@ export function MetodoRetiro() {
             const rutasC = rutas.filter((r) => esDeLaSede(r.cids, companyId));
             const agenciasC = agencias.filter((a) => esDeLaSede(a.cids, companyId));
             const vendedoresC = [...new Set(c.pedidos.map((p) => p.vendedor).filter(Boolean))];
-            const franja = sinMetodo ? "before:bg-amber-400" : c.pedidos.every((p) => p.en_despacho) ? "before:bg-sky-400" : "before:bg-violet-500";
+            const franja = c.pedidos.some(urgente) ? "before:bg-red-500" : sinMetodo ? "before:bg-amber-400" : c.pedidos.every((p) => p.en_despacho) ? "before:bg-sky-400" : "before:bg-violet-500";
             return (
               <section
                 key={c.clave}
@@ -551,7 +567,7 @@ export function MetodoRetiro() {
                       )}
                     </div>
                   </div>
-                  {libres.length > 1 && (
+                  {!soloLectura && libres.length > 1 && (
                     <button
                       type="button"
                       onClick={() => elegirTodos(c, !todosElegidos)}
@@ -570,21 +586,29 @@ export function MetodoRetiro() {
                     const Icono = p.metodo ? ICONO_METODO[p.metodo.metodo] : null;
                     return (
                       <li key={p.sale_id} className={`px-3 pl-4 sm:px-5 sm:pl-6 py-3 ${marcado ? "bg-violet-50/50" : ""}`}>
-                        <label className={`flex items-start gap-3 ${p.en_despacho ? "cursor-not-allowed" : "cursor-pointer"}`}>
-                          <input
+                        <label className={`flex items-start gap-3 ${soloLectura ? "" : p.en_despacho ? "cursor-not-allowed" : "cursor-pointer"}`}>
+                          {!soloLectura && <input
                             type="checkbox"
                             checked={marcado}
                             disabled={p.en_despacho}
                             onChange={(e) => elegir(c, p.sale_id, e.target.checked)}
                             className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 accent-violet-600"
                             aria-label={t("elegir_pedido", { pedido: p.pedido })}
-                          />
+                          />}
                           <div className="min-w-0 flex-1 flex flex-col sm:flex-row sm:items-start justify-between gap-2">
                             <div className="min-w-0 space-y-1">
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <span className="text-sm font-bold text-slate-900">{p.pedido}</span>
                                 {est === "pendientes" && (
-                                  <Badge className="bg-amber-100 text-amber-800 border border-amber-200 hover:bg-amber-100">{t("sin_metodo")}</Badge>
+                                  <Badge
+                                    className={
+                                      urgente(p)
+                                        ? "bg-red-100 text-red-800 border border-red-200 hover:bg-red-100"
+                                        : "bg-amber-100 text-amber-800 border border-amber-200 hover:bg-amber-100"
+                                    }
+                                  >
+                                    {t(urgente(p) ? "facturado_sin" : "sin_metodo")}
+                                  </Badge>
                                 )}
                                 {est === "en_despacho" && (
                                   <Badge className="bg-sky-100 text-sky-800 border border-sky-200 hover:bg-sky-100">

@@ -4368,6 +4368,14 @@
     "sin_fecha_nota": "Purchasing hasn't entered the estimated arrival date yet."
   },
   "metodoRetiro": {
+    "kpi_facturados_sin": "Invoiced, no method",
+    "facturado_sin": "Invoiced, no method",
+    "facturados_listos": "Everything invoiced has its pickup method.",
+    "desc_gerencia": "Your branch's orders waiting to leave, by customer. In red, those already invoiced and still without a method: the Warehouse cannot dispatch them. The seller or the Sales Assistant sets the method.",
+    "aviso_facturados": "{n, plural, one {# invoiced order has no pickup method.} other {# invoiced orders have no pickup method.}}",
+    "aviso_facturados_texto": "The Warehouse cannot dispatch until you say how the customer receives it:",
+    "aviso_y_mas": "and {n} more",
+    "aviso_boton": "Set method",
     "cambiar_titulo": "Change pickup method",
     "cambiar_desc_almacen": "Use it when the customer changed how they receive the order. The change is recorded under your name on the dispatch and the seller sees it in their section.",
     "recargar": "Refresh",

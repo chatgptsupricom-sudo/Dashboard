@@ -4358,6 +4358,14 @@
     "sin_fecha_nota": "Compras todavía no cargó la fecha estimada de llegada."
   },
   "metodoRetiro": {
+    "kpi_facturados_sin": "Facturados sin método",
+    "facturado_sin": "Facturado sin método",
+    "facturados_listos": "Todo lo facturado tiene su método de retiro.",
+    "desc_gerencia": "Pedidos de tu sede por salir, por cliente. En rojo, los que ya se facturaron y siguen sin método: Almacén no los puede despachar. El método lo carga el vendedor o el Asistente de Ventas.",
+    "aviso_facturados": "{n, plural, one {# pedido facturado sin método de retiro.} other {# pedidos facturados sin método de retiro.}}",
+    "aviso_facturados_texto": "Almacén no puede despachar hasta que indiques cómo lo recibe el cliente:",
+    "aviso_y_mas": "y {n} más",
+    "aviso_boton": "Indicar método",
     "cambiar_titulo": "Cambiar método de retiro",
     "cambiar_desc_almacen": "Úsalo cuando el cliente cambió cómo recibe el pedido. El cambio queda a tu nombre en el egreso y el vendedor lo ve en su sección.",
     "recargar": "Actualizar",

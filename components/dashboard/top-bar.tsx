@@ -3,6 +3,7 @@
 import { LanguageSwitcher } from "@/components/auth/language-switcher";
 import { AvisoPorLlegar } from "@/components/vendedores/rma/AvisoPorLlegar";
 import { AvisoPlanSemana } from "@/components/visitas/AvisoPlanSemana";
+import { AvisoMetodoRetiro } from "@/components/ventas/AvisoMetodoRetiro";
 import { BotonModoDemo } from "@/components/demo/ModoDemo";
 import { CampanaTickets } from "@/components/tickets/CampanaTickets";
 import { useAuthStore } from "@/lib/stores/auth.store";
@@ -83,6 +84,8 @@ export function TopBar({ onToggleSidebar }: TopBarProps) {
     </div>
     {/* Vendedor sin plan de visitas de la semana (lib/visitas/planObligatorio). */}
     <AvisoPlanSemana />
+    {/* Pedidos facturados sin método de retiro: vendedor y Asistente de Ventas. */}
+    <AvisoMetodoRetiro />
     </>
   );
 }
