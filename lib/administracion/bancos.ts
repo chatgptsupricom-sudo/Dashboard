@@ -173,6 +173,19 @@ async function ensureTablas() {
       INDEX (journal_id)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
   `);
+  // Pares de movimientos que se anulan entre si (una salida que el banco devolvio): quedan conciliados en el panel
+  // sin crear nada en Odoo, porque no hay cuenta contra la cual llevarlos. Una fila por movimiento.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS banco_anulados (
+      huella CHAR(64) PRIMARY KEY,
+      journal_id INT NOT NULL,
+      pareja CHAR(64) NOT NULL,
+      motivo VARCHAR(255) NOT NULL DEFAULT '',
+      aprobado_por VARCHAR(190) NOT NULL DEFAULT '',
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      INDEX (journal_id)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+  `);
   // Lineas viejas de Odoo que se deshicieron y borraron desde el panel para rehacerlas (registro).
   await db.execute(`
     CREATE TABLE IF NOT EXISTS banco_deshechos (
@@ -1621,6 +1634,84 @@ async function lineasLigadas(journalId: number): Promise<Set<number>> {
   return new Set(rows.map((r: any) => Number(r.st_line_id)));
 }
 
+export type Anulado = { pareja: { id: string; fecha: string; monto: number; referencia: string }; motivo: string; por: string; el: string };
+
+/** Movimientos anulados entre si en la cuenta, con su pareja. Si la pareja ya no esta (se quito su archivo), no cuenta. */
+async function anuladosDeCuenta(journalId: number): Promise<Map<string, Anulado>> {
+  const { rows } = await query(
+    `SELECT a.huella, a.pareja, a.motivo, a.aprobado_por, a.created_at,
+            DATE_FORMAT(p.fecha, '%Y-%m-%d') AS fecha, p.monto, p.referencia
+       FROM banco_anulados a
+       JOIN banco_movimientos p ON p.id = (SELECT MIN(id) FROM banco_movimientos WHERE journal_id = a.journal_id AND huella = a.pareja)
+      WHERE a.journal_id = ?`,
+    [journalId],
+  );
+  return new Map(
+    rows.map((r: any) => [
+      String(r.huella),
+      {
+        pareja: { id: String(r.pareja), fecha: String(r.fecha), monto: Number(r.monto), referencia: String(r.referencia || "") },
+        motivo: String(r.motivo || ""),
+        por: String(r.aprobado_por || ""),
+        el: new Date(r.created_at).toISOString(),
+      },
+    ]),
+  );
+}
+
+/**
+ * Anula entre si dos movimientos del estado de cuenta que se cancelan (una transferencia que el banco devolvio:
+ * sale y vuelve a entrar el mismo monto). Quedan conciliados en el panel y no se crea nada en Odoo: el saldo del
+ * banco no cambia y en Odoo no hay cuenta contra la cual llevarlos (lo decidio el contador, dic-2026).
+ */
+export async function anularEntreSi(cuenta: CuentaBanco, huellas: [string, string], motivo: string, email: string): Promise<{ error: string } | { ok: true }> {
+  await ensureTablas();
+  if (huellas[0] === huellas[1]) return { error: "Elige dos movimientos distintos" };
+  const { rows } = await query(
+    `SELECT huella, DATE_FORMAT(MIN(fecha), '%Y-%m-%d') AS fecha, MIN(monto) AS monto
+       FROM banco_movimientos WHERE journal_id = ? AND huella IN (?, ?) GROUP BY huella`,
+    [cuenta.id, huellas[0], huellas[1]],
+  );
+  if (rows.length !== 2) return { error: "Alguno de los dos movimientos ya no está en el estado de cuenta" };
+  const [a, b] = rows as any[];
+  if (Math.round((Number(a.monto) + Number(b.monto)) * 100) !== 0) return { error: "Solo se anulan dos movimientos del mismo monto, uno que sale y otro que entra" };
+  for (const r of rows as any[]) {
+    const cerrado = await errorMesCerrado(cuenta.id, r.fecha);
+    if (cerrado) return { error: cerrado };
+  }
+  const usados = await query(
+    `SELECT huella FROM banco_conciliaciones WHERE journal_id = ? AND huella IN (?, ?)
+     UNION SELECT huella FROM banco_amarres WHERE journal_id = ? AND huella IN (?, ?)
+     UNION SELECT huella FROM banco_anulados WHERE journal_id = ? AND huella IN (?, ?)`,
+    [cuenta.id, ...huellas, cuenta.id, ...huellas, cuenta.id, ...huellas],
+  );
+  if (usados.rows.length) return { error: "Alguno de los dos ya está conciliado, amarrado a un cobro/pago o anulado" };
+  const texto = motivo.trim().slice(0, 255);
+  await query(
+    "INSERT INTO banco_anulados (huella, journal_id, pareja, motivo, aprobado_por) VALUES (?,?,?,?,?), (?,?,?,?,?)",
+    [huellas[0], cuenta.id, huellas[1], texto, email, huellas[1], cuenta.id, huellas[0], texto, email],
+  );
+  return { ok: true };
+}
+
+/** Deshace la anulacion de un movimiento y de su pareja: los dos vuelven a quedar por conciliar. */
+export async function deshacerAnulacion(cuenta: CuentaBanco, huella: string): Promise<{ error: string } | { ok: true }> {
+  await ensureTablas();
+  const { rows } = await query(
+    `SELECT a.huella, DATE_FORMAT(MIN(m.fecha), '%Y-%m-%d') AS fecha
+       FROM banco_anulados a LEFT JOIN banco_movimientos m ON m.journal_id = a.journal_id AND m.huella = a.huella
+      WHERE a.journal_id = ? AND (a.huella = ? OR a.pareja = ?) GROUP BY a.huella`,
+    [cuenta.id, huella, huella],
+  );
+  if (!rows.length) return { error: "Ese movimiento no está anulado" };
+  for (const r of rows as any[]) {
+    const cerrado = r.fecha ? await errorMesCerrado(cuenta.id, r.fecha) : null;
+    if (cerrado) return { error: cerrado };
+  }
+  await query("DELETE FROM banco_anulados WHERE journal_id = ? AND (huella = ? OR pareja = ?)", [cuenta.id, huella, huella]);
+  return { ok: true };
+}
+
 /** Diarios de banco y caja de la sede, menos el de la cuenta: la otra pata de una transferencia interna. */
 export async function otrasCuentasDeLaSede(cuenta: CuentaBanco): Promise<{ id: number; nombre: string; moneda: string }[]> {
   const diarios =
@@ -1651,6 +1742,8 @@ export async function conciliarEnOdoo(
   if (!mov) return { error: "Ese movimiento ya no está en el estado de cuenta" };
   const cerrado = await errorMesCerrado(cuenta.id, mov.fecha);
   if (cerrado) return { error: cerrado };
+  const anulado = await query("SELECT 1 FROM banco_anulados WHERE journal_id = ? AND huella = ? LIMIT 1", [cuenta.id, huellaMov]);
+  if (anulado.rows.length) return { error: "Ese movimiento está anulado con otro en el panel: deshaz la anulación antes de aprobarlo" };
   const monto = Number(mov.monto);
   if (esBancaribe(cuenta) && montoPorNotaBancaribe(mov.descripcion, monto) !== monto) {
     return { error: "El signo del monto no coincide con la nota de Bancaribe. Corrige el extracto cargado antes de aprobar este movimiento." };
@@ -2503,9 +2596,10 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
     pagosOdoo(cuenta, sumarDias(inicio, -DIAS_CRUCE_EXACTO), sumarDias(fin, DIAS_CRUCE_EXACTO)),
     query("SELECT huella, st_line_id, detalle, aprobado_por, created_at FROM banco_conciliaciones WHERE journal_id = ?", [cuenta.id]),
   ]);
+  const anulados = await anuladosDeCuenta(cuenta.id);
   // Solo las lineas que siguen publicadas en Odoo (alguien pudo romper la conciliacion y borrarla o cancelarla alla).
-  // El mismo movimiento en dos estados de cuenta que se solapan va una vez: queda el ya conciliado o amarrado.
-  const tomadas = new Set<string>([...concs.rows, ...amarres.rows].map((r: any) => String(r.huella)));
+  // El mismo movimiento en dos estados de cuenta que se solapan va una vez: queda el ya conciliado, amarrado o anulado.
+  const tomadas = new Set<string>([...[...concs.rows, ...amarres.rows].map((r: any) => String(r.huella)), ...anulados.keys()]);
   const filasMov: any[] = sinCopiasEntreArchivos(movs.rows as any[], (r) => tomadas.has(r.huella));
   const enSemanaHuellas = new Set(filasMov.map((r: any) => r.huella));
   const filasConc = concs.rows.filter((r: any) => enSemanaHuellas.has(r.huella));
@@ -2684,19 +2778,29 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
     cruce.movimientos
       .filter((m) => enSemana(m.fecha))
       .map((m) => (m.pago && deOtro.has(m.pago.id) && !conciliadoEnOdoo.has(m.id) ? { ...m, pago: null, otrosPagos: [] } : m))
+      // Anulado con otro movimiento: no toma ningun cobro/pago de Odoo.
+      .map((m) => (anulados.has(m.id) ? { ...m, pago: null, otrosPagos: [] } : m))
       .map(async (m) => ({
         ...m,
         referencia: m.referenciaCompleta || m.referencia,
         odoo: conciliadoEnOdoo.get(m.id) ?? null,
+        /** Se anulo con otro movimiento del estado de cuenta (salida que el banco devolvio): no va a Odoo. */
+        anulado: anulados.get(m.id) ?? null,
         redondeos: redondeos.get(m.id) ?? [],
         /** Cuenta que se propone si no tiene cobro/pago (comision, IGTF). */
-        sugerida: m.pago ? null : await sugeridaPara(cuenta, m).catch(() => null),
+        sugerida: m.pago || anulados.has(m.id) ? null : await sugeridaPara(cuenta, m).catch(() => null),
       })),
   );
-  const pagosTomados = new Set(cruce.movimientos.flatMap((m) => [m.pago, ...m.otrosPagos]).filter((p) => p).map((p) => p!.id));
+  const pagosTomados = new Set(
+    cruce.movimientos
+      .filter((m) => !anulados.has(m.id))
+      .flatMap((m) => [m.pago, ...m.otrosPagos])
+      .filter((p) => p)
+      .map((p) => p!.id),
+  );
   for (const id of cruce.pagosConfirmadosApi) pagosTomados.add(id);
   // Para que «no esta en Odoo» y «en Odoo y no en el banco» digan por que (ver bancosCruce).
-  const parejas = parejasDevueltas(deLaSemana.filter((m) => !m.pago && !m.odoo));
+  const parejas = parejasDevueltas(deLaSemana.filter((m) => !m.pago && !m.odoo && !m.anulado));
   const sinMovimiento = cruce.pagosSinMovimiento.filter((p) => enSemana(p.fecha) && !p.conciliado);
   const duplicados = posiblesDuplicados(
     sinMovimiento,
@@ -3255,7 +3359,7 @@ export async function resumenConciliaciones(cuentas: CuentaBanco[], refrescar = 
     try {
       const [conc, cuadre] = await Promise.all([conciliacionPeriodo(c, `${m}-01`, finDeMes(m)), cuadreMes(c, m)]);
       // Lo mismo que cuenta la pestaña Conciliar como conciliado (`yaConciliado`).
-      const conciliados = conc.movimientos.filter((x) => !!x.odoo || !!x.pago?.conciliado).length;
+      const conciliados = conc.movimientos.filter((x) => !!x.odoo || !!x.anulado || !!x.pago?.conciliado).length;
       const saldoBanco = cuadre.estado?.final ?? null;
       const diferencia = saldoBanco === null ? null : Math.round((saldoBanco - cuadre.saldoLibros) * 100) / 100;
       const faltan: string[] = [];

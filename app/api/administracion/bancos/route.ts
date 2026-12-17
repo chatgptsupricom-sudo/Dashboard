@@ -20,6 +20,8 @@ import {
   cuentasBancarias,
   cuentasContables,
   deshacerLineaVieja,
+  anularEntreSi,
+  deshacerAnulacion,
   lineasViejasOdoo,
   esExcel,
   guardarComprobante,
@@ -219,6 +221,9 @@ export async function POST(request: NextRequest) {
 //                               otra_cuenta (y tasa si es de otra moneda) registra la transferencia interna en Odoo
 //        sin_conciliar: true    la linea queda en Odoo para conciliarla alla
 //        pagos + ajustar_monto: true  antes corrige en Odoo el monto del unico elegido al del banco (hasta 1 %)
+//   {cuenta, anular: [huella, huella], motivo?} — dos movimientos que se cancelan (salida devuelta por el banco):
+//        quedan conciliados en el panel sin crear nada en Odoo
+//   {cuenta, desanular: huella}            — deshace esa anulacion (los dos)
 export async function PATCH(request: NextRequest) {
   const auth = await requireRoles(request, ROLES_BANCOS);
   if (auth.error) return auth.error;
@@ -299,6 +304,18 @@ export async function PATCH(request: NextRequest) {
       const pista = /d[ií]as pasados/i.test(msg) ? " (el usuario de Odoo que concilia tiene bloqueado modificar días pasados)" : "";
       return NextResponse.json({ error: `Odoo no lo aceptó: ${msg.slice(0, 300)}${pista}` }, { status: ERROR_ODOO });
     }
+  }
+  if (b?.anular !== undefined || b?.desanular !== undefined) {
+    const r =
+      b?.anular !== undefined
+        ? Array.isArray(b.anular) && b.anular.length === 2 && b.anular.every((h: unknown) => HUELLA.test(String(h)))
+          ? await anularEntreSi(cuenta, [String(b.anular[0]), String(b.anular[1])], String(b?.motivo || ""), String(auth.payload?.email || ""))
+          : { error: "Elige los dos movimientos que se anulan" }
+        : HUELLA.test(String(b.desanular))
+          ? await deshacerAnulacion(cuenta, String(b.desanular))
+          : { error: "Movimiento inválido" };
+    if ("error" in r) return NextResponse.json({ error: r.error }, { status: 409 });
+    return NextResponse.json({ success: true });
   }
   if (b?.conciliar !== undefined) {
     if (!HUELLA.test(String(b.conciliar))) return NextResponse.json({ error: "Movimiento inválido" }, { status: 400 });
