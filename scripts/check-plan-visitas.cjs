@@ -31,7 +31,7 @@ e = estadoSemana("2027-01-04", new Set(["2027-01-04"]), "2027-01-04 12:00");
 assert.deepStrictEqual([e.plazo, e.vencido], ["2027-01-05", false]);
 
 // Antes de la primera semana obligatoria y semana sin días hábiles: no exige plan
-assert.strictEqual(estadoSemana("2026-12-14", sin, "2026-12-18 12:00").obligatoria, false);
+assert.strictEqual(estadoSemana("2026-12-28", sin, "2026-12-30 12:00").obligatoria, false);
 const todos = new Set(["2027-01-04", "2027-01-05", "2027-01-06", "2027-01-07", "2027-01-08"]);
 e = estadoSemana("2027-01-04", todos, "2027-01-08 12:00");
 assert.deepStrictEqual([e.obligatoria, e.plazo, e.vencido, e.meta], [false, null, false, 0]);
