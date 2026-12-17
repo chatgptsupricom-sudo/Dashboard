@@ -87,7 +87,7 @@ export const MANUAL_VENDEDOR: Semilla = {
         "Cuidar la cartera",
         "Vendedor · cada semana",
         "/semaforo-clientes",
-        "- Abre el Semáforo de clientes y revisa primero los rojos y los que empeoraron \"Vs. semana pasada\".\n- Abre cada cliente para ver por qué cambió de color y llámalo o agéndale una visita.\n- Usa Top Clientes para ver qué compra cada cliente y qué dejó de comprar, y Clientes para sus datos de contacto.\n- Anota el contacto en Odoo (nota en la ficha del cliente o una cotización): el panel toma de ahí el \"Último contacto\".\n\nCriterio de salida: ningún cliente en rojo sin un contacto en los últimos 7 días (propuesta, a confirmar).",
+        "- Abre el Semáforo de clientes y revisa primero los rojos y los que empeoraron \"Vs. semana pasada\".\n- Abre cada cliente para ver por qué cambió de color y llámalo o agéndale una visita.\n- En la pestaña \"Marcas y productos\" filtra por \"Dejó de comprar\": ahí está lo que cada cliente compraba y hace cuánto no lo compra. Usa Clientes para sus datos de contacto.\n- Anota el contacto en Odoo (nota en la ficha del cliente o una cotización): el panel toma de ahí el \"Último contacto\".\n\nCriterio de salida: ningún cliente en rojo sin un contacto en los últimos 7 días (propuesta, a confirmar).",
       ),
       PASO(
         "Seguir los casos de servicio técnico de tus clientes",
@@ -186,7 +186,7 @@ export const TUTORIAL_VENDEDOR: Semilla = {
         "Semáforo de clientes",
         "Menú › Semáforo de clientes",
         "/semaforo-clientes",
-        "Te dice qué clientes están dejando de comprarte.\n- Elige la ventana: 30, 60 o 90 días.\n- Las tarjetas cuentan cuántos clientes están en verde, amarillo y rojo, cuántos dejaron de comprar y cuánto se factura en riesgo.\n- En la tabla, filtra por color o marca \"Solo los que cambiaron de color\". La columna \"Vs. semana pasada\" dice si mejoró o empeoró.\n- Pulsa un cliente para ver por qué está en ese color y sus compras de cada mes.\n- La pestaña \"Cómo se calcula\" explica las reglas.",
+        "Te dice qué clientes están dejando de comprarte.\n- Elige la ventana: 30, 60 o 90 días.\n- Las tarjetas cuentan cuántos clientes están en verde, amarillo y rojo, cuántos dejaron de comprar y cuánto se factura en riesgo.\n- En la tabla, filtra por color o marca \"Solo los que cambiaron de color\". La columna \"Vs. semana pasada\" dice si mejoró o empeoró.\n- Pulsa un cliente para ver por qué está en ese color, sus compras de cada mes y qué marcas y productos compra.\n- La pestaña \"Marcas y productos\" muestra, por cliente, hace cuántos días no compra cada marca o producto.\n- La pestaña \"Cómo se calcula\" explica las reglas.",
         "La primera vez que se abre en el día puede tardar alrededor de un minuto.",
       ),
       PASO(
