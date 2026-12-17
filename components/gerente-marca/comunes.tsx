@@ -7,7 +7,10 @@ import { useAuthStore } from "@/lib/stores/auth.store";
 import {
   etiquetaAsignacion,
   nombreSedeGerente,
+  nombreSedes,
   SEDES_GERENTE,
+  sedesDeSesion,
+  sedesElegidas,
   TRAMOS,
   type Asignacion,
   type ProductoGerente,
@@ -156,9 +159,16 @@ export function useEsSuperAdmin() {
   return String((user as any)?.role || "").toLowerCase().trim() === "superadmin";
 }
 
-/** Sede ("ambas" / "9" / "10") y gerente elegidos; se recuerdan al pasar de una pantalla a otra. */
+/** Sedes que puede ver la sesión (las de su país; el SuperAdmin, las tres). */
+export function useSedesPermitidas(): number[] {
+  const { user } = useAuthStore();
+  return sedesDeSesion((user as any)?.role, (user as any)?.cids);
+}
+
+/** Sede ("ambas" / "9" / "10" / "7") y gerente elegidos; se recuerdan al pasar de una pantalla a otra. */
 export function useFiltros() {
   const esSuper = useEsSuperAdmin();
+  const permitidas = useSedesPermitidas();
   const [sede, setSedeEstado] = useState("ambas");
   const [gerente, setGerenteEstado] = useState("");
   useEffect(() => {
@@ -167,24 +177,36 @@ export function useFiltros() {
   }, []);
   const setSede = (v: string) => { setSedeEstado(v); guardarSesion("gm-sede", v); };
   const setGerente = (v: string) => { setGerenteEstado(v); guardarSesion("gm-gerente", v); };
-  const qs = new URLSearchParams({ sede });
+  // Una sede guardada que esta sesión no puede ver (cambió de usuario) vuelve a la de siempre.
+  const sedeValida = sedesElegidas(permitidas, sede).length > 0 ? sede : "ambas";
+  const qs = new URLSearchParams({ sede: sedeValida });
   if (esSuper && gerente) qs.set("gerente", gerente);
-  return { esSuper, sede, setSede, gerente: esSuper ? gerente : "", setGerente, query: qs.toString() };
+  return { esSuper, sede: sedeValida, setSede, gerente: esSuper ? gerente : "", setGerente, query: qs.toString() };
 }
 
 export function SelectorSede({ sede, setSede }: { sede: string; setSede: (v: string) => void }) {
+  const permitidas = useSedesPermitidas();
+  const venezuela = permitidas.filter((s) => s === 9 || s === 10);
+  const opciones = [
+    ...(venezuela.length > 1 ? [{ valor: "ambas", nombre: nombreSedes(venezuela) }] : []),
+    ...SEDES_GERENTE.filter((s) => permitidas.includes(s.id)).map((s) => ({ valor: String(s.id), nombre: s.nombre })),
+  ];
   return (
     <div className="bg-white border rounded-xl p-1.5 flex items-center gap-1 shadow-sm">
       <MapPin size={16} className="text-slate-400 ml-2" />
-      <select
-        value={sede}
-        onChange={(e) => setSede(e.target.value)}
-        aria-label="Sede"
-        className="text-sm border-none focus:ring-0 font-bold text-slate-700 bg-transparent cursor-pointer outline-none pr-2"
-      >
-        <option value="ambas">Valencia y Caracas</option>
-        {SEDES_GERENTE.map((s) => <option key={s.id} value={String(s.id)}>{s.nombre}</option>)}
-      </select>
+      {opciones.length === 1 ? (
+        // Una sola sede (Panamá): se muestra, no se elige.
+        <span className="text-sm font-bold text-slate-700 pr-3">{opciones[0].nombre}</span>
+      ) : (
+        <select
+          value={opciones.some((o) => o.valor === sede) ? sede : opciones[0]?.valor}
+          onChange={(e) => setSede(e.target.value)}
+          aria-label="Sede"
+          className="text-sm border-none focus:ring-0 font-bold text-slate-700 bg-transparent cursor-pointer outline-none pr-2"
+        >
+          {opciones.map((o) => <option key={o.valor} value={o.valor}>{o.nombre}</option>)}
+        </select>
+      )}
     </div>
   );
 }

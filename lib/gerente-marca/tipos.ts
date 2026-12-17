@@ -3,7 +3,11 @@ import { ROL_MARKETING_ELECTRO } from "@/lib/auth/marketingElectro";
 /**
  * Gerente de Marca: cada persona con este rol ve solo las marcas que el
  * SuperAdmin le asigna (tabla `gerente_marca_asignaciones`, por correo), en
- * Valencia y Caracas.
+ * las sedes de su país: Valencia y Caracas, o Panamá (`sedesDeSesion`).
+ *
+ * Un vendedor también puede tener marcas (dic-2026, ticket #16: la team leader
+ * de Smartbitt en Panamá): sigue siendo vendedor y, si el SuperAdmin le asigna
+ * alguna, le sale «Mis marcas» en el menú con estas mismas pantallas.
  *
  * Una marca se asigna entera o solo su línea de **Cómputo Corporativo**
  * (PCs, laptops, monitores y accesorios): la misma marca puede tener otro
@@ -17,12 +21,20 @@ import { ROL_MARKETING_ELECTRO } from "@/lib/auth/marketingElectro";
 
 export const ROL_GERENTE_MARCA = "gerente de marca";
 
+/** El vendedor entra a estas pantallas solo con marcas asignadas. */
+export const ROL_VENDEDOR = "seller";
+
 /**
  * Roles de las pantallas de Inventario y Ventas por marca: el Gerente de Marca
- * (sus marcas asignadas) y Marketing y Electrodomésticos
+ * y el vendedor (sus marcas asignadas) y Marketing y Electrodomésticos
  * (lib/auth/marketingElectro.ts), que ve todas (`marcasDeLaSesion`).
  */
-export const ROLES_CON_MARCAS = [ROL_GERENTE_MARCA, ROL_MARKETING_ELECTRO];
+export const ROLES_CON_MARCAS = [ROL_GERENTE_MARCA, ROL_VENDEDOR, ROL_MARKETING_ELECTRO];
+
+export function esRolVendedor(rol: unknown): boolean {
+  const r = String(rol ?? "").toLowerCase().trim();
+  return r === ROL_VENDEDOR || r === "vendedor";
+}
 
 export function esRolGerenteMarca(rol: unknown): boolean {
   return String(rol ?? "").toLowerCase().trim() === ROL_GERENTE_MARCA;
@@ -54,11 +66,46 @@ export interface Asignacion {
 export const etiquetaAsignacion = (a: Pick<Asignacion, "marca" | "linea">) =>
   a.linea === "computo" ? `${a.marca} · ${LINEAS.computo}` : a.marca;
 
-/** Las dos sedes del gerente de marca (Venezuela). */
+/** Las sedes de las pantallas de marca: las dos de Venezuela y Panamá. */
 export const SEDES_GERENTE = [
   { id: 9, nombre: "Valencia" },
   { id: 10, nombre: "Caracas" },
+  { id: 7, nombre: "Panamá" },
 ] as const;
+
+const VENEZUELA = [9, 10];
+const TODAS = SEDES_GERENTE.map((s) => s.id as number);
+
+/**
+ * Sedes que puede ver una sesión: el SuperAdmin y Marketing y
+ * Electrodomésticos, las tres; los demás, las de su país por su `cids`
+ * (Panamá = 7; Valencia, Caracas o sin sede = las dos de Venezuela, como
+ * siempre lo vio el Gerente de Marca).
+ */
+export function sedesDeSesion(rol: unknown, cids: unknown): number[] {
+  const r = String(rol ?? "").toLowerCase().trim();
+  if (r === "superadmin" || r === ROL_MARKETING_ELECTRO) return [...TODAS];
+  return Number(cids) === 7 ? [7] : [...VENEZUELA];
+}
+
+/**
+ * Lo que pide la pantalla (`?sede=`): `ambas` (o nada) = las de Venezuela que
+ * puede ver, o todas las suyas si no ve ninguna de Venezuela (Panamá); un id =
+ * esa sede si la puede ver. Vacío = sede no permitida.
+ */
+export function sedesElegidas(permitidas: number[], param: string | null | undefined): number[] {
+  if (!param || param === "ambas") {
+    const ve = permitidas.filter((s) => VENEZUELA.includes(s));
+    return ve.length ? ve : [...permitidas];
+  }
+  return permitidas.filter((s) => String(s) === param);
+}
+
+/** "Valencia y Caracas", "Panamá"… */
+export function nombreSedes(sedes: number[]): string {
+  const n = sedes.map((s) => SEDES_GERENTE.find((x) => x.id === s)?.nombre ?? `Sede ${s}`);
+  return n.length <= 1 ? n.join("") : `${n.slice(0, -1).join(", ")} y ${n[n.length - 1]}`;
+}
 
 export const nombreSedeGerente = (id: number) => SEDES_GERENTE.find((s) => s.id === id)?.nombre ?? `Sede ${id}`;
 

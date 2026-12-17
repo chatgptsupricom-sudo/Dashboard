@@ -12,7 +12,7 @@ import {
 
 /**
  * Ventas por marca del Gerente de Marca: por marca y por número de parte, lo
- * facturado (sin IVA) y lo cobrado de esas facturas, en Valencia y Caracas.
+ * facturado (sin IVA) y lo cobrado de esas facturas, en las sedes de su país.
  * Datos: /api/gerente-marca/ventas.
  */
 
@@ -230,7 +230,7 @@ export function Ventas() {
           {anterior && (
             <p className="text-xs text-slate-500">
               El año anterior es lo facturado {textoRangoAnterior(anterior)}, sin IVA y sin las ventas entre sedes.
-              {anterior.conSmartbit && " Lo de antes de abril de 2026 sale del histórico de Smartbit (en Caracas, el monto por producto es estimado)."}
+              {anterior.conSmartbit && ` Lo de antes de abril de 2026 sale del histórico de Smartbit${data.sedes.includes(10) ? " (en Caracas, el monto por producto es estimado)" : ""}.`}
             </p>
           )}
 

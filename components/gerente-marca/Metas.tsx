@@ -234,7 +234,7 @@ export function Metas() {
             {data.anioAnterior && (
               <p>
                 El año anterior es lo vendido {textoRangoAnterior(data.anioAnterior)}.
-                {data.anioAnterior.conSmartbit && " Antes de abril de 2026 sale del histórico de Smartbit (en Caracas, el monto por producto es estimado)."}
+                {data.anioAnterior.conSmartbit && ` Antes de abril de 2026 sale del histórico de Smartbit${data.sedes.includes(10) ? " (en Caracas, el monto por producto es estimado)" : ""}.`}
               </p>
             )}
           </div>

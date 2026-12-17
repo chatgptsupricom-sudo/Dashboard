@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { useLocale } from "next-intl";
 import { Award, Camera, Coins, HandCoins, PackageCheck, Receipt, Settings2, Snail, Target, Timer, TrendingUp, Users, Warehouse } from "lucide-react";
-import { etiquetaAsignacion, TRAMOS, type DatosInventario, type DatosVentas, type Tramo } from "@/lib/gerente-marca/tipos";
+import { etiquetaAsignacion, nombreSedes, TRAMOS, type DatosInventario, type DatosVentas, type Tramo } from "@/lib/gerente-marca/tipos";
 import {
   Aviso, Codigo, BotonRecargar, Cargando, COLOR_TRAMO, combinar, dinero, dineroCorto, Encabezado, MarcasEnVista, nombreMes,
   porcentaje, SelectorGerente, SelectorSede, Tarjeta, textoAntiguedad, unidades, useDatos, useFiltros,
@@ -69,7 +69,7 @@ export function Resumen() {
 
   return (
     <div className="space-y-6">
-      <Encabezado icono={Award} titulo="Gerencia de Marca" subtitulo={`Mis marcas en Valencia y Caracas${mes ? ` · ${mes}` : ""}`}>
+      <Encabezado icono={Award} titulo="Gerencia de Marca" subtitulo={`Mis marcas${inv.data ? ` en ${nombreSedes(inv.data.sedes)}` : ""}${mes ? ` · ${mes}` : ""}`}>
         {f.esSuper && <SelectorGerente gerente={f.gerente} setGerente={f.setGerente} />}
         <SelectorSede sede={f.sede} setSede={f.setSede} />
         <BotonRecargar onClick={recargar} cargando={cargando} />
