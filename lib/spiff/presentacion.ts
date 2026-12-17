@@ -13,6 +13,8 @@ export interface ReglaSede {
   tipo: string;
   product_name: string | null;
   product_id: number | null;
+  categ_id?: number | null;
+  categ_name?: string | null;
   target_amount: number;
   spiff_amount: number;
   modo: string;
@@ -57,9 +59,15 @@ export const fechaLarga = (f: string | null | undefined) => {
   return new Date(y, m - 1, d).toLocaleDateString("es-VE", { day: "numeric", month: "short", year: "numeric" });
 };
 
-export const nombreRegla = (marca: string, producto: string | null | undefined) => (producto ? `${marca} · ${producto}` : marca);
-export const nombreDeRegla = (r: Pick<ReglaSede, "brand_name" | "tipo" | "product_name">) =>
-  nombreRegla(r.brand_name, r.tipo === "producto" ? r.product_name : null);
+export const nombreRegla = (marca: string, producto: string | null | undefined) => {
+  const m = marca?.trim() || "Todas las marcas"; // vacío = regla por categoría de todas las marcas
+  return producto ? `${m} · ${producto}` : m;
+};
+export const nombreDeRegla = (r: Pick<ReglaSede, "brand_name" | "tipo" | "product_name" | "categ_name">) =>
+  nombreRegla(r.brand_name, r.tipo === "producto" ? r.product_name : r.tipo === "categoria" ? r.categ_name ?? null : null);
+/** Qué cuenta la regla, en palabras. */
+export const etiquetaTipo = (tipo: string | null | undefined) =>
+  tipo === "producto" ? "Un producto" : tipo === "categoria" ? "Una categoría" : "Toda la marca";
 
 /** "Cada $5.000 vendidos sin IVA → $50" en una frase. */
 export function fraseRegla(r: { modo: string; target_amount: number; spiff_amount: number }): string {

@@ -30,7 +30,7 @@ export default function AyudaSpiff({ onCerrar }: { onCerrar: () => void }) {
       <ol className="mt-3 grid gap-3 sm:grid-cols-3 text-sm text-slate-700">
         <li className="rounded-xl bg-white p-3 border border-amber-100">
           <span className="text-xs font-bold text-amber-700">1 · La regla</span>
-          <p className="mt-1">Gerencia define qué se premia (una marca o un producto), la meta (monto sin IVA o unidades), cuánto paga cada meta y entre qué fechas.</p>
+          <p className="mt-1">Gerencia define qué se premia (una marca, una categoría de esa marca o un producto), la meta (monto sin IVA o unidades), cuánto paga cada meta y entre qué fechas.</p>
         </li>
         <li className="rounded-xl bg-white p-3 border border-amber-100">
           <span className="text-xs font-bold text-amber-700">2 · Las ventas</span>
