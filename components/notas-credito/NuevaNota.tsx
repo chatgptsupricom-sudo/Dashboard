@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { formatoMonto, NOMBRE_SEDE, SIN_MARCA, type ProductoFactura } from "@/lib/notas-credito/tipos";
-import { ChevronDown, ChevronRight, Loader2, Search } from "lucide-react";
+import { formatoMonto, NOMBRE_SEDE, SIN_MARCA, textoExcede, type ProductoFactura } from "@/lib/notas-credito/tipos";
+import { AlertTriangle, ChevronDown, ChevronRight, Loader2, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 /** Lo elegido de cada línea de la factura: cantidad (sin serial) o seriales. */
@@ -77,6 +77,8 @@ export function NuevaNota({ sedes, onCerrar, onCreada }: { sedes: number[]; onCe
   const serialesDe = (p: ProductoFactura, e: Eleccion) => (p.seriales.length ? e.seriales : serialesManuales(e.manual));
   const cantidadDe = (p: ProductoFactura, e: Eleccion) => (p.con_serial ? serialesDe(p, e).length : Number(e.cantidad) || 0);
 
+  const excede = (p: ProductoFactura, e: Eleccion) => cantidadDe(p, e) > p.disponible + 0.0001;
+
   const grupos = useMemo(() => {
     const q = sinAcentos(filtro.trim());
     const m = new Map<string, ProductoFactura[]>();
@@ -102,7 +104,7 @@ export function NuevaNota({ sedes, onCerrar, onCreada }: { sedes: number[]; onCe
           ? `Falta el serial de ${p.producto}.`
           : `Falta la cantidad de ${p.producto}.`
         : cantidad > p.disponible + 0.0001
-          ? `De ${p.producto} queda por acreditar ${p.disponible}.`
+          ? textoExcede(p)
           : "",
     )
     .find(Boolean);
@@ -302,12 +304,19 @@ export function NuevaNota({ sedes, onCerrar, onCreada }: { sedes: number[]; onCe
                                             step="any"
                                             min="0"
                                             max={p.disponible}
-                                            className="h-8 w-24 text-right text-xs"
+                                            aria-invalid={excede(p, e)}
+                                            className={`h-8 w-24 text-right text-xs ${excede(p, e) ? "border-red-500" : ""}`}
                                             value={e.cantidad}
                                             onChange={(ev) => cambiar(p.linea_id, { cantidad: ev.target.value })}
                                           />
                                           <span className="text-xs text-slate-400">de {p.disponible}</span>
                                         </label>
+                                      )}
+                                      {excede(p, e) && (
+                                        <p role="alert" className="mt-2 flex items-start gap-1.5 rounded-lg bg-red-50 px-2.5 py-1.5 text-xs text-red-700">
+                                          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                                          {textoExcede(p)}
+                                        </p>
                                       )}
                                       <p className="mt-1 text-right text-xs font-medium text-slate-700">
                                         {cantidadDe(p, e)} × {formatoMonto(p.precio_unidad, factura.moneda)} ={" "}

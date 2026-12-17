@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { errorTopeFactura } from "@/lib/rma/topeFactura";
 import { requireRoles } from "@/lib/auth/roles";
 import { sedeRma } from "@/lib/rma/sedeSesion";
 import { NextRequest, NextResponse } from "next/server";
@@ -160,6 +161,16 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+
+    // Sin serial no se abren más casos que unidades facturadas (ticket #15).
+    const tope = await errorTopeFactura({
+      factura: invoice_number,
+      sede: sedeCaso,
+      codigo: product_code,
+      productoId: body.odoo_product_id,
+      serial: serial_quantity,
+    });
+    if (tope) return NextResponse.json({ error: tope }, { status: 409 });
 
     // Generate sequential case number
     const lastCase = await query(

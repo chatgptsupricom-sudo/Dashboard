@@ -71,6 +71,10 @@ type Item = {
   };
   ya_reportado: boolean;
   rma_case_number: string | null;
+  /** Sin serial: unidades facturadas, las que quedan sin caso abierto y si no queda ninguna. */
+  unidades_facturadas: number;
+  unidades_disponibles: number;
+  agotado: boolean;
 };
 
 type Coincidencia = {
@@ -120,7 +124,9 @@ export function ReporteForm({
   const [modo, setModo] = useState<ModoReporte>(modoInicial);
   const conCosto = modo === "con_costo";
   // Por garantía no se puede elegir un producto fuera de garantía.
-  const bloqueado = useCallback((i: Item) => !conCosto && fueraDeGarantia(i), [conCosto]);
+  const vencido = useCallback((i: Item) => !conCosto && fueraDeGarantia(i), [conCosto]);
+  // Y en ningún modo, un producto sin serial con todas sus unidades ya en casos.
+  const bloqueado = useCallback((i: Item) => i.agotado || vencido(i), [vencido]);
   const [aceptaCosto, setAceptaCosto] = useState(false);
 
   // Paso 1. El documento es tipo (select) + número: los tipos dependen del
@@ -183,6 +189,12 @@ export function ReporteForm({
           : t(`garantia.${clave}_detalle`),
     };
   };
+
+  /** "3 unidades", y cuántas quedan sin reportar si alguna ya está en un caso. */
+  const unidadesDe = (i: Item) =>
+    i.unidades_disponibles < i.unidades_facturadas
+      ? t("form.unitsLeft", { n: i.unidades_facturadas, quedan: i.unidades_disponibles })
+      : t("form.units", { n: i.cantidad });
 
   const actualizar = (id: string, cambios: Partial<Detalle>) =>
     setDetalles((prev) => ({ ...prev, [id]: { ...prev[id], ...cambios } }));
@@ -267,7 +279,7 @@ export function ReporteForm({
     setErrores({});
     setErrorEnvio(null);
     if (nuevo === "con_costo") {
-      const ids = unidades.length === 1 ? [unidades[0].id] : [];
+      const ids = unidades.length === 1 && !unidades[0].agotado ? [unidades[0].id] : [];
       setSeleccion(ids);
       setDetalles((prev) => {
         const sig = { ...prev };
@@ -603,7 +615,13 @@ export function ReporteForm({
                     // Por garantía, un producto fuera de garantía se ve pero no
                     // se elige: se ofrece pedirlo como servicio con costo.
                     const prodBloqueado = prod.unidades.every(bloqueado);
-                    const avisoBloqueo = prodBloqueado && (
+                    const agotado = prod.unidades.find((u) => u.agotado);
+                    const avisoTope = agotado && (
+                      <span role="note" className="mt-3 block rounded-[10px] border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                        {t("form.topeFactura", { n: agotado.unidades_facturadas, caso: agotado.rma_case_number ?? "" })}
+                      </span>
+                    );
+                    const avisoBloqueo = prod.unidades.every(vencido) && !prod.unidades.every((u) => u.agotado) && (
                       <span className="mt-3 block rounded-[10px] border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
                         <span className="block">{t("conCosto.productoVencido")}</span>
                         <button
@@ -650,8 +668,9 @@ export function ReporteForm({
                             <span className="min-w-0">
                               {cabecera}
                               <span className="mt-1 block text-sm text-[color:var(--portal-muted)]">
-                                {primero.lleva_serial ? t("form.serialMissing") : t("form.units", { n: primero.cantidad })}
+                                {primero.lleva_serial ? t("form.serialMissing") : unidadesDe(primero)}
                               </span>
+                              {avisoTope}
                               {avisoBloqueo}
                             </span>
                           </label>
@@ -661,6 +680,7 @@ export function ReporteForm({
                     return (
                       <li key={prod.clave} className="pt-panel">
                         {cabecera}
+                        {avisoTope}
                         {avisoBloqueo}
                         <p className="mt-3 text-xs font-semibold text-[color:var(--portal-muted)]">
                           {t("form.eligeSerial", { n: prod.unidades.length })}
@@ -686,7 +706,7 @@ export function ReporteForm({
                                       ? u.serial
                                       : u.lleva_serial
                                         ? t("form.serialMissing")
-                                        : t("form.units", { n: u.cantidad })}
+                                        : unidadesDe(u)}
                                   </span>
                                   {u.ya_reportado && (
                                     <span className="mt-1.5 flex">
