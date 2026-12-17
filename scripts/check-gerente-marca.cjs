@@ -87,4 +87,29 @@ const sin = c.resumirClientes([l({})], periodo, null);
 assert.strictEqual(sin.clientes[0].nuevo, false);
 assert.strictEqual(sin.dejaron.length, 0);
 
+// Sedes (lib/gerente-marca/tipos.ts): cada uno ve las de su país; el SuperAdmin, las tres.
+const jsT = ts.transpileModule(fs.readFileSync(path.join(__dirname, "..", "lib/gerente-marca/tipos.ts"), "utf8"), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText;
+const mt = { exports: {} };
+const req = (x) => (x === "@/lib/auth/marketingElectro" ? { ROL_MARKETING_ELECTRO: "marketing y electrodomesticos" } : require(x));
+new Function("require", "module", "exports", jsT)(req, mt, mt.exports);
+const t = mt.exports;
+assert.deepStrictEqual(t.sedesDeSesion("superAdmin", null), [9, 10, 7]);
+assert.deepStrictEqual(t.sedesDeSesion("marketing y electrodomesticos", 9), [9, 10, 7]);
+assert.deepStrictEqual(t.sedesDeSesion("seller", 7), [7]);
+assert.deepStrictEqual(t.sedesDeSesion("seller", "7"), [7]);
+assert.deepStrictEqual(t.sedesDeSesion("gerente de marca", 9), [9, 10]);
+assert.deepStrictEqual(t.sedesDeSesion("gerente de marca", null), [9, 10]);
+// "ambas" = Venezuela; quien es de Panamá ve Panamá; una sede ajena, nada.
+assert.deepStrictEqual(t.sedesElegidas([9, 10, 7], "ambas"), [9, 10]);
+assert.deepStrictEqual(t.sedesElegidas([9, 10, 7], "7"), [7]);
+assert.deepStrictEqual(t.sedesElegidas([7], "ambas"), [7]);
+assert.deepStrictEqual(t.sedesElegidas([7], null), [7]);
+assert.deepStrictEqual(t.sedesElegidas([7], "9"), []);
+assert.deepStrictEqual(t.sedesElegidas([9, 10], "7"), []);
+assert.strictEqual(t.nombreSedes([9, 10]), "Valencia y Caracas");
+assert.strictEqual(t.nombreSedes([7]), "Panamá");
+assert.strictEqual(t.esRolVendedor("Seller"), true);
+
 console.log("check-gerente-marca: ok");

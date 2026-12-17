@@ -246,6 +246,19 @@ export function Sidebar({
     return () => clearInterval(t);
   }, [esDisenador, pathname]);
 
+  // «Mis marcas» del vendedor (ticket #16): sale solo si el SuperAdmin le
+  // asignó alguna marca en Gerencia de Marca › Configuración.
+  const rolSesion = String(user?.role || "").toLowerCase().trim();
+  const esVendedorSesion = rolSesion === "seller" || rolSesion === "vendedor";
+  const [vendedorConMarcas, setVendedorConMarcas] = useState(false);
+  useEffect(() => {
+    if (!esVendedorSesion) return;
+    fetch("/api/gerente-marca/asignaciones")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => setVendedorConMarcas(Array.isArray(j?.asignaciones) && j.asignaciones.length > 0))
+      .catch(() => {});
+  }, [esVendedorSesion]);
+
   // Tickets de soporte (lib/tickets): los que tienen algo sin ver para la
   // sesión. Se vuelve a pedir al cambiar de pantalla y cuando alguien toca uno.
   // Los desarrolladores y Gabriel los ven en el header (CampanaTickets), no aquí.
@@ -2396,9 +2409,10 @@ export function Sidebar({
               </div>
             )}
 
-            {/* Submenú Desplegable de GERENTE DE MARCA (solo superadmin): las pantallas del rol, que
-                viven en /gerente_marca (sin ?gerente= se ven las marcas de todos juntas), y la asignación. */}
-            {userRole === "superAdmin" && allowedSections.includes("gerencia_marca") && (
+            {/* Submenú Desplegable de GERENTE DE MARCA: para el superadmin, las pantallas del rol, que
+                viven en /gerente_marca (sin ?gerente= se ven las marcas de todos juntas), y la asignación;
+                para el vendedor con marcas asignadas, «Mis marcas» con esas mismas pantallas. */}
+            {((userRole === "superAdmin" && allowedSections.includes("gerencia_marca")) || (esVendedorSesion && vendedorConMarcas)) && (
               <div className="space-y-1">
                 <button
                   onClick={() => setIsGMOpen(!isGMOpen)}
@@ -2406,7 +2420,7 @@ export function Sidebar({
                 >
                   <div className="flex items-center gap-3">
                     <Award size={20} className="text-slate-400" />
-                    <span className="text-sm">Gerente de Marca</span>
+                    <span className="text-sm">{esVendedorSesion ? "Mis marcas" : "Gerente de Marca"}</span>
                   </div>
                   <ChevronDown
                     size={16}
@@ -2424,11 +2438,16 @@ export function Sidebar({
                     >
                       {[
                         { label: "Dashboard", href: `/${locale}/gerente_marca` },
+                        { label: "Meta del mes", href: `/${locale}/gerente_marca/metas` },
                         { label: "Inventario por marca", href: `/${locale}/gerente_marca/inventario` },
                         { label: "Antigüedad de inventario", href: `/${locale}/gerente_marca/antiguedad` },
                         { label: "Ventas por marca", href: `/${locale}/gerente_marca/ventas` },
-                        { label: "Banco de Flyers", href: `/${locale}/gerente_marca/banco-imagenes` },
-                        { label: "Configuración de marcas", href: `/${locale}/gerente_marca/configuracion` },
+                        { label: "Clientes y vendedores", href: `/${locale}/gerente_marca/clientes` },
+                        // El vendedor ya tiene su Banco de Flyers en el menú.
+                        ...(esVendedorSesion ? [] : [
+                          { label: "Banco de Flyers", href: `/${locale}/gerente_marca/banco-imagenes` },
+                          { label: "Configuración de marcas", href: `/${locale}/gerente_marca/configuracion` },
+                        ]),
                       ].map((subItem, index) => {
                         const isSubActive = pathname === subItem.href;
                         return (

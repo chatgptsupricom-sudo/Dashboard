@@ -1,7 +1,7 @@
 import { db, query } from "@/lib/db";
 import { callOdooRPCEstricto } from "@/lib/odoo";
 import { esRolMarketingElectro } from "@/lib/auth/marketingElectro";
-import { ROL_GERENTE_MARCA, type Asignacion, type Linea } from "@/lib/gerente-marca/tipos";
+import { ROL_GERENTE_MARCA, ROL_VENDEDOR, SEDES_GERENTE, type Asignacion, type Linea } from "@/lib/gerente-marca/tipos";
 
 /**
  * Qué marcas lleva cada Gerente de Marca. Una fila por correo y marca
@@ -76,21 +76,52 @@ export interface GerenteConMarcas {
   email: string;
   nombre: string;
   asignaciones: Asignacion[];
+  /** Gerente de Marca o vendedor con marcas; `null` = ya no tiene ninguno de los dos. */
+  rol: "gerente" | "vendedor" | null;
+  /** Nombre de la sede de su `cids` ("Panamá"), si tiene. */
+  sede: string | null;
+}
+
+/** Un vendedor a quien se le pueden dar marcas (Configuración). */
+export interface VendedorParaMarcas {
+  email: string;
+  nombre: string;
+  sede: string | null;
+}
+
+const nombreSede = (cids: unknown) => SEDES_GERENTE.find((s) => s.id === Number(cids))?.nombre ?? null;
+const ROLES_VENDEDOR_SQL = [ROL_VENDEDOR, "vendedor"];
+
+/** Vendedores del panel, para darle marcas a uno (ej. la team leader de Smartbitt). */
+export async function vendedoresParaMarcas(): Promise<VendedorParaMarcas[]> {
+  const [filas] = await db.execute(
+    `SELECT LOWER(TRIM(uc.email)) AS email, uc.name, uc.cids
+       FROM users_config uc
+       JOIN roles r ON r.id = uc.role_id
+      WHERE LOWER(TRIM(r.name)) IN (?, ?)
+      ORDER BY uc.name`,
+    ROLES_VENDEDOR_SQL,
+  );
+  return (filas as any[])
+    .filter((u) => u.email)
+    .map((u) => ({ email: u.email, nombre: u.name || u.email, sede: nombreSede(u.cids) }));
 }
 
 /**
- * Gerentes de Marca (de `users_config`), cada uno con sus marcas. Marketing y
- * Electrodomésticos no sale: ve todas (`marcasDeLaSesion`).
+ * Gerentes de Marca (de `users_config`) y vendedores con marcas, cada uno con
+ * sus marcas. Marketing y Electrodomésticos no sale: ve todas
+ * (`marcasDeLaSesion`).
  */
 export async function gerentes(): Promise<GerenteConMarcas[]> {
   await ensureTabla();
+  // Los gerentes de marca, tengan o no marcas, y los vendedores que tienen alguna.
   const [usuarios] = await db.execute(
-    `SELECT LOWER(TRIM(uc.email)) AS email, uc.name
+    `SELECT LOWER(TRIM(uc.email)) AS email, uc.name, uc.cids, LOWER(TRIM(r.name)) AS rol
        FROM users_config uc
        JOIN roles r ON r.id = uc.role_id
-      WHERE LOWER(TRIM(r.name)) = ?
+      WHERE LOWER(TRIM(r.name)) IN (?, ?, ?)
       ORDER BY uc.name`,
-    [ROL_GERENTE_MARCA],
+    [ROL_GERENTE_MARCA, ...ROLES_VENDEDOR_SQL],
   );
   const [filas] = await db.execute("SELECT email, marca_id, marca, linea FROM gerente_marca_asignaciones ORDER BY marca");
   const porEmail = new Map<string, Asignacion[]>();
@@ -98,15 +129,19 @@ export async function gerentes(): Promise<GerenteConMarcas[]> {
     const e = normalizarEmail(f.email);
     porEmail.set(e, [...(porEmail.get(e) ?? []), aAsignacion(f)]);
   }
-  const lista: GerenteConMarcas[] = (usuarios as any[]).map((u) => ({
-    email: u.email,
-    nombre: u.name || u.email,
-    asignaciones: porEmail.get(u.email) ?? [],
-  }));
+  const lista: GerenteConMarcas[] = (usuarios as any[])
+    .filter((u) => u.email && (u.rol === ROL_GERENTE_MARCA || porEmail.has(u.email)))
+    .map((u) => ({
+      email: u.email,
+      nombre: u.name || u.email,
+      asignaciones: porEmail.get(u.email) ?? [],
+      rol: u.rol === ROL_GERENTE_MARCA ? "gerente" : "vendedor",
+      sede: nombreSede(u.cids),
+    }));
   // Si a alguien le quitaron el rol, sus marcas siguen guardadas: se muestran
   // para poder limpiarlas.
   for (const [email, asignaciones] of porEmail) {
-    if (!lista.some((g) => g.email === email)) lista.push({ email, nombre: `${email} (sin el rol)`, asignaciones });
+    if (!lista.some((g) => g.email === email)) lista.push({ email, nombre: `${email} (sin el rol)`, asignaciones, rol: null, sede: null });
   }
   return lista;
 }

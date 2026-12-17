@@ -1,20 +1,29 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Check, Loader2, Plus, Settings2, X } from "lucide-react";
+import { Check, Loader2, Plus, Settings2, UserPlus, X } from "lucide-react";
 import { LINEAS, type Asignacion, type Linea } from "@/lib/gerente-marca/tipos";
 import { Aviso, Encabezado } from "./comunes";
 
 /**
  * Configuración de Gerencia de Marca (solo SuperAdmin): qué marcas de Odoo
  * lleva cada usuario con el rol Gerente de Marca, enteras o solo su línea de
- * Cómputo Corporativo. API: /api/gerente-marca/asignaciones.
+ * Cómputo Corporativo. A un vendedor también se le pueden dar marcas (sigue
+ * siendo vendedor y le sale «Mis marcas»). API: /api/gerente-marca/asignaciones.
  */
 
 interface Gerente {
   email: string;
   nombre: string;
   asignaciones: Asignacion[];
+  rol: "gerente" | "vendedor" | null;
+  sede: string | null;
+}
+
+interface Vendedor {
+  email: string;
+  nombre: string;
+  sede: string | null;
 }
 
 function TarjetaGerente({ g, marcas, onGuardado }: { g: Gerente; marcas: { id: number; nombre: string }[]; onGuardado: (a: Asignacion[]) => void }) {
@@ -58,7 +67,11 @@ function TarjetaGerente({ g, marcas, onGuardado }: { g: Gerente; marcas: { id: n
     <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-4 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <p className="font-bold text-slate-900">{g.nombre}</p>
+          <p className="font-bold text-slate-900">
+            {g.nombre}
+            {g.rol === "vendedor" && <span className="ml-2 align-middle rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">Vendedor</span>}
+            {g.sede && <span className="ml-1 align-middle rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600">{g.sede}</span>}
+          </p>
           <p className="text-xs text-slate-500">{g.email}</p>
         </div>
         <div className="flex items-center gap-2">
@@ -74,7 +87,9 @@ function TarjetaGerente({ g, marcas, onGuardado }: { g: Gerente; marcas: { id: n
       </div>
 
       {lista.length === 0 ? (
-        <p className="text-sm text-slate-400">Sin marcas asignadas: entra pero no ve nada.</p>
+        <p className="text-sm text-slate-400">
+          {g.rol === "vendedor" ? "Sin marcas: al guardar así, deja de ver «Mis marcas»." : "Sin marcas asignadas: entra pero no ve nada."}
+        </p>
       ) : (
         <div className="divide-y divide-slate-100 border border-slate-100 rounded-xl">
           {lista.map((a) => (
@@ -115,6 +130,8 @@ function TarjetaGerente({ g, marcas, onGuardado }: { g: Gerente; marcas: { id: n
 export function Configuracion() {
   const [gerentes, setGerentes] = useState<Gerente[] | null>(null);
   const [marcas, setMarcas] = useState<{ id: number; nombre: string }[]>([]);
+  const [vendedores, setVendedores] = useState<Vendedor[]>([]);
+  const [vendedor, setVendedor] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [vuelta, setVuelta] = useState(0);
 
@@ -126,22 +143,45 @@ export function Configuracion() {
         if (!r.ok || !j?.success) throw new Error(j?.error || "No se pudo cargar");
         setGerentes(j.gerentes);
         setMarcas(j.marcas ?? []);
+        setVendedores(j.vendedores ?? []);
       })
       .catch((e) => setError(e?.message || "No se pudo cargar"));
   }, [vuelta]);
 
   const ordenadas = useMemo(() => [...marcas].sort((a, b) => a.nombre.localeCompare(b.nombre)), [marcas]);
+  const sinTarjeta = vendedores.filter((v) => !gerentes?.some((g) => g.email === v.email));
+
+  // La tarjeta del vendedor aparece vacía; queda guardado cuando se le agrega una marca y se guarda.
+  const agregarVendedor = () => {
+    const v = vendedores.find((x) => x.email === vendedor);
+    if (!v) return;
+    setGerentes((lista) => [...(lista ?? []), { email: v.email, nombre: v.nombre, asignaciones: [], rol: "vendedor", sede: v.sede }]);
+    setVendedor("");
+  };
 
   return (
     <div className="space-y-6">
-      <Encabezado icono={Settings2} titulo="Gerencia de Marca · Configuración" subtitulo="Qué marcas lleva cada gerente. Cada uno ve solo las suyas, en Valencia y Caracas." />
+      <Encabezado icono={Settings2} titulo="Gerencia de Marca · Configuración" subtitulo="Qué marcas lleva cada gerente. Cada uno ve solo las suyas, en las sedes de su país (Valencia y Caracas, o Panamá)." />
 
       <div className="bg-blue-50 border border-blue-100 text-blue-900 rounded-xl px-4 py-3 text-xs leading-relaxed">
-        Aquí salen los usuarios con el rol <b>Gerente de Marca</b> (se asigna en SuperAdmin › Usuarios).
+        Aquí salen los usuarios con el rol <b>Gerente de Marca</b> (se asigna en SuperAdmin › Usuarios) y los vendedores con marcas.
+        A un <b>vendedor</b> se le pueden dar marcas sin cambiarle el rol: sigue con sus pantallas y le sale «Mis marcas» en el menú.
         <b> {LINEAS.computo}</b> = todo lo de la marca menos impresoras, consumibles y papelería (PCs, laptops, monitores y accesorios).
       </div>
 
       {error && <Aviso error={error} onReintentar={() => setVuelta((v) => v + 1)} />}
+
+      {gerentes && sinTarjeta.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <select value={vendedor} onChange={(e) => setVendedor(e.target.value)} aria-label="Vendedor para darle marcas" className="h-9 w-full max-w-sm rounded-lg border border-slate-200 px-2 text-sm bg-white">
+            <option value="">Darle marcas a un vendedor…</option>
+            {sinTarjeta.map((v) => <option key={v.email} value={v.email}>{v.nombre}{v.sede ? ` · ${v.sede}` : ""}</option>)}
+          </select>
+          <button onClick={agregarVendedor} disabled={!vendedor} className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40">
+            <UserPlus size={14} /> Agregar
+          </button>
+        </div>
+      )}
 
       {!gerentes && !error ? (
         <p className="flex items-center gap-2 text-sm text-slate-500"><Loader2 size={15} className="animate-spin" /> Cargando…</p>

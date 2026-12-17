@@ -9,9 +9,10 @@ import { useEffect, useState } from "react";
 
 type EstadoMarcas = "cargando" | "con" | "sin" | "error";
 
-// Gerente de Marca: solo sus marcas, en Valencia y Caracas (lib/gerente-marca/).
+// Gerente de Marca: solo sus marcas, en las sedes de su país (lib/gerente-marca/).
 // Mientras el SuperAdmin no le asigna marcas, el menú tiene una sola sección y
-// todas sus pantallas muestran el aviso de pedirlas a soporte.
+// todas sus pantallas muestran el aviso de pedirlas a soporte. El vendedor con
+// marcas («Mis marcas») entra con su menú de siempre; sin marcas, ve el aviso.
 export default function GerenteMarcaLayout({
   children,
 }: {
@@ -20,6 +21,8 @@ export default function GerenteMarcaLayout({
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const rol = String(useAuthStore((s) => s.user?.role) ?? "").toLowerCase().trim();
   const esGerente = rol === "gerente de marca";
+  const esVendedor = rol === "seller" || rol === "vendedor";
+  const revisaMarcas = esGerente || esVendedor;
   const [marcas, setMarcas] = useState<EstadoMarcas>("cargando");
 
   useEffect(() => {
@@ -27,7 +30,7 @@ export default function GerenteMarcaLayout({
   }, []);
 
   useEffect(() => {
-    if (!esGerente) return;
+    if (!revisaMarcas) return;
     let vivo = true;
     setMarcas("cargando");
     fetch("/api/gerente-marca/asignaciones", { cache: "no-store" })
@@ -40,10 +43,10 @@ export default function GerenteMarcaLayout({
     return () => {
       vivo = false;
     };
-  }, [esGerente]);
+  }, [revisaMarcas]);
 
-  const sinMarcas = esGerente && marcas === "sin";
-  const esperando = esGerente && marcas === "cargando";
+  const sinMarcas = revisaMarcas && marcas === "sin";
+  const esperando = revisaMarcas && marcas === "cargando";
 
   return (
     <div className="flex min-h-dvh bg-[#f8fafc]">
@@ -56,7 +59,7 @@ export default function GerenteMarcaLayout({
       <Sidebar
         open={sidebarOpen}
         onToggle={() => setSidebarOpen(!sidebarOpen)}
-        soloSecciones={sinMarcas ? ["gm_sin_marcas"] : esperando ? [] : undefined}
+        soloSecciones={esGerente ? (sinMarcas ? ["gm_sin_marcas"] : esperando ? [] : undefined) : undefined}
       />
       <div
         className={`flex-1 min-w-0 flex flex-col transition-all duration-300 ${

@@ -11,7 +11,7 @@ import {
 } from "./comunes";
 
 /**
- * Inventario de las marcas del Gerente de Marca en Valencia y Caracas:
+ * Inventario de las marcas del Gerente de Marca en las sedes de su país:
  * existencia, reservado, disponible, por llegar y valor al costo, por marca
  * y por producto. Datos: /api/gerente-marca/inventario.
  */

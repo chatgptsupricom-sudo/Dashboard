@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireRoles } from "@/lib/auth/roles";
 import { asignacionesDe, marcasDeLaSesion, todasLasAsignaciones } from "@/lib/gerente-marca/asignaciones";
-import { ROLES_CON_MARCAS, SEDES_GERENTE, type Asignacion } from "@/lib/gerente-marca/tipos";
+import { ROLES_CON_MARCAS, sedesDeSesion, sedesElegidas, type Asignacion } from "@/lib/gerente-marca/tipos";
 
 /**
  * Guard de las APIs del Gerente de Marca. El gerente ve solo sus marcas (las
@@ -9,7 +9,9 @@ import { ROLES_CON_MARCAS, SEDES_GERENTE, type Asignacion } from "@/lib/gerente-
  * Electrodomésticos, todas. El SuperAdmin ve las
  * de un gerente con `?gerente=correo` o, sin él, las de todos juntos.
  *
- * `?sede=9|10` deja una sola sede; sin ella, las dos (Valencia y Caracas).
+ * `?sede=9|10|7` deja una sola sede; sin ella (o `ambas`), las de Venezuela.
+ * Cada uno ve solo las sedes de su país (`sedesDeSesion`): quien es de Panamá,
+ * solo Panamá; el SuperAdmin, las tres.
  */
 export async function alcanceGerente(
   request: NextRequest,
@@ -20,7 +22,7 @@ export async function alcanceGerente(
   const sp = request.nextUrl.searchParams;
 
   const sedeParam = sp.get("sede");
-  const sedes = SEDES_GERENTE.map((s) => s.id as number).filter((id) => !sedeParam || sedeParam === "ambas" || String(id) === sedeParam);
+  const sedes = sedesElegidas(sedesDeSesion(payload?.role, payload?.cids), sedeParam);
   if (sedes.length === 0) return { error: NextResponse.json({ error: "Sede inválida" }, { status: 400 }) };
 
   const esSuper = String(payload?.role || "").toLowerCase().trim() === "superadmin";

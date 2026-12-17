@@ -342,8 +342,10 @@ export default async function middleware(request: NextRequest) {
       }
 
       // 4c. Gerente de Marca. La configuración (qué marcas lleva cada uno)
-      // es solo del SuperAdmin.
-      if (pathname.includes("/gerente_marca") && !isGerenteMarca && !isSuperAdmin) {
+      // es solo del SuperAdmin. El vendedor entra para ver las marcas que el
+      // SuperAdmin le asignó (ticket #16); sin marcas, la pantalla lo dice y
+      // las APIs no le devuelven nada.
+      if (pathname.includes("/gerente_marca") && !isGerenteMarca && !isVendedor && !isSuperAdmin) {
         return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url));
       }
       // 4d. Marketing y Electrodomésticos.
