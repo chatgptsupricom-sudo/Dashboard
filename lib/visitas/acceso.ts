@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/auth/roles";
 import { respuestaSedeNoPermitida, sedeDelToken } from "@/lib/auth/sedeRol";
 import { query } from "@/lib/db";
+import { callOdooRPC } from "@/lib/odoo";
 import { sinRetirados } from "@/lib/vendedores/retirados";
 
 /**
@@ -47,9 +48,27 @@ export async function accesoPlanificacion(request: NextRequest): Promise<AccesoP
 
 /** Asesores activos de la sede (con usuario de Odoo). */
 export async function asesoresDeSede(companyId: number): Promise<{ userId: number; nombre: string }[]> {
+  // Todo vendedor con usuario activo en el panel, reciba leads o no: `sellers.activo`
+  // es «recibe leads» (Monitoreo Leads) y dejaba fuera a casi todos los de Valencia.
   const r = await query(
-    "SELECT name, user_id FROM sellers WHERE cids = ? AND activo = 1 AND user_id IS NOT NULL ORDER BY name",
+    `SELECT uc.id AS user_id, COALESCE(MAX(NULLIF(TRIM(s.name), '')), MAX(uc.name)) AS name
+       FROM users_config uc
+       JOIN roles r ON r.id = uc.role_id
+       LEFT JOIN sellers s ON s.user_id = uc.id
+      WHERE LOWER(TRIM(r.name)) IN ('seller', 'vendedor') AND uc.cids = ?
+      GROUP BY uc.id
+      ORDER BY name`,
     [companyId],
   );
-  return sinRetirados(r.rows as any[]).map((s) => ({ userId: Number(s.user_id), nombre: s.name }));
+  const filas = sinRetirados(r.rows as any[]);
+  if (filas.length === 0) return [];
+  // Sin el usuario activo en Odoo no puede entrar al panel: no se le exige plan.
+  const activos = await callOdooRPC<{ id: number }[]>("res.users", "search_read", [
+    [["id", "in", filas.map((s) => Number(s.user_id))], ["active", "=", true]],
+    ["id"],
+  ]);
+  const ok = activos ? new Set(activos.map((u) => u.id)) : null;
+  return filas
+    .filter((s) => !ok || ok.has(Number(s.user_id)))
+    .map((s) => ({ userId: Number(s.user_id), nombre: String(s.name || "").trim() }));
 }
