@@ -577,7 +577,9 @@ export function Sidebar({
     { id: "gm_dashboard", label: t("dashboard"), icon: LayoutDashboard, slug: "" },
     { id: "gm_inventario", label: "Inventario por marca", icon: Package, slug: "/inventario" },
     { id: "gm_antiguedad", label: "Antigüedad de inventario", icon: Timer, slug: "/antiguedad" },
+    { id: "gm_metas", label: "Meta del mes", icon: Target, slug: "/metas" },
     { id: "gm_ventas", label: "Ventas por marca", icon: TrendingUp, slug: "/ventas" },
+    { id: "gm_clientes", label: "Clientes y vendedores", icon: Users, slug: "/clientes" },
     { id: "gm_banco_imagenes", label: "Banco de Flyers", icon: Camera, slug: "/banco-imagenes" },
     // Única sección del Gerente de Marca mientras no tiene marcas asignadas.
     { id: "gm_sin_marcas", label: "Mis marcas", icon: Award, slug: "" },

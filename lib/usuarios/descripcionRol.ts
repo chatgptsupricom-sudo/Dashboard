@@ -126,7 +126,9 @@ export const SECCIONES: Record<string, Seccion> = {
   gm_dashboard: { area: "Marcas", nombre: "Dashboard", detalle: "el resumen de sus marcas" },
   gm_inventario: { area: "Marcas", nombre: "Inventario por marca", detalle: "existencia, disponible, por llegar y valor al costo" },
   gm_antiguedad: { area: "Marcas", nombre: "Antigüedad", detalle: "cuánto tiempo lleva el inventario en el almacén y cuánto se vendió cada mes" },
-  gm_ventas: { area: "Marcas", nombre: "Ventas por marca", detalle: "lo facturado y lo cobrado por número de parte" },
+  gm_metas: { area: "Marcas", nombre: "Meta del mes", detalle: "cuánto llevan vendido sus marcas contra la meta y contra el año anterior" },
+  gm_ventas: { area: "Marcas", nombre: "Ventas por marca", detalle: "lo facturado y lo cobrado por número de parte, y el año anterior" },
+  gm_clientes: { area: "Marcas", nombre: "Clientes y vendedores", detalle: "quién compra sus marcas, quién dejó de comprarlas y cuánto vende cada vendedor" },
   gm_banco_imagenes: { area: "Marcas", nombre: "Banco de Flyers", detalle: "los flyers de los productos de sus marcas" },
 
   // Cuentas por Cobrar

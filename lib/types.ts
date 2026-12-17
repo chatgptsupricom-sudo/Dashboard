@@ -609,7 +609,7 @@ export const rolePermissions: RolePermissions = {
     canEditUsers: false,
     canDisableUsers: false,
     canViewAudit: false,
-    sections: ["gm_dashboard", "gm_inventario", "gm_antiguedad", "gm_ventas", "gm_banco_imagenes", "actividad"],
+    sections: ["gm_dashboard", "gm_metas", "gm_inventario", "gm_antiguedad", "gm_ventas", "gm_clientes", "gm_banco_imagenes", "actividad"],
   },
   // Marketing y Electrodomésticos (lib/auth/marketingElectro.ts): lo mismo que
   // Inteligencia de Negocio menos Leads, más ventas e inventario por marca (todas

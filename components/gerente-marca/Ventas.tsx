@@ -4,9 +4,10 @@ import { useMemo, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Coins, HandCoins, Package, Receipt, Search, TrendingUp } from "lucide-react";
 import { descargarExcel } from "@/lib/excel";
 import { etiquetaAsignacion, nombreSedeGerente, type DatosVentas, type VentaProducto } from "@/lib/gerente-marca/tipos";
+import { variacion } from "@/lib/gerente-marca/comparacion";
 import {
   Aviso, Codigo, BotonExcel, BotonRecargar, Cargando, dinero, dineroCorto, Encabezado, fecha, MarcasEnVista, nombreMes,
-  porcentaje, SelectorGerente, SelectorSede, Tarjeta, Th, unidades, useDatos, useFiltros, useOrden,
+  porcentaje, SelectorGerente, SelectorSede, Tarjeta, Th, textoRangoAnterior, unidades, useDatos, useFiltros, useOrden, Variacion,
 } from "./comunes";
 
 /**
@@ -79,9 +80,13 @@ export function Ventas() {
         sumar(s, v);
         porSede.set(v.companyId, s);
       }
-      return { marcaId: a.marcaId, etiqueta: etiquetaAsignacion(a), total, porSede };
+      const ant = data.anioAnterior ? data.anioAnterior.filas.filter((x) => x.marcaId === a.marcaId) : null;
+      const anterior = ant ? { facturado: ant.reduce((s, x) => s + x.facturado, 0), unidades: ant.reduce((s, x) => s + x.unidades, 0) } : null;
+      return { marcaId: a.marcaId, etiqueta: etiquetaAsignacion(a), total, porSede, anterior };
     }).sort((x, y) => y.total.facturado - x.total.facturado);
   }, [data]);
+  const anterior = data?.anioAnterior ?? null;
+  const totalAnterior = anterior ? porMarca.reduce((s, m) => s + (m.anterior?.facturado ?? 0), 0) : null;
 
   const total = porMarca.reduce((t, m) => {
     t.unidades += m.total.unidades;
@@ -129,6 +134,11 @@ export function Ventas() {
           "Monto cobrado USD": Math.round(m.total.cobrado * 100) / 100,
           "% cobrado": pctCobrado(m.total) == null ? "" : Math.round(pctCobrado(m.total)! * 10) / 10,
           "Por cobrar USD": Math.round((m.total.facturado - m.total.cobrado) * 100) / 100,
+          ...(anterior ? {
+            [`Facturado año anterior USD (${anterior.desde} a ${anterior.hasta})`]: Math.round((m.anterior?.facturado ?? 0) * 100) / 100,
+            "Unidades año anterior": m.anterior?.unidades ?? 0,
+            "Variación %": variacion(m.total.facturado, m.anterior?.facturado) ?? "",
+          } : {}),
         })),
       },
       {
@@ -203,11 +213,26 @@ export function Ventas() {
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
-            <Tarjeta icono={Receipt} titulo="Facturado" valor={dineroCorto(total.facturado)} pie={`Sin IVA, ${textoRango}`} acento="bg-blue-50 text-blue-600" />
+            <Tarjeta
+              icono={Receipt}
+              titulo="Facturado"
+              valor={dineroCorto(total.facturado)}
+              pie={anterior && totalAnterior != null
+                ? <>Sin IVA. Año anterior: {dineroCorto(totalAnterior)} (<Variacion v={variacion(total.facturado, totalAnterior)} />)</>
+                : `Sin IVA, ${textoRango}`}
+              acento="bg-blue-50 text-blue-600"
+            />
             <Tarjeta icono={HandCoins} titulo="Cobrado" valor={dineroCorto(total.cobrado)} pie={`${porcentaje(pctCobrado(total))} de lo facturado`} acento="bg-emerald-50 text-emerald-600" />
             <Tarjeta icono={Coins} titulo="Por cobrar" valor={dineroCorto(total.facturado - total.cobrado)} pie="De esas mismas facturas" acento="bg-amber-50 text-amber-600" />
             <Tarjeta icono={Package} titulo="Unidades" valor={unidades(total.unidades)} pie={`${productos.length} números de parte vendidos`} acento="bg-violet-50 text-violet-600" />
           </div>
+
+          {anterior && (
+            <p className="text-xs text-slate-500">
+              El año anterior es lo facturado {textoRangoAnterior(anterior)}, sin IVA y sin las ventas entre sedes.
+              {anterior.conSmartbit && " Lo de antes de abril de 2026 sale del histórico de Smartbit (en Caracas, el monto por producto es estimado)."}
+            </p>
+          )}
 
           {/* Por marca */}
           <div className="bg-white border border-slate-200 rounded-2xl shadow-sm overflow-hidden">
@@ -223,6 +248,8 @@ export function Ventas() {
                     <th className="px-3 py-2.5 text-right">Unidades</th>
                     {variasSedes && sedes.map((s) => <th key={s} className="px-3 py-2.5 text-right">Fact. {nombreSedeGerente(s)}</th>)}
                     <th className="px-3 py-2.5 text-right">Facturado</th>
+                    {anterior && <th className="px-3 py-2.5 text-right" title={`Lo facturado ${textoRangoAnterior(anterior)}`}>Año anterior</th>}
+                    {anterior && <th className="px-3 py-2.5 text-right">Variación</th>}
                     <th className="px-3 py-2.5 text-right">Cobrado</th>
                     <th className="px-3 py-2.5 text-left min-w-[160px]">% cobrado</th>
                     <th className="px-3 py-2.5 text-right">Por cobrar</th>
@@ -237,6 +264,8 @@ export function Ventas() {
                         <td className="px-3 py-2.5 text-right">{unidades(m.total.unidades)}</td>
                         {variasSedes && sedes.map((s) => <td key={s} className="px-3 py-2.5 text-right text-slate-500">{dinero(m.porSede.get(s)?.facturado ?? 0)}</td>)}
                         <td className="px-3 py-2.5 text-right font-semibold">{dinero(m.total.facturado)}</td>
+                        {anterior && <td className="px-3 py-2.5 text-right text-slate-500">{dinero(m.anterior?.facturado ?? 0)}</td>}
+                        {anterior && <td className="px-3 py-2.5 text-right"><Variacion v={variacion(m.total.facturado, m.anterior?.facturado)} /></td>}
                         <td className="px-3 py-2.5 text-right">{dinero(m.total.cobrado)}</td>
                         <td className="px-3 py-2.5">
                           <div className="flex items-center gap-2">
@@ -257,6 +286,8 @@ export function Ventas() {
                       <td key={s} className="px-3 py-2.5 text-right">{dinero(porMarca.reduce((t, m) => t + (m.porSede.get(s)?.facturado ?? 0), 0))}</td>
                     ))}
                     <td className="px-3 py-2.5 text-right">{dinero(total.facturado)}</td>
+                    {anterior && <td className="px-3 py-2.5 text-right">{dinero(totalAnterior ?? 0)}</td>}
+                    {anterior && <td className="px-3 py-2.5 text-right"><Variacion v={variacion(total.facturado, totalAnterior)} /></td>}
                     <td className="px-3 py-2.5 text-right">{dinero(total.cobrado)}</td>
                     <td className="px-3 py-2.5 text-xs">{porcentaje(pctCobrado(total))}</td>
                     <td className="px-3 py-2.5 text-right">{dinero(total.facturado - total.cobrado)}</td>
