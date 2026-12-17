@@ -8,6 +8,8 @@ import { enviarCorreoActualizacion } from "@/lib/rma/emailActualizacion";
 import { errorEstadoNotaCredito } from "@/lib/rma/notaCredito";
 import { errorNotaEnCurso } from "@/lib/notas-credito/rma";
 import { errorEstadoFlujo } from "@/lib/rma/flujo";
+import { estadoPresupuestoDelCaso } from "@/lib/rma/presupuesto/datos";
+import { errorEstadoPorPresupuesto } from "@/lib/rma/presupuesto/tipos";
 
 const ESTADOS: EstadoProducto[] = [
   "por_llegar",
@@ -80,6 +82,11 @@ export async function PUT(
     if (errorNota) return NextResponse.json({ error: errorNota }, { status: 400 });
     const errorFlujo = await errorEstadoFlujo(status);
     if (errorFlujo) return NextResponse.json({ error: errorFlujo }, { status: 400 });
+    // Con un presupuesto previo abierto o rechazado, el equipo no pasa a reparación.
+    if (status && status !== producto.status) {
+      const errorPresupuesto = errorEstadoPorPresupuesto(await estadoPresupuestoDelCaso(caseId), status);
+      if (errorPresupuesto) return NextResponse.json({ error: errorPresupuesto }, { status: 400 });
+    }
     const cambiaEstado = !!status && status !== producto.status;
     if (cambiaEstado) {
       sets.push("status = ?");

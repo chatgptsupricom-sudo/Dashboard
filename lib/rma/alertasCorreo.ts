@@ -57,6 +57,12 @@ export function textoPlazo(p: Plazo): string {
     return `Ticket esperando el equipo hace ${d} día${d === 1 ? "" : "s"} hábil${d === 1 ? "" : "es"}`;
   }
   const partes: string[] = [];
+  const ec = p.esperaCliente;
+  if (ec && ec.nivel !== "ok") {
+    partes.push(
+      `Presupuesto sin respuesta del cliente: día ${ec.dias} de ${PLAZOS.respuesta.limite} (${ec.nivel === "vencido" ? "venció" : "vence"} ${fechaCaracas(ec.vence)})`,
+    );
+  }
   const dg = p.diagnostico;
   if (dg && dg.nivel !== "ok") {
     partes.push(

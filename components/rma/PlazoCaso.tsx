@@ -85,6 +85,19 @@ export function PlazoCaso({ caseId, version }: { caseId: number; version: string
           pie={t("plazo_por_llegar_pie", { fecha: fechaPlazo(plazo.porLlegar.desde, locale, false), limite: PLAZOS.porLlegar.limite })}
         />
       )}
+      {plazo.esperaCliente && (
+        <Tramo
+          titulo={t("plazo_titulo_espera_cliente")}
+          nivel={plazo.esperaCliente.nivel}
+          valor={plazo.esperaCliente.dias}
+          limite={PLAZOS.respuesta.limite}
+          detalle={t("plazo_espera_cliente", { dias: plazo.esperaCliente.dias, limite: PLAZOS.respuesta.limite })}
+          pie={t("plazo_espera_cliente_pie", {
+            desde: fechaPlazo(plazo.esperaCliente.desde, locale, false),
+            fecha: fechaPlazo(plazo.esperaCliente.vence, locale),
+          })}
+        />
+      )}
       {plazo.diagnostico && (
         <Tramo
           titulo={t("plazo_titulo_diagnostico")}
@@ -102,10 +115,12 @@ export function PlazoCaso({ caseId, version }: { caseId: number; version: string
           valor={plazo.taller.dia}
           limite={PLAZOS.taller.limite}
           detalle={t("plazo_dia_taller", { dia: plazo.taller.dia, limite: PLAZOS.taller.limite })}
-          pie={t("plazo_sale_antes", {
-            desde: fechaPlazo(plazo.taller.desde, locale, false),
-            fecha: fechaPlazo(plazo.taller.saleAntesDe, locale, false),
-          })}
+          pie={
+            t("plazo_sale_antes", {
+              desde: fechaPlazo(plazo.taller.desde, locale, false),
+              fecha: fechaPlazo(plazo.taller.saleAntesDe, locale, false),
+            }) + (plazo.taller.pausaHoras ? ` ${t("plazo_pausa_taller", { horas: plazo.taller.pausaHoras })}` : "")
+          }
         />
       )}
     </div>

@@ -57,6 +57,7 @@ import {
   CreditCard,
   DollarSign,
   FileSearch,
+  Calculator,
   FileText,
   Receipt,
   Monitor,
@@ -507,6 +508,8 @@ export function Sidebar({
     { id: "rma_por_llegar", label: t("rma_por_llegar"), icon: Inbox, slug: "/rma/por-llegar", absoluteHref: true },
     // Buscar factura o serial: valida si el equipo se compró en la empresa.
     { id: "rma_buscar_factura", label: t("rma_buscar_factura"), icon: FileSearch, slug: "/rma/buscar-factura", absoluteHref: true },
+    // Precios del servicio con costo, con que se arma el presupuesto previo (lib/rma/presupuesto).
+    { id: "rma_tabulador", label: t("rma_tabulador"), icon: Calculator, slug: "/rma/tabulador", absoluteHref: true },
     { id: "rma_inventario_supricom", label: t("rma_inventario_supricom"), icon: PackageCheck, slug: "/rma/inventario/supricom", absoluteHref: true },
     { id: "rma_inventario_externo", label: t("rma_inventario_externo"), icon: Globe, slug: "/rma/inventario/externo", absoluteHref: true },
     // Personal de RMA: lo registra RMA ("Recibio por RMA" del ingreso), no Seguridad.
@@ -1230,6 +1233,7 @@ export function Sidebar({
                             { label: t("rma"), href: `/${locale}/rma` },
                             { label: t("rma_por_llegar"), href: `/${locale}/rma/por-llegar` },
                             { label: t("rma_buscar_factura"), href: `/${locale}/rma/buscar-factura` },
+                            { label: t("rma_tabulador"), href: `/${locale}/rma/tabulador` },
                             { label: t("rma_inventario_supricom"), href: `/${locale}/rma/inventario/supricom` },
                             { label: t("rma_inventario_externo"), href: `/${locale}/rma/inventario/externo` },
                             { label: t("nota_credito"), href: `/${locale}/rma/nota-credito` },

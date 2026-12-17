@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
+import PresupuestoCliente from "@/components/servicio-tecnico/PresupuestoCliente";
 
 type TicketData = {
   case_number: string;
@@ -298,6 +299,10 @@ export default function ConsultarPage() {
                 </div>
               )}
             </div>
+
+            {/* Presupuesto previo: solo con el enlace de seguimiento, que es la
+                llave para aceptarlo o rechazarlo (lib/rma/presupuesto). */}
+            {tokenFromUrl && <PresupuestoCliente token={tokenFromUrl} locale={locale} />}
 
             {/* Datos del reporte */}
             <div className="pt-panel">
