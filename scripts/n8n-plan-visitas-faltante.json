@@ -1,0 +1,171 @@
+{
+  "name": "Planificación - Plan de visitas faltante",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "plan-visitas-faltante",
+        "options": {}
+      },
+      "name": "Webhook Plan",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "usuario-rol"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Valida lo que manda el panel (lib/visitas/planObligatorioDatos.ts): { evento: 'plan_visitas_faltante', aviso_id }.\n// Destinatarios y textos se leen de la MySQL en el nodo siguiente (el webhook es publico).\nconst body = $json.body || {};\nconst id = parseInt(body.aviso_id, 10);\nif (body.evento !== 'plan_visitas_faltante' || !(id > 0)) return null;\nreturn { json: { id } };\n"
+      },
+      "name": "Validar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=SELECT a.* FROM visit_plan_avisos a\n WHERE a.id = {{ $json.id }}\n   AND a.enviado_at IS NULL\n   AND a.created_at >= NOW() - INTERVAL 1 DAY\n   AND NOT EXISTS (SELECT 1 FROM visit_plans p JOIN visit_plan_items i ON i.plan_id = p.id\n                    WHERE p.company_id = a.company_id AND p.user_id = a.user_id AND p.semana_inicio = a.semana_inicio)\n LIMIT 1",
+        "options": {}
+      },
+      "name": "Leer aviso",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "position": [
+        448,
+        0
+      ],
+      "credentials": {
+        "mySql": {
+          "id": "REEMPLAZAR",
+          "name": "MySQL account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Arma el correo con la fila de \"Leer aviso\" (visit_plan_avisos, lib/visitas/planObligatorioDatos.ts).\n// Ningún texto ni dirección viene del webhook (es público). Sin fila = ya se mandó, tiene más de un día\n// o el asesor ya cargó el plan de esa semana.\nconst a = $json;\nif (!a || !a.id) return null;\nconst esCorreo = (v) => /^[^\\s@<>,;()]+@[^\\s@<>,;()]+\\.[^\\s@<>,;()]+$/.test(String(v || '').trim());\nconst para = String(a.email || '').trim().toLowerCase();\nif (!esCorreo(para)) return null;\nconst cc = String(a.gerentes || '').split(',').map((x) => x.trim().toLowerCase()).filter((x) => esCorreo(x) && x !== para);\n\nconst SEDES = { 9: 'Valencia', 10: 'Caracas', 7: 'Panamá' };\nconst sede = SEDES[Number(a.company_id)] || '';\nconst esc = (v) => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\"/g, '&quot;');\nconst fecha = (v) => {\n  const d = new Date(String(v).slice(0, 10) + 'T12:00:00Z');\n  return d.toLocaleDateString('es-VE', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });\n};\nconst url = (/^https?:\\/\\//.test(String(a.url_panel || '')) ? String(a.url_panel).replace(/\\/+$/, '') : 'https://panel.supricom.com.ve') + '/es/vendedores/planificacion';\nconst nombre = String(a.vendedor || '').trim();\nconst asunto = 'Plan de visitas sin cargar: semana del ' + fecha(a.semana_inicio);\nconst F = \"font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif\";\nconst p = (h) => '<p style=\"margin:14px 0 0 0;' + F + ';font-size:15px;line-height:1.65;color:#334155\">' + h + '</p>';\n\nconst lineas = [\n  'No ha cargado su plan de visitas de la semana del ' + fecha(a.semana_inicio) + (sede ? ' (' + sede + ')' : '') + '. El plazo venció el ' + fecha(a.plazo) + ' a las 10:00.',\n  'Mientras no lo cargue, la semana cuenta 0 % en su Cobertura territorial del Stoplight. La meta de esta semana es de ' + Number(a.meta) + ' visitas.',\n  'Puede cargarlo ahora en la sección Planificación del panel.',\n];\nconst html = '<!DOCTYPE html><html lang=\"es\"><head><meta charset=\"utf-8\"><title>' + esc(asunto) + '</title></head>' +\n  '<body style=\"margin:0;padding:0;background:#F6F7F9\"><table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\"><tr><td align=\"center\" style=\"padding:32px 12px\">' +\n  '<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"max-width:600px\"><tr><td style=\"background:#FFFFFF;border:1px solid #E5E7EB;border-radius:12px;padding:40px\">' +\n  '<div style=\"width:32px;height:3px;background:#DC2626;border-radius:2px;line-height:3px;font-size:0\">&nbsp;</div>' +\n  '<h1 style=\"margin:22px 0 0 0;' + F + ';font-size:22px;font-weight:700;color:#0F172A\">Plan de visitas sin cargar</h1>' +\n  p('Estimado(a)' + (nombre ? ' ' + esc(nombre) : '') + ':') + lineas.map((l) => p(esc(l))).join('') +\n  '<table role=\"presentation\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\" style=\"margin:26px 0 0 0\"><tr><td style=\"border-radius:8px;background:#0F172A\">' +\n  '<a href=\"' + esc(url) + '\" style=\"display:inline-block;padding:12px 24px;' + F + ';font-size:14px;font-weight:600;color:#FFFFFF;text-decoration:none\">Cargar mi plan</a></td></tr></table>' +\n  p('Atentamente,<br><strong style=\"color:#0F172A\">Panel SUPRICOM</strong>') +\n  '</td></tr><tr><td style=\"padding:20px 4px 0 4px;' + F + ';font-size:12px;color:#94A3B8\">Mensaje automático. Su gerencia de ventas va en copia.</td></tr></table></td></tr></table></body></html>';\nconst texto = ['Estimado(a)' + (nombre ? ' ' + nombre : '') + ':', '', ...lineas, '', 'Cargar mi plan: ' + url, '', 'Atentamente,', 'Panel SUPRICOM'].join('\\n');\n\nconst b64 = (s) => Buffer.from(s, 'utf8').toString('base64');\nconst partir = (s) => s.replace(/.{1,76}/g, (l) => l + '\\r\\n');\nconst limite = 'plan-' + a.id + '-' + Date.now().toString(36);\nconst mime = [\n  'From: =?UTF-8?B?' + b64('Panel SUPRICOM') + '?= <dmedina@supricom.com.ve>',\n  'To: ' + para,\n  ...(cc.length ? ['Cc: ' + cc.join(', ')] : []),\n  'Subject: =?UTF-8?B?' + b64(asunto) + '?=',\n  'MIME-Version: 1.0',\n  'Content-Type: multipart/alternative; boundary=\"' + limite + '\"',\n  '',\n  '--' + limite, 'Content-Type: text/plain; charset=\"UTF-8\"', 'Content-Transfer-Encoding: base64', '', partir(b64(texto)),\n  '--' + limite, 'Content-Type: text/html; charset=\"UTF-8\"', 'Content-Transfer-Encoding: base64', '', partir(b64(html)),\n  '--' + limite + '--', '',\n].join('\\r\\n');\nconst raw = Buffer.from(mime, 'utf8').toString('base64').replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, '');\nreturn { json: { aviso_id: Number(a.id), para, asunto, raw } };\n"
+      },
+      "name": "Armar correo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "gmailOAuth2",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ raw: $json.raw }) }}",
+        "options": {}
+      },
+      "name": "Enviar correo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        896,
+        0
+      ],
+      "credentials": {
+        "gmailOAuth2": {
+          "id": "REEMPLAZAR",
+          "name": "Cuenta del panel"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "=UPDATE visit_plan_avisos SET enviado_at = NOW() WHERE id = {{ $('Armar correo').item.json.aviso_id }}",
+        "options": {}
+      },
+      "name": "Marcar enviado",
+      "type": "n8n-nodes-base.mySql",
+      "typeVersion": 2.5,
+      "position": [
+        1120,
+        0
+      ],
+      "credentials": {
+        "mySql": {
+          "id": "REEMPLAZAR",
+          "name": "MySQL account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook Plan": {
+      "main": [
+        [
+          {
+            "node": "Validar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar": {
+      "main": [
+        [
+          {
+            "node": "Leer aviso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Leer aviso": {
+      "main": [
+        [
+          {
+            "node": "Armar correo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Armar correo": {
+      "main": [
+        [
+          {
+            "node": "Enviar correo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Enviar correo": {
+      "main": [
+        [
+          {
+            "node": "Marcar enviado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
