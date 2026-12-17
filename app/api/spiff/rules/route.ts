@@ -3,6 +3,7 @@ import { veTodasLasSedes } from "@/lib/auth/inteligenciaNegocio";
 import { esRolAdministracion, sedeDelToken } from "@/lib/auth/sedeRol";
 import { editaReglas, eligeSedeSpiff } from "@/lib/spiff/acceso";
 import { callOdooRPC } from "@/lib/odoo";
+import { asegurarColumnasSpiff } from "@/lib/spiff/columnas";
 import { jwtVerify } from "jose";
 import { NextResponse } from "next/server";
 import { jwtSecretBytes } from "@/lib/secretos";
@@ -84,6 +85,7 @@ export async function GET(request: Request) {
       if (!targetCompanyId) return NextResponse.json([]);
     }
 
+    await asegurarColumnasSpiff();
     let result;
     if (targetCompanyId) {
       result = await query("SELECT * FROM spiff_rules WHERE company_id = ? ORDER BY created_at DESC", [targetCompanyId]);
@@ -111,10 +113,11 @@ export async function POST(request: Request) {
     const body = await request.json();
     const {
       company_id, brand_name, target_amount, spiff_amount,
-      tipo, product_name, product_id, modo, fecha_inicio, fecha_fin,
+      tipo, product_name, product_id, categ_id, categ_name, modo, fecha_inicio, fecha_fin,
     } = body;
 
-    if (!brand_name || !target_amount || !spiff_amount) {
+    // Solo la regla por categoría puede ir sin marca (= todas las marcas).
+    if ((!brand_name && tipo !== "categoria") || !target_amount || !spiff_amount) {
       return NextResponse.json({ error: "Faltan campos obligatorios" }, { status: 400 });
     }
     if (!(Number(target_amount) > 0) || !(Number(spiff_amount) > 0)) {
@@ -123,10 +126,14 @@ export async function POST(request: Request) {
     if (tipo === "producto" && !product_id) {
       return NextResponse.json({ error: "Elige el producto de la regla" }, { status: 400 });
     }
+    if (tipo === "categoria" && !categ_id) {
+      return NextResponse.json({ error: "Elige la categoría de la regla" }, { status: 400 });
+    }
     if (fecha_inicio && fecha_fin && String(fecha_fin) < String(fecha_inicio)) {
       return NextResponse.json({ error: "La fecha de fin es anterior a la de inicio" }, { status: 400 });
     }
 
+    await asegurarColumnasSpiff();
     let effectiveCompanyId = role.toLowerCase().trim() === "superadmin"
       ? (company_id ? parseInt(company_id) : null)
       : Number(payload.cids);
@@ -142,14 +149,16 @@ export async function POST(request: Request) {
 
     const result = await query(
       `INSERT INTO spiff_rules
-        (company_id, brand_name, tipo, product_name, product_id, target_amount, spiff_amount, modo, fecha_inicio, fecha_fin, created_by)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (company_id, brand_name, tipo, product_name, product_id, categ_id, categ_name, target_amount, spiff_amount, modo, fecha_inicio, fecha_fin, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         effectiveCompanyId,
-        brand_name.trim(),
-        tipo || "marca",
-        product_name || null,
-        product_id || null,
+        String(brand_name || "").trim(),
+        ["producto", "categoria"].includes(tipo) ? tipo : "marca",
+        tipo === "producto" ? product_name || null : null,
+        tipo === "producto" ? product_id || null : null,
+        tipo === "categoria" ? Number(categ_id) : null,
+        tipo === "categoria" ? categ_name || null : null,
         target_amount,
         spiff_amount,
         modo === "cantidad" ? "cantidad" : "monto",
@@ -177,22 +186,39 @@ export async function PATCH(request: Request) {
 
   try {
     const body = await request.json();
-    const { id, brand_name, target_amount, spiff_amount, active, tipo, product_name, product_id, modo, fecha_inicio, fecha_fin } = body;
+    const { id, brand_name, target_amount, spiff_amount, active, tipo, product_name, product_id, categ_id, categ_name, modo, fecha_inicio, fecha_fin } = body;
 
     if (!id) return NextResponse.json({ error: "Falta id" }, { status: 400 });
     const ajena = await errorReglaAjena(payload, id);
     if (ajena) return ajena;
+    if (tipo !== undefined && !["marca", "producto", "categoria"].includes(tipo)) {
+      return NextResponse.json({ error: "Tipo de regla no válido" }, { status: 400 });
+    }
+    if (tipo === "producto" && !product_id) {
+      return NextResponse.json({ error: "Elige el producto de la regla" }, { status: 400 });
+    }
+    if (tipo === "categoria" && !categ_id) {
+      return NextResponse.json({ error: "Elige la categoría de la regla" }, { status: 400 });
+    }
+    await asegurarColumnasSpiff();
 
     const updates: string[] = [];
     const params: any[] = [];
 
-    if (brand_name !== undefined) { updates.push("brand_name = ?"); params.push(brand_name.trim()); }
+    if (brand_name !== undefined) {
+      if (!String(brand_name || "").trim() && tipo !== "categoria") {
+        return NextResponse.json({ error: "Elige la marca de la regla" }, { status: 400 });
+      }
+      updates.push("brand_name = ?"); params.push(String(brand_name || "").trim());
+    }
     if (target_amount !== undefined) { updates.push("target_amount = ?"); params.push(target_amount); }
     if (spiff_amount !== undefined) { updates.push("spiff_amount = ?"); params.push(spiff_amount); }
     if (active !== undefined) { updates.push("active = ?"); params.push(active ? 1 : 0); }
     if (tipo !== undefined) { updates.push("tipo = ?"); params.push(tipo); }
     if (product_name !== undefined) { updates.push("product_name = ?"); params.push(product_name || null); }
     if (product_id !== undefined) { updates.push("product_id = ?"); params.push(product_id || null); }
+    if (categ_id !== undefined) { updates.push("categ_id = ?"); params.push(categ_id ? Number(categ_id) : null); }
+    if (categ_name !== undefined) { updates.push("categ_name = ?"); params.push(categ_name || null); }
     if (modo !== undefined) { updates.push("modo = ?"); params.push(modo); }
     if (fecha_inicio !== undefined) { updates.push("fecha_inicio = ?"); params.push(fecha_inicio || null); }
     if (fecha_fin !== undefined) { updates.push("fecha_fin = ?"); params.push(fecha_fin || null); }

@@ -47,18 +47,16 @@ export function puedeVerReportesComerciales(usuario: {
 }
 
 /**
- * Marca a la que queda fijado el usuario:
- *   - superadmin / gerencia de ventas: `null` (elige libremente entre las
- *     marcas que vende su sede, más "TODAS").
- *   - usuario de la lista de correos: siempre "EZVIZ" (no ve el selector).
+ * Marca a la que queda fijado el usuario. Desde dic-2026 nadie queda fijado:
+ * todo el que tiene acceso (también la lista de correos, antes clavada en
+ * "EZVIZ") elige entre las marcas de su sede, más "TODAS". La marca con que
+ * arranca sigue siendo `marcaPorDefectoSede` (EZVIZ en Panamá).
  */
-export function marcaFijaDe(usuario: {
+export function marcaFijaDe(_usuario: {
   role?: string | null;
   email?: string | null;
 }): string | null {
-  const rol = (usuario.role || "").toLowerCase().trim();
-  if (ROLES_CON_ACCESO.includes(rol)) return null;
-  return "EZVIZ";
+  return null;
 }
 
 /**

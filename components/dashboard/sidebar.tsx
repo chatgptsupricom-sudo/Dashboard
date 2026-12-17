@@ -719,7 +719,7 @@ export function Sidebar({
   // Sorteo de clientes y Opiniones (encuesta a clientes) van en Marketing, y
   // Reportes Comerciales en Ventas: sueltos alargaban la lista del superAdmin.
   const marketingSuperAdminIds = ["catalogo_disenos", "material_pop", "competencia_redes", "kpi_contenido", "clientes_marketing", "sorteo_caracas", "opiniones"];
-  const ventasSuperAdminIds = ["reportes_comerciales", "semaforo_clientes", "cupo_credito", "perfiles_clientes", "precios_tienda", "crear_cliente", "mercancia_valencia"];
+  const ventasSuperAdminIds = ["reportes_comerciales", "semaforo_clientes", "cupo_credito", "perfiles_clientes", "precios_tienda", "crear_cliente", "mercancia_valencia", "planificacion_visitas"];
 
   const isSellerPausado =
     (userRole?.toLowerCase().trim() === "seller" ||
@@ -1717,6 +1717,13 @@ export function Sidebar({
                               label: "Precios faltantes de la tienda",
                               href: `/${locale}/precios-tienda`,
                               permission: "precios_tienda",
+                            }]
+                          : []),
+                        ...(isSuperAdminRole && allowedSections.includes("planificacion_visitas")
+                          ? [{
+                              label: "Planificación de visitas",
+                              href: `${basePath}/planificacion`,
+                              permission: "planificacion_visitas",
                             }]
                           : []),
                         ...(isSuperAdminRole && allowedSections.includes("mercancia_valencia")

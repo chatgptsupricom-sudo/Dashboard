@@ -8,6 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Aviso, EstadoCarga, Pestanas, Tarjeta, fechaCorta, money } from "@/components/administracion/comunes";
 import { TablaReporte, type Columna } from "@/components/inteligencia-negocio/reportes/comunes";
+import { ComprasCartera, ComprasDelCliente } from "./ComprasMarcas";
 import {
   ESTADO,
   MESES_HISTORIA,
@@ -31,7 +32,7 @@ import {
  * gerencia, su sede con el resumen por vendedor; la dirección, las tres sedes.
  */
 
-type Pestana = "clientes" | "vendedores" | "reglas";
+type Pestana = "clientes" | "compras" | "vendedores" | "reglas";
 type Fila = FilaSemaforo & { sede: string; estadoTexto: string; cambio: string };
 
 function Luz({ estado, tam = 10 }: { estado: EstadoSemaforo; tam?: number }) {
@@ -120,6 +121,8 @@ export default function PantallaSemaforo() {
     () => [...new Set(filas.map((f) => f.vendedor))].sort((a, b) => a.localeCompare(b)),
     [filas],
   );
+  const nombres = useMemo(() => new Map(filas.map((f) => [f.id, f.cliente])), [filas]);
+  const vendedorId = vendedor ? (filas.find((f) => f.vendedor === vendedor)?.vendedorId ?? 0) : null;
   const deVendedor = useMemo(() => (vendedor ? filas.filter((f) => f.vendedor === vendedor) : filas), [filas, vendedor]);
   const visibles = useMemo(
     () => deVendedor.filter((f) => (!estados.length || estados.includes(f.estado)) && (!soloCambios || f.cambio)),
@@ -342,6 +345,7 @@ export default function PantallaSemaforo() {
           <Pestanas<Pestana>
             opciones={[
               { value: "clientes", label: "Clientes", contador: visibles.length },
+              { value: "compras", label: "Marcas y productos" },
               ...(datos.soloCartera ? [] : [{ value: "vendedores" as Pestana, label: "Por vendedor", contador: resumen.length }]),
               { value: "reglas", label: datos.puedeConfigurar ? "Reglas y umbrales" : "Cómo se calcula" },
             ]}
@@ -412,6 +416,35 @@ export default function PantallaSemaforo() {
             </div>
           )}
 
+          {pestana === "compras" && (
+            <div className="space-y-3">
+              {!datos.soloCartera && (
+                <select
+                  value={vendedor}
+                  onChange={(e) => setVendedor(e.target.value)}
+                  className="border rounded-lg px-3 h-9 text-sm bg-white max-w-[260px]"
+                  aria-label="Vendedor"
+                >
+                  <option value="">Elige un vendedor</option>
+                  {vendedores.map((v) => (
+                    <option key={v} value={v}>
+                      {v}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <ComprasCartera
+                sede={datos.sedes.length > 1 ? "todas" : String(datos.sedes[0])}
+                vendedorId={vendedorId}
+                soloCartera={datos.soloCartera}
+                variasSedes={datos.sedes.length > 1}
+                clientes={nombres}
+                hoy={datos.hoy}
+                alAbrir={(id) => setDetalle(filas.find((f) => f.id === id) ?? null)}
+              />
+            </div>
+          )}
+
           {pestana === "vendedores" && (
             <TablaVendedores
               filas={resumen}
@@ -432,7 +465,7 @@ export default function PantallaSemaforo() {
       )}
 
       <Dialog open={!!detalle} onOpenChange={(o) => !o && setDetalle(null)}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto [&>*]:min-w-0">
           {detalle && datos && <Detalle fila={detalle} hoy={datos.hoy} ventana={datos.ventana} />}
         </DialogContent>
       </Dialog>
@@ -549,7 +582,7 @@ function Detalle({ fila, hoy, ventana }: { fila: Fila; hoy: string; ventana: num
       <DialogHeader>
         <DialogTitle className="flex items-center gap-2 pr-6">
           <Insignia estado={fila.estado} />
-          <span className="truncate">{fila.cliente}</span>
+          <span className="min-w-0 truncate">{fila.cliente}</span>
         </DialogTitle>
       </DialogHeader>
       <div className="space-y-4">
@@ -583,6 +616,8 @@ function Detalle({ fila, hoy, ventana }: { fila: Fila; hoy: string; ventana: num
             ))}
           </div>
         </div>
+
+        <ComprasDelCliente sede={fila.companyId} clienteId={fila.id} />
 
         <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
           {datosFila.map(([k, v]) => (
@@ -666,7 +701,7 @@ function Reglas({ config, editable, alGuardar }: { config: ConfigSemaforo; edita
           </p>
           <p>
             <b>Venta</b>: facturas y recibos de Odoo en USD sin IVA, notas de crédito restando, sin servicios ni empresas
-            del grupo; antes de abril de 2026, Smartbit por RIF. <b>Último contacto</b>: la cotización o pedido más reciente,
+            del grupo; antes de abril de 2026, Smartbit por RIF (en Panamá, por nombre del cliente). <b>Último contacto</b>: la cotización o pedido más reciente,
             una nota, correo o actividad en el contacto de Odoo, o una visita del vendedor anotada en el panel.
           </p>
         </CardContent>

@@ -15,11 +15,16 @@ const rangoMes = (mes: string) => {
   return { inicio: `${mes}-01`, fin: `${mes}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}` };
 };
 
+type Tipo = "marca" | "producto" | "categoria";
+const tipoDe = (t: string | null | undefined): Tipo => (t === "producto" || t === "categoria" ? t : "marca");
+
 const vacio = () => ({
-  tipo: "marca" as "marca" | "producto",
+  tipo: "marca" as Tipo,
   brand_name: "",
   product_id: null as number | null,
   product_name: "",
+  categ_id: null as number | null,
+  categ_name: "",
   modo: "monto" as "monto" | "cantidad",
   target_amount: "",
   spiff_amount: "",
@@ -74,6 +79,8 @@ export default function FormReglaSpiff({
   const [marcas, setMarcas] = useState<string[]>([]);
   const [productos, setProductos] = useState<{ id: number; name: string }[]>([]);
   const [cargandoProductos, setCargandoProductos] = useState(false);
+  const [categorias, setCategorias] = useState<{ id: number; name: string; productos: number }[]>([]);
+  const [cargandoCategorias, setCargandoCategorias] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState("");
 
@@ -90,10 +97,12 @@ export default function FormReglaSpiff({
         })())
       : { inicio: r.fecha_inicio || "", fin: r.fecha_fin || "" };
     setForm({
-      tipo: r.tipo === "producto" ? "producto" : "marca",
+      tipo: tipoDe(r.tipo),
       brand_name: r.brand_name,
       product_id: r.product_id,
       product_name: r.product_name || "",
+      categ_id: r.categ_id ?? null,
+      categ_name: r.categ_name || "",
       modo: r.modo === "cantidad" ? "cantidad" : "monto",
       target_amount: String(r.target_amount),
       spiff_amount: String(r.spiff_amount),
@@ -120,9 +129,22 @@ export default function FormReglaSpiff({
     return () => { cancelado = true; };
   }, [modo, form.tipo, form.brand_name, marcas]);
 
+  useEffect(() => {
+    // Sin marca = categorías de todas las marcas.
+    if (!modo || form.tipo !== "categoria" || (!!form.brand_name && !marcas.includes(form.brand_name) && form.brand_name !== (modo.tipo !== "nueva" ? modo.regla.brand_name : ""))) { setCategorias([]); return; }
+    let cancelado = false;
+    setCargandoCategorias(true);
+    fetch(`/api/spiff/categories?${new URLSearchParams({ brand: form.brand_name })}`, { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : []))
+      .then((d) => { if (!cancelado) setCategorias(Array.isArray(d) ? d : []); })
+      .catch(() => { if (!cancelado) setCategorias([]); })
+      .finally(() => { if (!cancelado) setCargandoCategorias(false); });
+    return () => { cancelado = true; };
+  }, [modo, form.tipo, form.brand_name, marcas]);
+
   const meta = parseFloat(form.target_amount);
   const premio = parseFloat(form.spiff_amount);
-  const completa = !!form.brand_name && meta > 0 && premio > 0 && (form.tipo === "marca" || !!form.product_id);
+  const completa = (!!form.brand_name || form.tipo === "categoria") && meta > 0 && premio > 0 && (form.tipo === "marca" || (form.tipo === "producto" ? !!form.product_id : !!form.categ_id));
   const fechasMal = !!form.fecha_inicio && !!form.fecha_fin && form.fecha_fin < form.fecha_inicio;
   // La marca tiene que llamarse igual que en Odoo (salvo la que ya tenía la regla que se edita).
   const marcaOriginal = modo && modo.tipo !== "nueva" ? modo.regla.brand_name : null;
@@ -130,7 +152,7 @@ export default function FormReglaSpiff({
 
   // Otra regla activa de lo mismo con fechas que se pisan: pagaría dos veces la misma venta.
   const solapadas = useMemo(() => {
-    if (!form.brand_name) return [];
+    if (!form.brand_name && form.tipo !== "categoria") return [];
     const ini = form.fecha_inicio || "0000-01-01";
     const fin = form.fecha_fin || "9999-12-31";
     const editando = modo?.tipo === "editar" ? modo.regla.id : null;
@@ -139,6 +161,7 @@ export default function FormReglaSpiff({
       r.brand_name.trim().toLowerCase() === form.brand_name.trim().toLowerCase() &&
       (r.tipo || "marca") === form.tipo &&
       (form.tipo !== "producto" || (r.product_id || null) === (form.product_id || null)) &&
+      (form.tipo !== "categoria" || (r.categ_id || null) === (form.categ_id || null)) &&
       (r.fecha_inicio || "0000-01-01") <= fin && (r.fecha_fin || "9999-12-31") >= ini);
   }, [reglas, form, modo]);
 
@@ -152,6 +175,8 @@ export default function FormReglaSpiff({
       tipo: form.tipo,
       product_id: form.tipo === "producto" ? form.product_id : null,
       product_name: form.tipo === "producto" ? form.product_name : null,
+      categ_id: form.tipo === "categoria" ? form.categ_id : null,
+      categ_name: form.tipo === "categoria" ? form.categ_name : null,
       modo: form.modo,
       target_amount: meta,
       spiff_amount: premio,
@@ -175,7 +200,9 @@ export default function FormReglaSpiff({
     }
   };
 
-  const que = form.tipo === "producto" ? (form.product_name || "el producto elegido") : (form.brand_name ? `cualquier producto ${form.brand_name}` : "la marca elegida");
+  const que = form.tipo === "producto" ? (form.product_name || "el producto elegido")
+    : form.tipo === "categoria" ? `productos ${form.brand_name || "de cualquier marca"} de la categoría ${form.categ_name || "elegida"} (y sus subcategorías)`
+    : (form.brand_name ? `cualquier producto ${form.brand_name}` : "la marca elegida");
   const ejemplo = meta > 0 && premio > 0 ? meta * 2.4 : 0;
 
   return (
@@ -189,17 +216,34 @@ export default function FormReglaSpiff({
         <div className="space-y-5">
           <Paso n={1} titulo="¿Qué se premia?">
             <div className="space-y-2">
-              <Segmento valor={form.tipo} opciones={[["marca", "Toda una marca"], ["producto", "Un producto"]]} onCambio={(v) => setForm((f) => ({ ...f, tipo: v, product_id: null, product_name: "" }))} />
+              <Segmento valor={form.tipo} opciones={[["marca", "Toda una marca"], ["categoria", "Una categoría"], ["producto", "Un producto"]]} onCambio={(v) => setForm((f) => ({ ...f, tipo: v, product_id: null, product_name: "", categ_id: null, categ_name: "" }))} />
               <input
                 list="spiff-marcas"
                 value={form.brand_name}
-                onChange={(e) => setForm((f) => ({ ...f, brand_name: e.target.value, product_id: null, product_name: "" }))}
-                placeholder={marcas.length ? "Escribe o elige la marca" : "Cargando marcas…"}
+                onChange={(e) => setForm((f) => ({ ...f, brand_name: e.target.value, product_id: null, product_name: "", categ_id: null, categ_name: "" }))}
+                placeholder={!marcas.length ? "Cargando marcas…" : form.tipo === "categoria" ? "Todas las marcas (o escribe una)" : "Escribe o elige la marca"}
                 className={campo}
               />
               <datalist id="spiff-marcas">{marcas.map((m) => <option key={m} value={m} />)}</datalist>
               {marcaDesconocida && (
                 <p className="text-xs text-amber-700">Elige una marca de la lista: tiene que llamarse igual que en Odoo.</p>
+              )}
+              {form.tipo === "categoria" && (
+                <select
+                  value={form.categ_id ?? ""}
+                  onChange={(e) => {
+                    const c = categorias.find((x) => x.id === Number(e.target.value));
+                    setForm((f) => ({ ...f, categ_id: c?.id ?? null, categ_name: c?.name ?? "" }));
+                  }}
+                  disabled={cargandoCategorias}
+                  className={campo}
+                >
+                  <option value="">
+                    {cargandoCategorias ? "Cargando categorías…" : categorias.length ? "Elige la categoría" : "Sin productos a la venta de esa marca"}
+                  </option>
+                  {form.categ_id && !categorias.some((c) => c.id === form.categ_id) && <option value={form.categ_id}>{form.categ_name}</option>}
+                  {categorias.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.productos})</option>)}
+                </select>
               )}
               {form.tipo === "producto" && (
                 <select

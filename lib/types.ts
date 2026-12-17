@@ -90,6 +90,7 @@ export const rolePermissions: RolePermissions = {
       "reporte_ventas", // Reporte de Ventas (desglose Smartbitt + clientes inactivos)
       "semaforo_clientes", // Semáforo de clientes: cartera en verde/amarillo/rojo (lib/semaforo-clientes)
       "mercancia_valencia", // Mercancía que Caracas le compró a Valencia y cuánto sigue allá (lib/ventas/mercanciaValencia.ts)
+      "planificacion_visitas", // Planificación de visitas (PL-CAP-01), en el desplegable Ventas
       "cupo_credito", // Cupo de crédito: consumo del límite por cliente, vendedor y zona, con histórico (lib/cupo-credito)
       "perfiles_clientes", // Perfiles que los clientes escriben en Mi cuenta de la tienda web (lib/tienda-web/clientes/perfilesPanel.ts)
       "rotacion_inventario", // Rotación de inventario: semáforo por días sin venta y apoyo de marcas (lib/rotacion-inventario)

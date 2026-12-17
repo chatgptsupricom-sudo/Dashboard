@@ -5,6 +5,7 @@ import { ROLES_ADMINISTRACION, respuestaSedeNoPermitida } from "@/lib/auth/sedeR
 import { query } from "@/lib/db";
 import { editaReglasDe, eligeSedeSpiff, sedeDelSpiff } from "@/lib/spiff/acceso";
 import { calcularSpiffDelMes } from "@/lib/spiff/calculo";
+import { asegurarColumnasSpiff } from "@/lib/spiff/columnas";
 
 export const dynamic = "force-dynamic";
 
@@ -46,10 +47,11 @@ export async function GET(request: NextRequest) {
       ? mesParam.split("-").map(Number)
       : [now.getFullYear(), now.getMonth() + 1];
 
+    await asegurarColumnasSpiff();
     const [data, reglas] = await Promise.all([
       calcularSpiffDelMes(companyId, anio, mes, { conFacturas: true }),
       query(
-        `SELECT id, company_id, brand_name, tipo, product_name, product_id, target_amount, spiff_amount,
+        `SELECT id, company_id, brand_name, tipo, product_name, product_id, categ_id, categ_name, target_amount, spiff_amount,
                 modo, fecha_inicio, fecha_fin, active, created_at
            FROM spiff_rules WHERE company_id = ? ORDER BY created_at DESC`,
         [companyId],
@@ -64,6 +66,7 @@ export async function GET(request: NextRequest) {
         target_amount: Number(r.target_amount) || 0,
         spiff_amount: Number(r.spiff_amount) || 0,
         product_id: r.product_id != null ? Number(r.product_id) : null,
+        categ_id: r.categ_id != null ? Number(r.categ_id) : null,
         active: Number(r.active) ? 1 : 0,
         fecha_inicio: dia(r.fecha_inicio),
         fecha_fin: dia(r.fecha_fin),

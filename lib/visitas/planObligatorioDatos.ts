@@ -125,7 +125,7 @@ export async function avisarFaltantes(ahora = new Date()) {
       if (!estado.vencido || faltantes.length === 0) continue;
       const g = await query(
         `SELECT uc.email FROM users_config uc JOIN roles r ON r.id = uc.role_id
-          WHERE LOWER(TRIM(r.name)) = 'gerencia de ventas' AND uc.cids = ? AND COALESCE(uc.is_active, 1) = 1`,
+          WHERE LOWER(TRIM(r.name)) = 'gerencia de ventas' AND uc.cids = ?`,
         [cid],
       );
       const gerentes = (g.rows as any[]).map((x) => String(x.email || "").trim()).filter(Boolean).join(",");
