@@ -167,6 +167,8 @@ interface DatosSede {
   contactos: Map<number, Contacto>;
   compras: Map<number, DiaCompra[]>;
   contacto: Map<number, { dia: string; origen: string }>;
+  /** Cada contacto de Odoo (hijos y RIF repetidos incluidos) → su cliente en `contactos`. */
+  alias: Map<number, number>;
   sinSmartbit: boolean;
 }
 
@@ -350,8 +352,15 @@ async function leerSede(companyId: number, hoy: string): Promise<DatosSede> {
     }
   }
 
+  const alias = new Map<number, number>();
+  for (const id of [...contactos.keys(), ...duplicado.keys(), ...comercial.keys()]) {
+    const c = aComercial(id);
+    if (c && contactos.has(c)) alias.set(id, c);
+  }
+
   return {
     contactos,
+    alias,
     compras: new Map([...compras].map(([id, dias]) => [id, [...dias.values()]])),
     contacto,
     sinSmartbit,
@@ -367,10 +376,16 @@ export interface SemaforoSede {
   sinSmartbit: boolean;
 }
 
+/** Cartera y compras de la sede. Caché de 10 min, la comparten el semáforo y las compras por marca. */
+export function datosDeSede(companyId: number): Promise<DatosSede> {
+  const hoy = hoyCaracas();
+  return cachear(`semaforo|datos|${companyId}|${hoy}`, () => leerSede(companyId, hoy));
+}
+
 /** Semáforo de toda la cartera de una sede. Caché de 10 min por sede, ventana y umbrales. */
 export function semaforoDeSede(companyId: number, ventana: Ventana, cfg: ConfigSemaforo): Promise<SemaforoSede> {
   const hoy = hoyCaracas();
-  const datos = cachear(`semaforo|datos|${companyId}|${hoy}`, () => leerSede(companyId, hoy));
+  const datos = datosDeSede(companyId);
   return cachear(`semaforo|${companyId}|${hoy}|${ventana}|${JSON.stringify(cfg)}`, async () => {
     const d = await datos;
     const filas: FilaSemaforo[] = [];
