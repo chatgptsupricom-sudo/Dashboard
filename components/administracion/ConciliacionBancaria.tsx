@@ -123,7 +123,7 @@ const dia = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice
 const suma = (items: { monto: number }[]) => items.reduce((s, i) => s + i.monto, 0);
 type MovimientoPeriodo = ConciliacionBanco["movimientos"][number];
 /** Ya esta conciliado en Odoo: lo concilio el panel o su cobro/pago ya estaba conciliado alla. */
-const yaConciliado = (m: MovimientoPeriodo) => !!m.odoo || !!m.pago?.conciliado;
+const yaConciliado = (m: MovimientoPeriodo) => !!m.odoo || !!m.anulado || !!m.pago?.conciliado;
 /** Falta pasarlo a Odoo. */
 const conciliable = (m: MovimientoPeriodo) => !yaConciliado(m);
 /** Se aprueba con un clic, sin el dialogo: calza por referencia (o se amarro a mano), o es una comision con su cuenta propuesta. */
@@ -506,6 +506,42 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
     cargar();
   };
 
+  /** Una salida que el banco devolvio y su devolucion: quedan conciliadas aqui y no se crea nada en Odoo. */
+  const anular = async (m: MovimientoPeriodo) => {
+    if (!m.pareja) return;
+    const ok = confirm(
+      `¿Anular entre sí ${cifra(m.monto)} del ${dia(m.fecha)} y ${cifra(m.pareja.monto)} del ${dia(m.pareja.fecha)}?\n\n` +
+        "Las dos quedan conciliadas en el panel y no se registra nada en Odoo (el saldo del banco no cambia). Se puede deshacer.",
+    );
+    if (!ok) return;
+    setError(null);
+    setConciliando(`a-${m.id}`);
+    const res = await fetch("/api/administracion/bancos", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cuenta, anular: [m.id, m.pareja.id], motivo: "Devuelta por el banco" }),
+    });
+    const j = await res.json().catch(() => ({ error: `El servidor respondió ${res.status}` }));
+    setConciliando(null);
+    if (!j.success) setError(`${dia(m.fecha)} ${m.referencia || ""}: ${j.error || "no se pudo anular"}`);
+    cargar();
+  };
+
+  const desanular = async (m: MovimientoPeriodo) => {
+    if (!m.anulado || !confirm(`¿Deshacer la anulación de ${cifra(m.monto)} con ${cifra(m.anulado.pareja.monto)}? Los dos vuelven a quedar por conciliar.`)) return;
+    setError(null);
+    setConciliando(`a-${m.id}`);
+    const res = await fetch("/api/administracion/bancos", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cuenta, desanular: m.id }),
+    });
+    const j = await res.json().catch(() => ({ error: `El servidor respondió ${res.status}` }));
+    setConciliando(null);
+    if (!j.success) setError(j.error || "No se pudo deshacer la anulación");
+    cargar();
+  };
+
   const movimientos = datos?.movimientos || [];
   // Meses cerrados: sus movimientos ya no se concilian ni se revierten (el servidor tampoco lo deja).
   const cerrados = useMemo(() => new Set(datos?.cerrados || []), [datos]);
@@ -622,14 +658,14 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
         Descripción: m.descripcion,
         Monto: m.monto,
         Situación: GRUPOS.find((g) => g.clave === grupoDe(m))!.titulo,
-        "Cobro/pago en Odoo": m.pago ? [m.pago, ...m.otrosPagos].map((p) => p.nombre).join(" + ") : m.estado === "comision" ? "Comisión" : m.pareja ? "Devuelta por el banco" : m.sugerida ? `${m.sugerida.codigo} ${m.sugerida.nombre}` : "Falta en Odoo",
+        "Cobro/pago en Odoo": m.anulado ? `Anulado con ${m.anulado.pareja.referencia || "sin ref."} (${m.anulado.pareja.monto})` : m.pago ? [m.pago, ...m.otrosPagos].map((p) => p.nombre).join(" + ") : m.estado === "comision" ? "Comisión" : m.pareja ? "Devuelta por el banco" : m.sugerida ? `${m.sugerida.codigo} ${m.sugerida.nombre}` : "Falta en Odoo",
         "Monto en Odoo": m.pago ? [m.pago, ...m.otrosPagos].reduce((s, p) => s + p.monto, 0) : "",
         "Memo en Odoo": m.pago ? [m.pago, ...m.otrosPagos].map((p) => p.ref).join(" + ") : "",
         "Fecha en Odoo": m.pago?.fecha || "",
         "No coincide": m.coincide ? queFalla(m.coincide) : "",
         "Cliente/proveedor": m.pago?.cliente || m.comprobante?.cliente || "",
         Comprobante: m.comprobante?.referencia || "",
-        "En Odoo": m.odoo ? (m.odoo.conciliada ? `Conciliado (${m.odoo.asiento}): ${m.odoo.detalle}` : `Pasado sin conciliar (${m.odoo.asiento})`) : m.pago?.conciliado ? "Conciliado" : "No",
+        "En Odoo": m.anulado ? "No va a Odoo (anulado entre sí)" : m.odoo ? (m.odoo.conciliada ? `Conciliado (${m.odoo.asiento}): ${m.odoo.detalle}` : `Pasado sin conciliar (${m.odoo.asiento})`) : m.pago?.conciliado ? "Conciliado" : "No",
       })),
     },
     {
@@ -1200,7 +1236,12 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
                               </TableCell>
                               <TableCell className={`text-right whitespace-nowrap align-top ${m.monto < 0 ? "text-red-700" : ""}`}>{cifra(m.monto)}</TableCell>
                               <TableCell className="align-top">
-                                {m.odoo ? (
+                                {m.anulado ? (
+                                  <span className="text-xs text-gray-700">
+                                    Anulado con {cifra(m.anulado.pareja.monto)} del {dia(m.anulado.pareja.fecha)} ({m.anulado.pareja.referencia || "sin ref."})
+                                    <span className="block text-gray-500">No va a Odoo · {m.anulado.por}</span>
+                                  </span>
+                                ) : m.odoo ? (
                                   <span className="text-xs text-gray-700">
                                     {m.odoo.asiento && (
                                       <a href={enlaceConciliado(m)} target="_blank" rel="noreferrer" className="block font-medium text-blue-600 hover:underline">
@@ -1252,7 +1293,7 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
                                   <span className="text-xs">
                                     {m.monto > 0 ? "Devolución" : "Devuelta por el banco"} el {dia(m.pareja.fecha)}
                                     <span className="block text-gray-500">
-                                      Se anula con {cifra(m.pareja.monto)} ({m.pareja.referencia || "sin ref."}): aprueba las dos contra la misma cuenta
+                                      Se anula con {cifra(m.pareja.monto)} ({m.pareja.referencia || "sin ref."}): «Anular entre sí» y no va a Odoo
                                     </span>
                                   </span>
                                 ) : m.sugerida ? (
@@ -1265,7 +1306,25 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
                                 )}
                               </TableCell>
                               <TableCell className="text-right whitespace-nowrap align-top">
-                                {yaConciliado(m) ? (
+                                {m.anulado ? (
+                                  <span className="text-xs inline-flex items-center gap-1 text-emerald-700" title={`Anulado por ${m.anulado.por} el ${dia(m.anulado.el.slice(0, 10))}`}>
+                                    <CheckCircle2 className="h-4 w-4" />
+                                    Anulado entre sí
+                                    {abierto(m) && (
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        className="h-7 ml-1 px-2 text-xs text-gray-500 hover:text-red-700"
+                                        disabled={conciliando !== null}
+                                        onClick={() => desanular(m)}
+                                        title="Deshacer la anulación: los dos vuelven a quedar por conciliar"
+                                      >
+                                        {conciliando === `a-${m.id}` ? <Loader2 className="h-3.5 w-3.5 mr-1 animate-spin" /> : <Undo2 className="h-3.5 w-3.5 mr-1" />}
+                                        Deshacer
+                                      </Button>
+                                    )}
+                                  </span>
+                                ) : yaConciliado(m) ? (
                                   <a
                                     href={enlaceConciliado(m)}
                                     target="_blank"
@@ -1298,6 +1357,12 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
                                   <span className="text-xs text-gray-500">Mes cerrado</span>
                                 ) : (
                                   <span className="inline-flex items-center gap-1">
+                                    {m.pareja && !m.pago && (
+                                      <Button size="sm" className="h-8" disabled={conciliando !== null} onClick={() => anular(m)}>
+                                        {conciliando === `a-${m.id}` ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <CheckCircle2 className="h-4 w-4 mr-1" />}
+                                        Anular entre sí
+                                      </Button>
+                                    )}
                                     <Button
                                       size="sm"
                                       variant={directo(m) ? "default" : "outline"}
