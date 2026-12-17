@@ -392,3 +392,15 @@ export function Th<K extends string>({
 export function Codigo({ v }: { v: string }) {
   return v ? <>{v}</> : <span className="font-sans text-amber-600" title="Este producto no tiene número de parte (referencia interna) en Odoo">sin código</span>;
 }
+
+/** Variación contra el año anterior: verde si subió, rojo si bajó, "—" sin con qué comparar. */
+export function Variacion({ v }: { v: number | null }) {
+  if (v == null) return <span className="text-slate-400" title="No hubo venta en el mismo período del año anterior">—</span>;
+  const clase = v > 0 ? "text-emerald-600" : v < 0 ? "text-red-600" : "text-slate-500";
+  return <span className={`font-semibold ${clase}`}>{v > 0 ? "+" : ""}{v.toLocaleString("es-VE", { maximumFractionDigits: 1 })} %</span>;
+}
+
+/** "del 1 al 17 de dic. 2025": el rango del año anterior con que se compara. */
+export function textoRangoAnterior(r: { desde: string; hasta: string }) {
+  return `del ${fecha(r.desde)} al ${fecha(r.hasta)}`;
+}

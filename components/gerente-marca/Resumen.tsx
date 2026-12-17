@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo } from "react";
 import { useLocale } from "next-intl";
-import { Award, Camera, Coins, HandCoins, PackageCheck, Receipt, Settings2, Snail, Timer, TrendingUp, Warehouse } from "lucide-react";
+import { Award, Camera, Coins, HandCoins, PackageCheck, Receipt, Settings2, Snail, Target, Timer, TrendingUp, Users, Warehouse } from "lucide-react";
 import { etiquetaAsignacion, TRAMOS, type DatosInventario, type DatosVentas, type Tramo } from "@/lib/gerente-marca/tipos";
 import {
   Aviso, Codigo, BotonRecargar, Cargando, COLOR_TRAMO, combinar, dinero, dineroCorto, Encabezado, MarcasEnVista, nombreMes,
@@ -55,9 +55,11 @@ export function Resumen() {
 
   const mes = inv.data ? nombreMes(inv.data.mes.desde.slice(0, 7)) : "";
   const accesos = [
+    { href: `${base}/metas`, icono: Target, titulo: "Meta del mes", texto: "Vendido contra la meta y el año anterior" },
     { href: `${base}/inventario`, icono: Warehouse, titulo: "Inventario", texto: "Existencia, disponible y por llegar" },
     { href: `${base}/antiguedad`, icono: Timer, titulo: "Antigüedad", texto: "Días en almacén, costo y rotación" },
     { href: `${base}/ventas`, icono: TrendingUp, titulo: "Ventas por marca", texto: "Facturado y cobrado por número de parte" },
+    { href: `${base}/clientes`, icono: Users, titulo: "Clientes y vendedores", texto: "Quién compra y quién dejó de comprar" },
     { href: `${base}/banco-imagenes`, icono: Camera, titulo: "Banco de Flyers", texto: "Imágenes y flyers de mis marcas" },
     ...(f.esSuper ? [{ href: `${base}/configuracion`, icono: Settings2, titulo: "Configuración", texto: "Qué marcas lleva cada gerente" }] : []),
   ];
@@ -73,7 +75,7 @@ export function Resumen() {
         <BotonRecargar onClick={recargar} cargando={cargando} />
       </Encabezado>
 
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {accesos.map((x) => (
           <Link key={x.href} href={x.href} className="group bg-white border border-slate-200 rounded-2xl p-4 shadow-sm hover:border-blue-300 hover:shadow transition">
             <x.icono size={18} className="text-blue-600 mb-2" />

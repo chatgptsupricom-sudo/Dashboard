@@ -161,4 +161,105 @@ export interface DatosVentas {
   desde: string;
   hasta: string;
   filas: VentaProducto[];
+  /** Lo vendido en el mismo rango del año anterior (null si no se pudo leer). */
+  anioAnterior?: AnioAnterior | null;
+}
+
+/** Lo vendido de una marca en una sede en el rango del año anterior. */
+export interface VentaAnioAnterior {
+  marcaId: number;
+  companyId: number;
+  /** Venta sin IVA en USD (las notas de crédito restan). */
+  facturado: number;
+  unidades: number;
+}
+
+export interface AnioAnterior {
+  desde: string;
+  hasta: string;
+  filas: VentaAnioAnterior[];
+  /** Parte del rango cae antes del corte de Odoo y sale del histórico de Smartbit. */
+  conSmartbit: boolean;
+}
+
+/** Estado de una marca contra su meta (el mismo de Metas por marca). */
+export type EstadoMeta = "cumplida" | "en_ritmo" | "atencion" | "riesgo" | "sin_meta" | "pendiente";
+
+export const ESTADOS_META: Record<EstadoMeta, { etiqueta: string; clase: string }> = {
+  cumplida: { etiqueta: "Cumplida", clase: "bg-emerald-100 text-emerald-700" },
+  en_ritmo: { etiqueta: "En ritmo", clase: "bg-sky-100 text-sky-700" },
+  atencion: { etiqueta: "Atención", clase: "bg-amber-100 text-amber-700" },
+  riesgo: { etiqueta: "En riesgo", clase: "bg-red-100 text-red-700" },
+  sin_meta: { etiqueta: "Sin meta", clase: "bg-slate-100 text-slate-500" },
+  pendiente: { etiqueta: "Por empezar", clase: "bg-slate-100 text-slate-500" },
+};
+
+export interface MetaSede {
+  companyId: number;
+  meta: number | null;
+  vendido: number;
+  cumplimiento: number | null;
+}
+
+/**
+ * Una marca del gerente contra su meta del mes. La meta se pone en Metas por
+ * marca a la marca entera en la sede: cuando el gerente lleva solo su línea de
+ * Cómputo Corporativo, `vendido` sigue siendo el de toda la marca (es contra
+ * lo que se mide la meta) y `vendidoLinea`, lo de su línea.
+ */
+export interface MetaMarcaGerente {
+  marcaId: number;
+  marca: string;
+  linea: Linea;
+  meta: number | null;
+  vendido: number;
+  vendidoLinea: number | null;
+  unidades: number;
+  cumplimiento: number | null;
+  metaAlDia: number | null;
+  cumplimientoAlDia: number | null;
+  proyeccion: number | null;
+  proyeccionPct: number | null;
+  falta: number | null;
+  ritmoNecesario: number | null;
+  estado: EstadoMeta;
+  porSede: MetaSede[];
+  /** Lo vendido de la marca entera (también en las de Cómputo) en el mismo período del año anterior. */
+  anioAnterior: number | null;
+  unidadesAnioAnterior: number | null;
+}
+
+export interface DatosMetas {
+  asignaciones: Asignacion[];
+  sedes: number[];
+  mes: string;
+  periodo: { diasHabiles: number; diasTranscurridos: number; diasRestantes: number; avance: number; estado: "en_curso" | "cerrado" | "futuro" };
+  marcas: MetaMarcaGerente[];
+  totales: {
+    meta: number;
+    vendidoConMeta: number;
+    vendido: number;
+    cumplimiento: number | null;
+    cumplimientoAlDia: number | null;
+    proyeccion: number | null;
+    falta: number | null;
+    ritmoNecesario: number | null;
+    marcasConMeta: number;
+    anioAnterior: number | null;
+  };
+  /** Rango del año anterior con que se compara (del 1 a la misma fecha en el mes en curso). */
+  anioAnterior: { desde: string; hasta: string; conSmartbit: boolean } | null;
+}
+
+export interface DatosClientes {
+  asignaciones: Asignacion[];
+  sedes: number[];
+  desde: string;
+  hasta: string;
+  /** Ventana con que se cruza "dejaron de comprar" y "nuevo" (null: el período empieza en el corte). */
+  previa: { desde: string; hasta: string } | null;
+  clientes: import("./comparacion").ClienteMarca[];
+  dejaron: import("./comparacion").ClientePerdido[];
+  vendedores: import("./comparacion").VendedorMarca[];
+  totales: import("./comparacion").ResumenClientes["totales"];
 }
