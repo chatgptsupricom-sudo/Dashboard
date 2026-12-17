@@ -398,6 +398,31 @@ app.prepare().then(() => {
   console.log("> Cron programado: foto semanal del Semáforo de clientes, lunes 6:00 (America/Caracas)");
 
   // ==========================================
+  // PLAN DE VISITAS OBLIGATORIO (lib/visitas/planObligatorio)
+  // ==========================================
+
+  // Cada hora L-V: correo al asesor que no cargó el plan de la semana cuando
+  // vence el plazo (10:00 del primer día hábil, hora de su sede; Panamá va
+  // una hora detrás). Uno por asesor y semana.
+  cron.schedule(
+    "5 8-18 * * 1-5",
+    async () => {
+      try {
+        const response = await fetch(`http://localhost:${PORT}/api/cron/planificacion-visitas`, {
+          headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+        });
+        const data = await response.json();
+        if (!response.ok) console.error("Fallo el aviso de planes de visitas:", data);
+        else if (data.avisos) console.log("Planes de visitas sin cargar:", data);
+      } catch (error) {
+        console.error("Error de red en el aviso de planes de visitas:", error.message);
+      }
+    },
+    { scheduled: true, timezone: "America/Caracas" },
+  );
+  console.log("> Cron programado: aviso de plan de visitas sin cargar, L-V cada hora 8:05-18:05 (America/Caracas)");
+
+  // ==========================================
   // ROTACION DE INVENTARIO (lib/rotacion-inventario)
   // ==========================================
 

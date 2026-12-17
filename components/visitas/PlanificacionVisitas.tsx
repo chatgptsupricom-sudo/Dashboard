@@ -11,6 +11,8 @@ import {
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import EscenaSemana3D from "./EscenaSemana3D";
+import { EVENTO_PLAN_GUARDADO } from "./AvisoPlanSemana";
+import { HORA_PLAZO, META_VISITAS_BASE, type EstadoSemana } from "@/lib/visitas/planObligatorio";
 import type { DiaEscena, VisitaEscena } from "@/lib/visitas/escena3d";
 
 type Bloque = "manana" | "tarde";
@@ -52,6 +54,7 @@ interface Resumen {
   foraneasRealizadas: number;
   realizadas: number;
   noRealizadas: number;
+  semanasSinPlan: number;
   cobertura: number | null;
 }
 
@@ -63,7 +66,6 @@ const CRITERIOS = [
   { clave: "complejidad_tecnica", criterio: "Complejidad técnica: Demostración / Configuración", peso: 10 },
   { clave: "marcas_clave", criterio: "Importancia estratégica: Marcas clave", peso: 10 },
 ];
-const META_SEMANA = 7;
 const DIAS = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes"];
 const DIAS_CORTOS = ["LUN", "MAR", "MIÉ", "JUE", "VIE"];
 const BLOQUES: { v: Bloque; label: string }[] = [{ v: "manana", label: "Mañana" }, { v: "tarde", label: "Tarde" }];
@@ -109,6 +111,9 @@ export default function PlanificacionVisitas() {
   const [marcando, setMarcando] = useState<number | null>(null);
   const [sel, setSel] = useState<{ fecha: string; bloque: Bloque } | null>(null);
   const [resaltado, setResaltado] = useState<string | null>(null);
+  // Plazo, meta (proporcional a los días hábiles) y quién no cargó el plan de la semana.
+  const [obligacion, setObligacion] = useState<{ estado: EstadoSemana; total?: number; faltantes?: { userId: number; vendedor: string }[] } | null>(null);
+  const META_SEMANA = obligacion?.estado.meta ?? META_VISITAS_BASE;
 
   const mesDeSemana = semana.slice(0, 7);
   const editable = rol !== "lectura";
@@ -144,6 +149,15 @@ export default function PlanificacionVisitas() {
       .catch(() => {});
     return () => { cancelado = true; };
   }, [mesDeSemana, plan?.id, marcando]);
+
+  useEffect(() => {
+    let cancelado = false;
+    fetch(`/api/visitas/planificacion/faltantes?semana=${semana}`, { credentials: "include" })
+      .then((r) => r.json())
+      .then((j) => { if (!cancelado) setObligacion(j?.success ? j.data : null); })
+      .catch(() => {});
+    return () => { cancelado = true; };
+  }, [semana, plan?.id]);
 
   // Aviso antes de salir con cambios sin guardar.
   useEffect(() => {
@@ -198,6 +212,7 @@ export default function PlanificacionVisitas() {
       if (!r.ok || !json?.success) throw new Error(json?.error || "No se pudo guardar");
       setPlan(json.data.plan);
       setCambios(false);
+      window.dispatchEvent(new Event(EVENTO_PLAN_GUARDADO));
       setAviso("Plan guardado");
       setTimeout(() => setAviso(null), 2500);
     } catch (e: any) {
@@ -431,6 +446,26 @@ export default function PlanificacionVisitas() {
       {error && (
         <div className="flex items-center gap-2 rounded-xl border border-red-100 bg-red-50 px-4 py-3 text-sm text-red-700">
           <AlertTriangle size={16} /> {error}
+        </div>
+      )}
+
+      {rol === "gerencia" && tab === "plan" && obligacion?.estado.plazo && (obligacion.faltantes?.length ?? 0) > 0 && (
+        <div className={`rounded-2xl border px-4 py-3 text-sm ${obligacion.estado.vencido ? "border-red-200 bg-red-50 text-red-800" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+          <p className="flex items-center gap-2 font-semibold">
+            <AlertTriangle size={16} />
+            {obligacion.faltantes!.length} de {obligacion.total} asesores sin plan esta semana
+            <span className="font-normal">
+              · plazo {corta(obligacion.estado.plazo)} a las {HORA_PLAZO}
+              {obligacion.estado.vencido ? " (vencido: la semana les cuenta 0 % en Cobertura territorial)" : ""}
+            </span>
+          </p>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {obligacion.faltantes!.map((f) => (
+              <button key={f.userId} onClick={() => cambiarAsesor(f.userId)} className="rounded-full bg-white px-3 py-1 text-xs font-medium ring-1 ring-current/20 hover:bg-white/70">
+                {f.vendedor}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -1041,7 +1076,10 @@ function ResumenMes({ resumen, mes, onVer }: { resumen: Resumen[] | null; mes: s
                       <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-indigo-700 text-sm font-bold text-white shadow-md shadow-blue-300/50">{iniciales}</span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate font-bold text-slate-900">{r.vendedor}</p>
-                        <p className="text-[11px] text-slate-500">{r.planes} {r.planes === 1 ? "semana" : "semanas"} con plan</p>
+                        <p className="text-[11px] text-slate-500">
+                          {r.planes} {r.planes === 1 ? "semana" : "semanas"} con plan
+                          {r.semanasSinPlan > 0 && <span className="font-semibold text-red-600"> · {r.semanasSinPlan} sin plan (0 %)</span>}
+                        </p>
                       </div>
                       <Anillo valor={(r.cobertura ?? 0) / 100} color={colorCobertura(r.cobertura)} marca={0.7}>
                         <span className="text-sm">{r.cobertura == null ? "–" : `${r.cobertura}%`}</span>

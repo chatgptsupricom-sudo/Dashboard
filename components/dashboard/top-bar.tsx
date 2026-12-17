@@ -2,6 +2,7 @@
 
 import { LanguageSwitcher } from "@/components/auth/language-switcher";
 import { AvisoPorLlegar } from "@/components/vendedores/rma/AvisoPorLlegar";
+import { AvisoPlanSemana } from "@/components/visitas/AvisoPlanSemana";
 import { BotonModoDemo } from "@/components/demo/ModoDemo";
 import { CampanaTickets } from "@/components/tickets/CampanaTickets";
 import { useAuthStore } from "@/lib/stores/auth.store";
@@ -27,6 +28,7 @@ export function TopBar({ onToggleSidebar }: TopBarProps) {
   };
 
   return (
+    <>
     <div className="h-16 bg-white border-b border-gray-200 flex items-center justify-between px-6 shadow-sm">
       <div className="flex items-center gap-4">
         <motion.button
@@ -79,5 +81,8 @@ export function TopBar({ onToggleSidebar }: TopBarProps) {
         )}
       </div>
     </div>
+    {/* Vendedor sin plan de visitas de la semana (lib/visitas/planObligatorio). */}
+    <AvisoPlanSemana />
+    </>
   );
 }
