@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { semanasSinPlan } from "@/lib/visitas/planObligatorioDatos";
 
 /**
  * Planificación de rutas y visitas (formato PL-CAP-01 del gerente de ventas) y
@@ -301,6 +302,8 @@ export interface ResumenAsesor {
   foraneasRealizadas: number;
   realizadas: number;
   noRealizadas: number;
+  /** Semanas obligatorias sin plan (cuentan 0 %: su meta entra en foraneasVencidas). */
+  semanasSinPlan: number;
   cobertura: number | null;
 }
 
@@ -330,7 +333,7 @@ export async function resumenPorAsesor(companyId: number, desde: string, hasta: 
   for (const it of items) {
     if (!m.has(it.userId)) {
       m.set(it.userId, { userId: it.userId, vendedor: it.vendedor, planes: 0, planificadas: 0, foraneasPlanificadas: 0,
-        foraneasVencidas: 0, foraneasRealizadas: 0, realizadas: 0, noRealizadas: 0, cobertura: null, planIds: new Set() });
+        foraneasVencidas: 0, foraneasRealizadas: 0, realizadas: 0, noRealizadas: 0, semanasSinPlan: 0, cobertura: null, planIds: new Set() });
     }
     const a = m.get(it.userId)!;
     a.planIds.add(it.planId);
@@ -342,6 +345,15 @@ export async function resumenPorAsesor(companyId: number, desde: string, hasta: 
       if (it.fecha <= hoyStr) a.foraneasVencidas++;
       if (it.estado === "realizada") a.foraneasRealizadas++;
     }
+  }
+  for (const s of await semanasSinPlan(companyId, desde, hasta, hoy)) {
+    if (!m.has(s.userId)) {
+      m.set(s.userId, { userId: s.userId, vendedor: s.vendedor, planes: 0, planificadas: 0, foraneasPlanificadas: 0,
+        foraneasVencidas: 0, foraneasRealizadas: 0, realizadas: 0, noRealizadas: 0, semanasSinPlan: 0, cobertura: null, planIds: new Set() });
+    }
+    const a = m.get(s.userId)!;
+    a.semanasSinPlan++;
+    a.foraneasVencidas += s.meta;
   }
   return [...m.values()].map(({ planIds, ...a }) => ({
     ...a,
@@ -365,21 +377,26 @@ export async function coberturaTerritorial(
   hoy = new Date(),
 ): Promise<{ semanas: (number | null)[]; mes: number | null; planificadas: number; realizadas: number } | null> {
   const items = (await itemsDelRango(companyId, desde, hasta, userId)).filter((i) => i.foranea);
-  if (items.length === 0) return null;
+  // Semana obligatoria sin plan = su meta planificada y nada realizado (0 %).
+  const sinPlan = await semanasSinPlan(companyId, desde, hasta, hoy, userId);
+  if (items.length === 0 && sinPlan.length === 0) return null;
   const hoyStr = ymd(hoy);
   const vencidas = items.filter((i) => i.fecha <= hoyStr);
-  const pct = (xs: typeof items) => {
+  const ceros = (a: string, b: string) => sinPlan.filter((s) => s.plazo >= a && s.plazo <= b).reduce((t, s) => t + s.meta, 0);
+  const pct = (xs: typeof items, sinPlanMeta: number) => {
     const v = xs.filter((i) => i.fecha <= hoyStr);
-    return v.length > 0 ? Math.round((v.filter((i) => i.estado === "realizada").length / v.length) * 100) : null;
+    const den = v.length + sinPlanMeta;
+    return den > 0 ? Math.round((v.filter((i) => i.estado === "realizada").length / den) * 100) : null;
   };
+  const cerosMes = ceros(desde, hasta);
   return {
     semanas: semanas.map((s) => {
       if (s.inicio > hoy) return null;
       const a = ymd(s.inicio), b = ymd(s.fin);
-      return pct(items.filter((i) => i.fecha >= a && i.fecha <= b));
+      return pct(items.filter((i) => i.fecha >= a && i.fecha <= b), ceros(a, b));
     }),
-    mes: pct(items),
-    planificadas: vencidas.length,
+    mes: pct(items, cerosMes),
+    planificadas: vencidas.length + cerosMes,
     realizadas: vencidas.filter((i) => i.estado === "realizada").length,
   };
 }
