@@ -69,6 +69,8 @@ type Pedido = {
   ordenes: { id: number; nombre: string; estado: string }[];
   facturas: { numero: string; fecha: string | null }[];
   en_despacho: boolean;
+  /** Facturado desde que el método es obligatorio en su sede (METODO_RETIRO_DESDE). */
+  exige: boolean;
   metodo: FilaMetodo | null;
 };
 
@@ -88,8 +90,8 @@ function fecha(v: string | null) {
   return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("es-VE", { day: "2-digit", month: "short" });
 }
 
-/** Ya facturado y sin método: Almacén lo está esperando. Es parte de "pendientes". */
-const urgente = (p: Pedido) => !p.metodo && !p.en_despacho && p.facturas.length > 0;
+/** Ya facturado, obligatorio en su sede y sin método. Es parte de "pendientes". */
+const urgente = (p: Pedido) => p.exige && !p.metodo && !p.en_despacho;
 
 function estadoDe(p: Pedido): Exclude<Estado, "todos" | "facturados_sin"> {
   if (p.en_despacho) return "en_despacho";
@@ -123,6 +125,7 @@ export function MetodoRetiro() {
   const [agencias, setAgencias] = useState<Opcion[]>([]);
   const [porVendedor, setPorVendedor] = useState(false);
   const [soloLectura, setSoloLectura] = useState(false);
+  const [obligatorio, setObligatorio] = useState(false);
   const [loading, setLoading] = useState(true);
   const [recargando, setRecargando] = useState(false);
   const [error, setError] = useState("");
@@ -156,6 +159,7 @@ export function MetodoRetiro() {
         setAgencias(j.agencias || []);
         setPorVendedor(!!j.puedeElegirVendedor);
         setSoloLectura(!!j.soloLectura);
+        setObligatorio(!!j.obligatorio);
         if (inicial && (j.pedidos || []).some(urgente)) setEstado("facturados_sin");
         setSeleccion({});
         setBorradores({});
@@ -339,7 +343,7 @@ export function MetodoRetiro() {
   };
 
   const tarjetas: { id: Estado; icono: any; color: string; activo: string }[] = [
-    { id: "facturados_sin", icono: FileText, color: "text-red-600 bg-red-100", activo: "ring-red-400 border-red-300 bg-red-50/60" },
+    ...(obligatorio ? [{ id: "facturados_sin" as const, icono: FileText, color: "text-red-600 bg-red-100", activo: "ring-red-400 border-red-300 bg-red-50/60" }] : []),
     { id: "pendientes", icono: AlertTriangle, color: "text-amber-600 bg-amber-100", activo: "ring-amber-400 border-amber-300 bg-amber-50/60" },
     { id: "con_metodo", icono: CheckCircle2, color: "text-violet-600 bg-violet-100", activo: "ring-violet-400 border-violet-300 bg-violet-50/60" },
     { id: "en_despacho", icono: Lock, color: "text-sky-600 bg-sky-100", activo: "ring-sky-400 border-sky-300 bg-sky-50/60" },
@@ -356,7 +360,7 @@ export function MetodoRetiro() {
           </div>
           <div className="min-w-0">
             <h1 className="text-xl sm:text-2xl font-bold text-slate-900 leading-tight">{t("titulo")}</h1>
-            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">{t(soloLectura ? "desc_gerencia" : porVendedor ? "desc_asistente" : "desc_vendedor")}</p>
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">{t(soloLectura ? (obligatorio ? "desc_gerencia" : "desc_gerencia_sin_aviso") : porVendedor ? "desc_asistente" : "desc_vendedor")}</p>
           </div>
         </div>
         <Button
@@ -373,7 +377,7 @@ export function MetodoRetiro() {
       </div>
 
       {/* Resumen: cada tarjeta filtra por estado (cuenta pedidos) */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-3">
+      <div className={`grid grid-cols-2 gap-2 sm:gap-3 ${obligatorio ? "lg:grid-cols-5" : "lg:grid-cols-4"}`}>
         {tarjetas.map(({ id, icono: Icono, color, activo }) => (
           <button
             key={id}

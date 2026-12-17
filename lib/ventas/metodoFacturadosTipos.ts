@@ -10,8 +10,28 @@ export const DIAS_AVISO = 15;
 export const ESPERA_CORREO_MIN = 10;
 /** Una factura creada antes de esto no manda correo (lo que ya estaba al prender el aviso). */
 export const HORAS_CORREO = 72;
-/** Egresos del panel en DIAS_AVISO días para contar que la sede despacha con el panel. */
-export const MIN_EGRESOS_SEDE = 5;
+
+/**
+ * Desde qué día es obligatorio el método en cada sede, de `METODO_RETIRO_DESDE`
+ * ("9=2027-01-11,10=2027-02-01"). Sin fecha, o antes de ese día, la sede no se
+ * avisa. `hoy` = YYYY-MM-DD. Lo mal escrito se ignora y sale en `malos`.
+ */
+export function leerArranques(texto: string | undefined, hoy: string): { vigentes: Map<number, string>; malos: string[] } {
+  const vigentes = new Map<number, string>();
+  const malos: string[] = [];
+  for (const parte of (texto || "").split(",").map((x) => x.trim()).filter(Boolean)) {
+    const m = /^(7|9|10)\s*=\s*(\d{4}-\d{2}-\d{2})$/.exec(parte);
+    const d = m && new Date(`${m[2]}T00:00:00Z`);
+    if (!m || !d || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== m[2]) malos.push(parte);
+    else if (m[2] <= hoy) vigentes.set(Number(m[1]), m[2]);
+  }
+  return { vigentes, malos };
+}
+
+/** Tiene una factura (`invoice_date`) del día de arranque de su sede o posterior. */
+export function facturadoDesde(facturas: { fecha: string | null }[], arranque: string | undefined): boolean {
+  return !!arranque && facturas.some((f) => !!f.fecha && f.fecha >= arranque);
+}
 
 export type FacturadoSinMetodo = {
   sale_id: number;

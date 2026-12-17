@@ -2,6 +2,8 @@ import { requireRoles } from "@/lib/auth/roles";
 import { NextRequest, NextResponse } from "next/server";
 import { listarAgenciasConSede, listarRutasConSede } from "@/lib/rma/rutasEnvio";
 import { esDeLaSede } from "@/lib/ventas/metodoRetiroTipos";
+import { arranquesMetodo } from "@/lib/ventas/metodoFacturados";
+import { facturadoDesde } from "@/lib/ventas/metodoFacturadosTipos";
 import { ErrorMetodo, guardarMetodoRetiro, listarPedidosPendientes } from "@/lib/ventas/metodoRetiro";
 
 /**
@@ -59,9 +61,12 @@ export async function GET(request: NextRequest) {
     // su sede. Con sucursal en la sesion, ni se mandan las de la otra.
     const deMiSede = <T extends { cids: number | null }>(xs: T[]) =>
       a.cids === null ? xs : xs.filter((x) => esDeLaSede(x.cids, a.cids));
+    // Donde ya es obligatorio: `exige` = facturado desde el arranque de su sede.
+    const arranques = arranquesMetodo();
     return NextResponse.json({
       success: true,
-      pedidos,
+      pedidos: pedidos.map((p) => ({ ...p, exige: facturadoDesde(p.facturas, arranques.get(p.company_id ?? 0)) })),
+      obligatorio: a.cids === null ? arranques.size > 0 : arranques.has(a.cids),
       rutas: deMiSede(rutas),
       agencias: deMiSede(agencias),
       puedeElegirVendedor: a.vendedorUid === null,

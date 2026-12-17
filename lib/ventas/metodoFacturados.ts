@@ -11,7 +11,7 @@ import {
   entraAlCorreo,
   ESPERA_CORREO_MIN,
   facturadosPorDespachar,
-  MIN_EGRESOS_SEDE,
+  leerArranques,
   porVendedor,
   rutaMetodoRetiro,
   type FacturadoSinMetodo,
@@ -28,18 +28,17 @@ import {
 const VIGENCIA_MS = 60_000;
 const cache = new Map<number, { hasta: number; datos: Promise<FacturadoSinMetodo[]> }>();
 
-/** La sede despacha con el panel. En una que no, todo lo facturado saldría "sin método". */
-async function usaEgresoDelPanel(cid: number): Promise<boolean> {
-  const r = await query(
-    `SELECT COUNT(*) AS n FROM seguridad_mercancia WHERE tipo = 'egreso' AND cids = ? AND fecha >= CURDATE() - INTERVAL ${DIAS_AVISO} DAY`,
-    [cid],
-  );
-  return Number((r.rows as any[])[0]?.n) >= MIN_EGRESOS_SEDE;
+/** Sedes donde ya es obligatorio, con su día de arranque (`METODO_RETIRO_DESDE`). */
+export function arranquesMetodo(): Map<number, string> {
+  const hoy = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Caracas" }).format(new Date());
+  const { vigentes, malos } = leerArranques(process.env.METODO_RETIRO_DESDE, hoy);
+  if (malos.length) console.error(`[metodoFacturados] METODO_RETIRO_DESDE mal escrita: ${malos.join(", ")} (va "9=2027-01-11,10=2027-02-01")`);
+  return vigentes;
 }
 
-async function leerSede(cid: number): Promise<FacturadoSinMetodo[]> {
-  if (!(await usaEgresoDelPanel(cid))) return [];
-  const desde = new Date(Date.now() - DIAS_AVISO * 86_400_000).toISOString().slice(0, 10);
+async function leerSede(cid: number, arranque: string): Promise<FacturadoSinMetodo[]> {
+  const ventana = new Date(Date.now() - DIAS_AVISO * 86_400_000).toISOString().slice(0, 10);
+  const desde = arranque > ventana ? arranque : ventana;
   // Vigente = la misma regla de facturasDeVentas: publicada y no revertida.
   const facturas =
     (await callOdooRPCEstricto<any[]>(
@@ -81,9 +80,11 @@ async function leerSede(cid: number): Promise<FacturadoSinMetodo[]> {
 
 /** Los de la sede, o solo los de un vendedor. Odoo se lee una vez por minuto y sede. */
 export async function facturadosSinMetodo(cid: number, vendedorUid: number | null = null): Promise<FacturadoSinMetodo[]> {
+  const arranque = arranquesMetodo().get(cid);
+  if (!arranque) return [];
   let c = cache.get(cid);
   if (!c || c.hasta < Date.now()) {
-    c = { hasta: Date.now() + VIGENCIA_MS, datos: leerSede(cid) };
+    c = { hasta: Date.now() + VIGENCIA_MS, datos: leerSede(cid, arranque) };
     cache.set(cid, c);
     const mia = c;
     c.datos.catch(() => {
@@ -220,9 +221,15 @@ export async function avisarFacturadosSinMetodo() {
   corriendo = true;
   try {
     await asegurarTablas();
+    // Una sede apagada se dice: un 0 tiene que querer decir "nada que avisar".
     const sedes: Record<number, number | string> = {};
+    const arranques = arranquesMetodo();
     let avisos = 0;
     for (const cid of SEDES_VALIDAS) {
+      if (!arranques.has(cid)) {
+        sedes[cid] = "apagado: sin fecha de arranque en METODO_RETIRO_DESDE, o todavía no llega";
+        continue;
+      }
       try {
         const n = await avisarSede(cid, url);
         sedes[cid] = n;
