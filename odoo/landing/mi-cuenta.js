@@ -2075,7 +2075,9 @@
     // fuera de garantía; el cliente acepta que se cobra). Un caso es de un solo tipo, como en el portal.
     const rma = { factura: null, productos: [], elegidos: new Set(), pagina: 1, subidas: new Map(), tipo: "garantia" };
     const conCosto = () => rma.tipo === "con_costo";
-    const bloqueadoRma = (p) => !conCosto() && p.garantia.estado === "vencida";
+    const vencidoRma = (p) => !conCosto() && p.garantia.estado === "vencida";
+    // Sin serial, con todas sus unidades facturadas ya en casos: no se reporta otra.
+    const bloqueadoRma = (p) => !!p.agotado || vencidoRma(p);
     const GARANTIA = {
         en_garantia: (g) => ["ok", g.vence ? `En garantía hasta ${fecha(g.vence)}` : "En garantía"],
         vencida: (g) => ["vencida", g.vence ? `Garantía vencida el ${fecha(g.vence)}` : "Garantía vencida"],
@@ -2187,7 +2189,8 @@
                 crear("span", { class: "rma-producto-estado" }, [
                     crear("span", { class: `garantia garantia-${tono}`, text: texto }),
                     ...(p.yaReportado ? [crear("span", { class: "ya-reportado", text: `Ya tiene el caso ${p.caso || ""}`.trim() })] : []),
-                    ...(bloqueado ? [crear("span", { class: "rma-fuera" }, ["Fuera de garantía: ", pasarACosto])] : []),
+                    ...(p.agotado ? [crear("span", { class: "rma-fuera", text: p.unidades === 1 ? "La factura tiene 1 unidad y ya está en un caso" : `La factura tiene ${p.unidades} unidades y ya están todas en casos` })] : []),
+                    ...(!p.agotado && vencidoRma(p) ? [crear("span", { class: "rma-fuera" }, ["Fuera de garantía: ", pasarACosto])] : []),
                 ]),
             ]);
             return tarjeta;

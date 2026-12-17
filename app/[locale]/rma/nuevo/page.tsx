@@ -38,6 +38,9 @@ interface ItemFacturaRma {
   cantidad: number;
   garantia: { estado: string; fecha_vencimiento: string | null } | null;
   rma_case_number: string | null;
+  unidades_facturadas: number;
+  unidades_disponibles: number;
+  agotado: boolean;
 }
 
 interface ResumenFactura {
@@ -643,9 +646,12 @@ function ResultadoFactura({
             <li key={item.id}>
               <button
                 type="button"
+                disabled={item.agotado}
                 onClick={() => onUsar(item, factura, cliente)}
                 className={`flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left text-xs transition-colors ${
-                  elegido
+                  item.agotado
+                    ? "cursor-not-allowed border-red-100 bg-red-50/60"
+                    : elegido
                     ? "border-blue-300 bg-blue-50"
                     : coincide
                       ? "border-emerald-300 bg-white"
@@ -663,6 +669,16 @@ function ResultadoFactura({
                       <span className="ml-2 font-medium text-amber-700">Ya tiene el caso {item.rma_case_number}</span>
                     )}
                   </span>
+                  {item.agotado ? (
+                    <span className="mt-0.5 block font-medium text-red-700">
+                      {item.unidades_facturadas === 1 ? "La única unidad facturada ya está" : `Las ${item.unidades_facturadas} unidades facturadas ya están`} en
+                      casos de RMA: no se puede registrar otra.
+                    </span>
+                  ) : !item.serial && item.unidades_disponibles < item.unidades_facturadas ? (
+                    <span className="block text-slate-500">
+                      Quedan {item.unidades_disponibles} de {item.unidades_facturadas} sin caso
+                    </span>
+                  ) : null}
                 </span>
                 <span className="flex shrink-0 items-center gap-2">
                   {g && (

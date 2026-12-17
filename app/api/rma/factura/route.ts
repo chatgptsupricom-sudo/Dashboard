@@ -70,6 +70,9 @@ export async function GET(request: NextRequest) {
         cantidad: i.cantidad,
         garantia: i.garantia,
         rma_case_number: i.ya_reportado ? i.rma_case_number : null,
+        unidades_facturadas: i.unidades_facturadas,
+        unidades_disponibles: i.unidades_disponibles,
+        agotado: i.agotado,
       })),
     });
   } catch (e) {

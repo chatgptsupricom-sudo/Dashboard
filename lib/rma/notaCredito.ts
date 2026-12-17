@@ -2,7 +2,7 @@ import { query } from "@/lib/db";
 import { leerProductos, type EstadoProducto, type ProductoEnvio } from "@/lib/rma/items";
 import { urlWebhookRma } from "@/lib/rma/webhook";
 import { ensureTablas, sedeConFlujo } from "@/lib/notas-credito/datos";
-import { crearDesdeRma } from "@/lib/notas-credito/solicitudes";
+import { crearDesdeRma, errorUnidadRma } from "@/lib/notas-credito/solicitudes";
 
 /**
  * Solicitudes de nota de crédito de RMA (sql/rma_nota_credito_aprobacion.sql).
@@ -140,6 +140,13 @@ export async function solicitarNotaCredito(datos: {
   if ((ya.rows as any[]).length) {
     throw new ErrorNota("Ese producto ya tiene una solicitud de nota de crédito en curso.", 409);
   }
+  // No se acreditan más unidades que las facturadas (ticket #15).
+  const sinUnidades = await errorUnidadRma(
+    Number(caso.company_id) || 9,
+    caso.invoice_number ?? null,
+    Number(producto?.odoo_product_id ?? caso.odoo_product_id) || null,
+  );
+  if (sinUnidades) throw new ErrorNota(sinUnidades, 409);
   const images = datos.images ? JSON.stringify(datos.images) : null;
   const ins = await query(
     conItem
