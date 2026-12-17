@@ -16,7 +16,7 @@
  */
 
 /** Primera semana obligatoria: las de antes no cuentan 0 % (no se recalcula lo pasado). */
-export const OBLIGATORIO_DESDE = "2026-12-21";
+export const OBLIGATORIO_DESDE = "2027-01-04";
 export const META_VISITAS_BASE = 7;
 export const HORA_PLAZO = "10:00";
 
