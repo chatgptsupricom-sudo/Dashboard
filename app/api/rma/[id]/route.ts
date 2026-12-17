@@ -16,6 +16,8 @@ import { enviarCorreoActualizacion } from "@/lib/rma/emailActualizacion";
 import { errorEstadoNotaCredito } from "@/lib/rma/notaCredito";
 import { errorNotaEnCurso } from "@/lib/notas-credito/rma";
 import { errorEstadoFlujo } from "@/lib/rma/flujo";
+import { estadoPresupuestoDelCaso } from "@/lib/rma/presupuesto/datos";
+import { errorEstadoPorPresupuesto } from "@/lib/rma/presupuesto/tipos";
 import { asegurarColumnaCedula } from "@/lib/seguridad/columnaCedula";
 
 export async function GET(
@@ -242,6 +244,11 @@ export async function PUT(
     if (errorNota) return NextResponse.json({ error: errorNota }, { status: 400 });
     const errorFlujo = await errorEstadoFlujo(status);
     if (errorFlujo) return NextResponse.json({ error: errorFlujo }, { status: 400 });
+    // Con un presupuesto previo abierto o rechazado, el equipo no pasa a reparación.
+    if (status && status !== oldStatus) {
+      const errorPresupuesto = errorEstadoPorPresupuesto(await estadoPresupuestoDelCaso(casoActual.id), status);
+      if (errorPresupuesto) return NextResponse.json({ error: errorPresupuesto }, { status: 400 });
+    }
 
     // Con varios productos, cada uno tiene su estado y el del caso se calcula
     // (PUT /api/rma/[id]/items/[itemId]). Cambiarlo acá lo dejaría

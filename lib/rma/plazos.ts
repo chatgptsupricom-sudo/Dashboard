@@ -16,6 +16,11 @@
  * marcada por RMA) ANTES del 7.º día hábil
  * contado desde el ingreso. El día del ingreso es el día 1.
  *
+ * Mientras RMA espera que el cliente responda el presupuesto previo
+ * (lib/rma/presupuesto), el reloj del taller se detiene y el diagnóstico ya
+ * no corre (el presupuesto sale del diagnóstico). El cliente tiene 3 días
+ * hábiles para responder (`respuesta`).
+ *
  * "Hábil" = lunes a viernes, hora de Caracas. No descuenta feriados.
  *
  * Sin dependencias del servidor: lo usan las APIs y las pantallas.
@@ -28,6 +33,8 @@ export const PLAZOS = {
   diagnostico: { aviso: 36, limite: 48 },
   /** Día hábil en las instalaciones: aviso desde el 5.º; el 7.º ya es tarde. */
   taller: { aviso: 5, limite: 7 },
+  /** Respuesta del cliente al presupuesto, en días hábiles desde que se le envió. */
+  respuesta: { aviso: 2, limite: 3 },
 } as const;
 
 /**
@@ -55,6 +62,12 @@ export type DatosPlazo = {
   reingreso_at?: string | Date | null;
   /** Primera salida de "por_llegar" en el historial (llegada sin ingreso registrado). */
   llegada_at?: string | Date | null;
+  /** Primer presupuesto enviado al cliente (lib/rma/presupuesto). */
+  espera_desde?: string | Date | null;
+  /** Última respuesta del cliente al presupuesto. */
+  espera_hasta?: string | Date | null;
+  /** Envío del presupuesto que todavía no responde, si hay uno. */
+  espera_pendiente?: string | Date | null;
 };
 
 export type Plazo = {
@@ -63,7 +76,10 @@ export type Plazo = {
   nivel: Nivel;
   porLlegar?: { desde: string; dias: number; vence: string; nivel: Nivel };
   diagnostico?: { desde: string; horas: number; vence: string; nivel: Nivel };
-  taller?: { desde: string; dia: number; saleAntesDe: string; nivel: Nivel };
+  /** `pausaHoras`: horas hábiles que no cuentan por esperar la respuesta del cliente. */
+  taller?: { desde: string; dia: number; saleAntesDe: string; nivel: Nivel; pausaHoras?: number };
+  /** Presupuesto enviado sin respuesta del cliente. */
+  esperaCliente?: { desde: string; dias: number; vence: string; nivel: Nivel };
 };
 
 const ETAPA: Record<string, Etapa> = {
@@ -185,6 +201,22 @@ function enTallerDesde(c: DatosPlazo): Date | null {
   return masTarde(llegada, fecha(c.reingreso_at));
 }
 
+/**
+ * La espera del cliente en esta estadía del equipo: desde el primer
+ * presupuesto enviado (no antes de que entrara al taller) hasta la última
+ * respuesta, o hasta ahora si hay uno sin responder.
+ */
+function esperaCliente(c: DatosPlazo, taller: Date, ahora: Date): { horas: number; desde: Date | null; pendiente: Date | null } {
+  const enviado = fecha(c.espera_desde);
+  if (!enviado) return { horas: 0, desde: null, pendiente: null };
+  const desde = masTarde(enviado, taller)!;
+  const pendiente = fecha(c.espera_pendiente);
+  const respondido = fecha(c.espera_hasta);
+  const hasta = pendiente || !respondido || respondido > ahora ? ahora : respondido;
+  const horas = hasta > desde ? horasHabiles(desde, hasta) : 0;
+  return { horas, desde, pendiente: pendiente ? masTarde(pendiente, taller) : null };
+}
+
 /** Los plazos que corren para el caso, o null si no le corre ninguno. */
 export function calcularPlazo(c: DatosPlazo, ahora = new Date()): Plazo | null {
   const etapa = etapaDe(c, ahora);
@@ -209,7 +241,10 @@ export function calcularPlazo(c: DatosPlazo, ahora = new Date()): Plazo | null {
 
   const taller = enTallerDesde(c);
   if (!taller) return null;
-  const dia = diaHabil(taller, ahora);
+  const espera = esperaCliente(c, taller, ahora);
+  // El reloj del taller arranca más tarde tantas horas hábiles como se esperó al cliente.
+  const inicio = espera.horas > 0 ? sumarHorasHabiles(taller, espera.horas) : taller;
+  const dia = diaHabil(inicio, ahora);
   const nivelTaller = nivelDe(dia, PLAZOS.taller);
   const plazo: Plazo = {
     etapa,
@@ -217,12 +252,27 @@ export function calcularPlazo(c: DatosPlazo, ahora = new Date()): Plazo | null {
     taller: {
       desde: taller.toISOString(),
       dia,
-      saleAntesDe: inicioDiaHabil(taller, PLAZOS.taller.limite).toISOString(),
+      saleAntesDe: inicioDiaHabil(inicio, PLAZOS.taller.limite).toISOString(),
       nivel: nivelTaller,
+      ...(espera.horas > 0 ? { pausaHoras: Math.round(espera.horas) } : {}),
     },
   };
 
-  if (etapa === "diagnostico") {
+  if (espera.pendiente) {
+    const desde = espera.pendiente;
+    const dias = Math.floor(horasHabiles(desde, ahora) / 24);
+    const nivel = nivelDe(dias, PLAZOS.respuesta);
+    plazo.esperaCliente = {
+      desde: desde.toISOString(),
+      dias,
+      vence: sumarHorasHabiles(desde, PLAZOS.respuesta.limite * 24).toISOString(),
+      nivel,
+    };
+    plazo.nivel = peorNivel(nivelTaller, nivel);
+  }
+
+  // Con el presupuesto enviado, el diagnóstico ya se hizo.
+  if (etapa === "diagnostico" && !espera.desde) {
     const desde = masTarde(fecha(c.estado_desde), taller)!;
     const horas = horasHabiles(desde, ahora);
     const nivel = nivelDe(horas, PLAZOS.diagnostico);

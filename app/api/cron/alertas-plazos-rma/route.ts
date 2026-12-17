@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { enviarAlertasPlazos, type ModoAviso } from "@/lib/rma/alertasCorreo";
+import { enviarRecordatoriosPresupuesto } from "@/lib/rma/presupuesto/correo";
 
 export const dynamic = "force-dynamic";
 
@@ -15,6 +16,9 @@ const PANEL_PUBLICO = "https://panel.supricom.com.ve";
  *                    sede, Super Admin); cada hora L-V 8:00-18:00
  *   ?modo=resumen    lo vencido y por vencer de cada sede, a su RMA; L-V 8:00
  *   ?dry=1           arma los correos y los devuelve sin mandarlos ni anotarlos
+ *
+ * En modo avisos, además, el recordatorio al cliente que no responde el
+ * presupuesto previo (lib/rma/presupuesto/correo.ts).
  */
 export async function GET(request: Request) {
   if (!process.env.CRON_SECRET) {
@@ -37,7 +41,15 @@ export async function GET(request: Request) {
   try {
     const r = await enviarAlertasPlazos({ modo, base, dry });
     console.log(`[cron-plazos-rma] ${modo}: ${r.enviados}/${r.correos} correos`, r.motivo || "");
-    return NextResponse.json({ success: true, modo, dry_run: dry, ...r });
+    // Recordatorio al cliente que no responde el presupuesto previo (lib/rma/presupuesto).
+    const presupuestos =
+      modo === "avisos"
+        ? await enviarRecordatoriosPresupuesto(dry).catch((e) => {
+            console.error("[cron-plazos-rma] recordatorios de presupuesto:", e?.message);
+            return null;
+          })
+        : null;
+    return NextResponse.json({ success: true, modo, dry_run: dry, ...r, presupuestos });
   } catch (error: any) {
     console.error("[cron-plazos-rma] error:", error);
     return NextResponse.json({ error: error?.message }, { status: 500 });

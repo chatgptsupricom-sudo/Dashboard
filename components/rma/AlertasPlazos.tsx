@@ -67,6 +67,7 @@ export function AlertasPlazos() {
     resumen.diagnosticoVencido ? t("alertas_diagnostico_vencido", { n: resumen.diagnosticoVencido }) : null,
     resumen.tallerVencido ? t("alertas_taller_vencido", { n: resumen.tallerVencido }) : null,
     resumen.porLlegarVencido ? t("alertas_por_llegar_vencido", { n: resumen.porLlegarVencido }) : null,
+    resumen.esperaClienteVencida ? t("alertas_presupuesto_vencido", { n: resumen.esperaClienteVencida }) : null,
     avisos.length ? t("alertas_por_vencer", { n: avisos.length }) : null,
   ].filter(Boolean);
 
