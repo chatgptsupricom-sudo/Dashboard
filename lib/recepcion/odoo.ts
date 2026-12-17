@@ -1258,6 +1258,102 @@ async function conCandadoOc<T>(poId: number, fn: () => Promise<T>): Promise<T> {
   }
 }
 
+/**
+ * Cargas en Odoo que corren ahora en este proceso (el panel corre en uno solo,
+ * server.js). Una recepcion en "cargando" que no esta aca se corto: se
+ * reinicio el servidor u Odoo no respondio, y quedo a medias.
+ */
+const cargasEnCurso = new Set<number>();
+
+/** Minutos sin terminar para dar por cortada una carga que no corre aca. */
+const MINUTOS_CORTADA = 15;
+
+const MENSAJE_CORTADA =
+  "La carga en Odoo se corto sin terminar (se reinicio el servidor u Odoo no respondio). Reintentala.";
+
+/**
+ * Si la carga de esta recepcion quedo en "cargando" y ya no corre, la pasa a
+ * error para que se pueda reintentar desde el detalle (si no, quedaba trabada
+ * y sin boton). Cambia `rec` en el lugar. Devuelve si estaba cortada.
+ */
+export async function revisarCargaCortada(rec: any): Promise<boolean> {
+  const id = Number(rec?.id);
+  if (rec?.odoo_estado !== "cargando" || cargasEnCurso.has(id)) return false;
+  const r = await query(
+    `UPDATE recepcion_packing SET odoo_estado = 'error', odoo_error = ?
+      WHERE id = ? AND odoo_estado = 'cargando' AND odoo_intento_at < NOW() - INTERVAL ${MINUTOS_CORTADA} MINUTE`,
+    [MENSAJE_CORTADA, id],
+  );
+  if (Number((r.rows as any)?.affectedRows || 0) !== 1) return false;
+  rec.odoo_estado = "error";
+  rec.odoo_error = MENSAJE_CORTADA;
+  return true;
+}
+
+/**
+ * Otro packing list de esta OC quedo "cargando" sin que su carga siga viva: sus
+ * lineas pueden estar escritas en la recepcion de la OC sin que el panel las
+ * tenga anotadas, y escribir o validar ahora las borraria (P-00127, dic-2026:
+ * la carga del #25 se corto despues de escribir sus 1.878 lineas y validar la
+ * OC desde el #27 las borro; la OC quedo en dos recepciones). Se frena hasta
+ * que se reintente ese.
+ */
+async function frenarSiHayCargaCortada(poId: number, recId: number): Promise<void> {
+  const r = await query(
+    `SELECT id, referencia, odoo_estado, odoo_intento_at FROM recepcion_packing
+      WHERE odoo_purchase_order_id = ? AND id <> ? AND etapa = 'cerrado' AND odoo_estado = 'cargando'`,
+    [poId, recId],
+  );
+  const cortadas = (r.rows as any[]).filter((o) => !cargasEnCurso.has(Number(o.id)));
+  if (cortadas.length === 0) return;
+  for (const o of cortadas) await revisarCargaCortada(o);
+  const quienes = cortadas.map((o) => `#${o.id}${o.referencia ? ` (${o.referencia})` : ""}`).join(", ");
+  throw new Error(
+    `La carga en Odoo de ${quienes} quedo a medias y puede tener lineas escritas en la recepcion de esta OC. ` +
+      `Reintenta primero la carga de ${quienes} y despues esta.`,
+  );
+}
+
+/**
+ * Un serial no entra dos veces: si la OC ya recibio en Odoo alguno de los
+ * seriales de este packing list (y no es lo que este mismo ya cargo), no se
+ * escribe nada (P-00127, dic-2026: el #26 volvio a escribir sus 511 seriales en
+ * el pendiente despues de que la OC los recibio en CENT1/IN/00392).
+ */
+async function frenarSerialesRepetidos(poId: number, recibidos: Recibido[], resultado: ResultadoOdoo): Promise<void> {
+  const yaCargados = new Set(Object.values(resultado.cargado).flatMap((a) => a.seriales.map(normalizarCodigo)));
+  const seriales = [
+    ...new Set(recibidos.flatMap((r) => r.seriales).filter((s) => s && !yaCargados.has(normalizarCodigo(s)))),
+  ];
+  const repetidos: Array<{ serial: string; picking: string }> = [];
+  for (let i = 0; i < seriales.length; i += 500) {
+    const lineas = await odoo<any[]>(
+      "stock.move.line",
+      "search_read",
+      [[
+        ["state", "=", "done"],
+        ["picking_code", "=", "incoming"],
+        ["move_id.purchase_line_id.order_id", "=", poId],
+        ["lot_id.name", "in", seriales.slice(i, i + 500)],
+      ]],
+      { fields: ["lot_id", "picking_id"], limit: 5000 },
+    );
+    for (const l of lineas || []) {
+      repetidos.push({
+        serial: Array.isArray(l.lot_id) ? String(l.lot_id[1]) : "",
+        picking: Array.isArray(l.picking_id) ? String(l.picking_id[1]) : "",
+      });
+    }
+  }
+  if (repetidos.length === 0) return;
+  const pickings = [...new Set(repetidos.map((r) => r.picking).filter(Boolean))];
+  throw new Error(
+    `${repetidos.length} serial(es) de este packing list ya entraron en Odoo en ${pickings.join(", ")} ` +
+      `(ej. ${repetidos.slice(0, 3).map((r) => r.serial).join(", ")}): no se cargan dos veces. ` +
+      "Revisa en Odoo si este packing list ya esta cargado; si es otra mercancia con el mismo serial, el SuperAdmin puede cargar igual.",
+  );
+}
+
 /** Esta recepcion va en una sola recepcion de Odoo por OC (ver arriba). */
 async function unaPorOc(rec: any, poId: number, resultado: ResultadoOdoo): Promise<boolean> {
   if (resultado.acumulado) return true;
@@ -1586,6 +1682,21 @@ export async function cargarEnOdoo(
   quien: string,
   opts: { saltarFrenos?: boolean; completarFaltantes?: boolean; validarOc?: boolean } = {},
 ): Promise<{ estado: EstadoOdoo; error?: string }> {
+  // Ya hay una carga de esta recepcion corriendo aca: no se lanza otra.
+  if (cargasEnCurso.has(id)) return { estado: "cargando" };
+  cargasEnCurso.add(id);
+  try {
+    return await cargarUnaVez(id, quien, opts);
+  } finally {
+    cargasEnCurso.delete(id);
+  }
+}
+
+async function cargarUnaVez(
+  id: number,
+  quien: string,
+  opts: { saltarFrenos?: boolean; completarFaltantes?: boolean; validarOc?: boolean },
+): Promise<{ estado: EstadoOdoo; error?: string }> {
   await asegurarColumnasOdoo();
   const datos = await cargarRecepcion(id);
   if (!datos) return { estado: "error", error: "No encontrada" };
@@ -1615,14 +1726,16 @@ export async function cargarEnOdoo(
     return { estado: "sin_oc" };
   }
 
-  // Uno a la vez: si dos personas reintentan juntas, la segunda no carga.
+  // Uno a la vez: si dos personas reintentan juntas, la segunda no carga. Una
+  // en "cargando" que no corre en este proceso (`cargasEnCurso`) se corto: se
+  // retoma pasados MINUTOS_CORTADA.
   const lock = await query(
     `UPDATE recepcion_packing
         SET odoo_estado = 'cargando', odoo_intento_at = NOW(), odoo_error = NULL, odoo_purchase_order_id = ?
       WHERE id = ? AND etapa = 'cerrado'
         AND (odoo_estado IS NULL OR odoo_estado IN ('error', 'sin_oc', 'acumulado')
              OR (odoo_estado = 'cargado' AND ? = 1)
-             OR (odoo_estado = 'cargando' AND odoo_intento_at < NOW() - INTERVAL 60 MINUTE))`,
+             OR (odoo_estado = 'cargando' AND odoo_intento_at < NOW() - INTERVAL ${MINUTOS_CORTADA} MINUTE))`,
     [poId, id, completar ? 1 : 0],
   );
   if (Number((lock.rows as any)?.affectedRows || 0) !== 1) {
@@ -1693,32 +1806,34 @@ export async function cargarEnOdoo(
     resultado.sin_producto = sinProducto;
     resultado.apartados = apartados;
 
-    if (await unaPorOc(rec, poId, resultado)) {
-      const cerrar = await conCandadoOc(poId, async () => {
+    // Lo que se escribe en la recepcion de la OC va de a un packing list
+    // (`conCandadoOc`), tambien cuando la OC ya tiene recepciones hechas.
+    const fin = await conCandadoOc(poId, async () => {
+      // Mientras esperaba el candado, otro packing list pudo validar la
+      // recepcion donde estaba lo suyo: queda cargado y no se escribe otra vez
+      // (P-00127, dic-2026: el #24 y el #26 se reintentaron mientras el #27
+      // validaba la OC y volvieron a escribir lo suyo en el pendiente). El
+      // traslado lo hizo quien valido.
+      if (resultado.acumulado && (await acumuladoHecho(resultado))) return "hecho" as const;
+      await frenarSiHayCargaCortada(poId, id);
+      if (!opts.saltarFrenos) await frenarSerialesRepetidos(poId, recibidos, resultado);
+      if (await unaPorOc(rec, poId, resultado)) {
         const completa = await acumularEnRecepcion(rec, poId, recibidos, resultado);
-        if (!completa && !opts.validarOc) return false;
+        if (!completa && !opts.validarOc) return "acumulado" as const;
         await validarAcumulado(rec, poId, resultado, quien);
-        return true;
-      });
-      if (!cerrar) {
-        await query(
-          `UPDATE recepcion_packing SET odoo_estado = 'acumulado', odoo_error = NULL, odoo_resultado = ? WHERE id = ?`,
-          [JSON.stringify(resultado), id],
-        );
-        return { estado: "acumulado" };
+        return "validado" as const;
       }
-      await cargarTraslados(rec, resultado, quien);
+      await cargarRecepciones(rec, poId, recibidos, resultado, quien);
+      return "validado" as const;
+    });
+    if (fin === "acumulado") {
       await query(
-        `UPDATE recepcion_packing
-            SET odoo_estado = 'cargado', odoo_cargado_at = NOW(), odoo_error = NULL, odoo_resultado = ?
-          WHERE id = ?`,
+        `UPDATE recepcion_packing SET odoo_estado = 'acumulado', odoo_error = NULL, odoo_resultado = ? WHERE id = ?`,
         [JSON.stringify(resultado), id],
       );
-      return { estado: "cargado" };
+      return { estado: "acumulado" };
     }
-
-    await cargarRecepciones(rec, poId, recibidos, resultado, quien);
-    await cargarTraslados(rec, resultado, quien);
+    if (fin === "validado") await cargarTraslados(rec, resultado, quien);
 
     await query(
       `UPDATE recepcion_packing
