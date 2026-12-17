@@ -17,6 +17,7 @@ import { limpiarNumero } from "@/lib/servicio-tecnico/documento";
 import { productosPublicos } from "@/lib/rma/items";
 import { NextRequest, NextResponse } from "next/server";
 import { crearCasoPortal } from "@/lib/servicio-tecnico/crearCaso";
+import { pideDeMas, textoTope } from "@/lib/servicio-tecnico/unidades";
 
 export const dynamic = "force-dynamic";
 
@@ -362,6 +363,12 @@ export async function POST(request: NextRequest) {
         // — si no, cualquiera podría reportar un serial que no le corresponde.
         serialFinal: matched.serial || pedido.serialManual || null,
       });
+    }
+
+    // Sin serial no se reportan más unidades que las facturadas (ticket #15).
+    const deMas = pideDeMas(elegidos.map((e) => e.matched));
+    if (deMas) {
+      return NextResponse.json({ error: textoTope(deMas), codigo: "supera_factura" }, { status: 409 });
     }
 
     // Pasos 3 y 4 (caso, historial, productos, adjuntos, socket y webhook): lib/servicio-tecnico/crearCaso.ts,

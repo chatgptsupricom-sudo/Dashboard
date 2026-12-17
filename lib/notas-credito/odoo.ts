@@ -1,5 +1,5 @@
 import { callOdooRPC, callOdooRPCEstricto } from "@/lib/odoo";
-import { SIN_MARCA, type BorradorNC, type CandidataNC, type LineaBorrador, type ProductoFactura } from "@/lib/notas-credito/tipos";
+import { repartirDisponible, SIN_MARCA, type BorradorNC, type CandidataNC, type LineaBorrador, type ProductoFactura } from "@/lib/notas-credito/tipos";
 
 /**
  * La nota de crédito en Odoo. El panel la hace igual que Victor a mano: con
@@ -119,13 +119,15 @@ export async function buscarFacturas(companyId: number, q: string): Promise<Fact
  *     de la factura (sale_line_ids), menos los que el cliente devolvió.
  *   - Disponible: lo facturado menos lo de NC publicadas de la factura (por
  *     producto, se descuenta de las líneas en orden) y menos lo que ya pidieron
- *     otras solicitudes abiertas (`reservado`, por línea de factura).
+ *     otras solicitudes abiertas (`reservado`, por línea de factura; las de RMA
+ *     son 1 unidad y solo se sabe el producto: `reservadoProducto`).
  * `serialEn` dice qué solicitud ya tiene cada serial (en mayúsculas).
  */
 export async function productosDeFactura(
   f: FacturaOdoo,
   reservado: Map<number, number>,
   serialEn: Map<string, number>,
+  reservadoProducto: Map<number, number> = new Map(),
 ): Promise<ProductoFactura[]> {
   const lineas = await callOdooRPC<any[]>(
     "account.move.line",
@@ -185,12 +187,18 @@ export async function productosDeFactura(
     if (!lista.includes(lote)) lista.push(lote);
     serialesVenta.set(venta, lista);
   }
-  // Ya acreditado en NC publicadas, por producto.
-  const acreditado = new Map<number, number>();
+  // Ya acreditado en NC publicadas, por producto, más las que pidió RMA y siguen abiertas.
+  const acreditado = new Map(reservadoProducto);
   for (const l of refunds ?? []) {
     const p = m2o(l.product_id)?.[0];
     if (p) acreditado.set(p, (acreditado.get(p) || 0) + (Number(l.quantity) || 0));
   }
+
+  const libres = repartirDisponible(
+    (lineas ?? []).map((l) => ({ id: l.id, productId: m2o(l.product_id)?.[0] ?? null, cantidad: Number(l.quantity) || 0 })),
+    reservado,
+    acreditado,
+  );
 
   const out: ProductoFactura[] = [];
   for (const l of lineas ?? []) {
@@ -198,14 +206,6 @@ export async function productosDeFactura(
     const p = pid ? prod.get(pid) : null;
     const cantidad = Number(l.quantity) || 0;
     if (cantidad <= 0) continue;
-    let libre = cantidad;
-    const yaAcreditado = pid ? acreditado.get(pid) || 0 : 0;
-    if (pid && yaAcreditado) {
-      const usa = Math.min(libre, yaAcreditado);
-      libre -= usa;
-      acreditado.set(pid, yaAcreditado - usa);
-    }
-    libre = Math.max(0, libre - (reservado.get(l.id) || 0));
     const seriales: string[] = (l.sale_line_ids || []).flatMap((v: number) => serialesVenta.get(v) ?? []);
     out.push({
       linea_id: l.id,
@@ -214,7 +214,7 @@ export async function productosDeFactura(
       codigo: p?.default_code || "",
       marca: m2o(p?.spiff_brand_id)?.[1]?.trim() || SIN_MARCA,
       cantidad,
-      disponible: Math.round(libre * 10000) / 10000,
+      disponible: libres.get(l.id) ?? 0,
       precio_unidad: Math.round((Number(l.price_total) / cantidad) * 10000) / 10000,
       con_serial: p?.tracking === "serial",
       seriales: seriales.map((x) => ({ serial: x, nc: serialEn.get(x.toUpperCase()) ?? null })),

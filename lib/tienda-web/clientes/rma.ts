@@ -13,6 +13,7 @@ import { callOdooRPCEstricto } from "@/lib/odoo";
 import { query } from "@/lib/db";
 import { buscarFacturaConSeriales, type FacturaConItems, type ItemFactura } from "@/lib/servicio-tecnico/factura";
 import { crearCasoPortal } from "@/lib/servicio-tecnico/crearCaso";
+import { pideDeMas, textoTope } from "@/lib/servicio-tecnico/unidades";
 import { SLUGS_SUCURSAL } from "@/lib/servicio-tecnico/sucursales";
 import { productosPublicos } from "@/lib/rma/items";
 import { hoyCaracas } from "@/lib/compras/datosOdoo";
@@ -109,6 +110,9 @@ const itemParaCliente = (i: ItemFactura) => ({
   garantia: { estado: i.garantia?.estado || "indeterminada", vence: i.garantia?.fecha_vencimiento ? i.garantia.fecha_vencimiento.slice(0, 10) : "", meses: i.garantia?.meses_cubiertos ?? null, dias: i.garantia?.dias_restantes ?? null },
   yaReportado: i.ya_reportado,
   caso: i.rma_case_number,
+  unidades: i.unidades_facturadas,
+  disponibles: i.unidades_disponibles,
+  agotado: i.agotado,
 });
 
 /** Los productos de una factura suya, para elegir cuál falla. null = no es suya. */
@@ -168,6 +172,9 @@ export async function reportarFalla(
     // Manda el serial de Odoo; el escrito a mano solo rellena el hueco.
     elegidos.push({ matched, falla: p.falla, uploadToken: p.uploadToken, serialFinal: matched.serial || p.serialManual || null });
   }
+  // Sin serial no se reportan más unidades que las facturadas, igual que en el portal.
+  const deMas = pideDeMas(elegidos.map((e) => e.matched));
+  if (deMas) return { ok: false, status: 409, codigo: "supera_factura", error: textoTope(deMas) };
   const caso = await crearCasoPortal({
     resultado: f.resultado,
     elegidos,

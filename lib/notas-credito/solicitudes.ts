@@ -19,6 +19,7 @@ import {
   estadoInicial,
   formatoMonto,
   resumenProductos,
+  textoExcede,
   type AccionNC,
   type BorradorNC,
   type CandidataNC,
@@ -111,9 +112,14 @@ async function lineasDe(ids: number[]): Promise<Map<number, LineaSolicitud[]>> {
 /**
  * Lo que otras solicitudes ya tienen de la factura: cantidad por línea (las
  * abiertas que todavía no tienen la NC publicada; las publicadas ya las cuenta
- * Odoo) y qué solicitud tiene cada serial (cualquiera que no se rechazó).
+ * Odoo), qué solicitud tiene cada serial (cualquiera que no se rechazó) y, de
+ * las de RMA (una unidad, sin línea de factura), cuántas hay por producto.
  */
-async function ocupadoEnFactura(facturaId: number): Promise<{ reservado: Map<number, number>; serialEn: Map<string, number> }> {
+async function ocupadoEnFactura(facturaId: number): Promise<{
+  reservado: Map<number, number>;
+  reservadoProducto: Map<number, number>;
+  serialEn: Map<string, number>;
+}> {
   await ensureTablas();
   const r = await query(
     `SELECT l.solicitud_id, l.linea_factura_id, l.cantidad, l.seriales, s.estado, s.odoo_estado
@@ -130,17 +136,52 @@ async function ocupadoEnFactura(facturaId: number): Promise<{ reservado: Map<num
     }
     for (const sn of String(f.seriales || "").split("\n").filter(Boolean)) serialEn.set(sn.toUpperCase(), Number(f.solicitud_id));
   }
-  return { reservado, serialEn };
+  const reservadoProducto = new Map<number, number>();
+  const rma = await query(
+    `SELECT s.id, s.odoo_product_id, s.serial, s.estado, s.odoo_estado FROM nc_solicitudes s
+      WHERE s.factura_id = ? AND s.origen = 'rma' AND s.estado <> 'rechazada'
+        AND NOT EXISTS (SELECT 1 FROM nc_solicitud_lineas l WHERE l.solicitud_id = s.id)`,
+    [facturaId],
+  );
+  for (const f of rma.rows as any[]) {
+    const producto = Number(f.odoo_product_id);
+    if (producto && f.estado !== "procesada" && f.odoo_estado !== "posted") {
+      reservadoProducto.set(producto, (reservadoProducto.get(producto) || 0) + 1);
+    }
+    const sn = String(f.serial || "").trim().toUpperCase();
+    if (sn) serialEn.set(sn, Number(f.id));
+  }
+  return { reservado, reservadoProducto, serialEn };
 }
 
 /** La factura y sus productos para "Nueva nota de crédito". */
 export async function productosParaNota(companyId: number, facturaId: number) {
   const factura = await leerFactura(companyId, { id: facturaId });
   if (!factura) throw new ErrorNC("No se encontró la factura publicada en Odoo para esta sede.", 404);
-  const { reservado, serialEn } = await ocupadoEnFactura(factura.id);
-  const productos = await productosDeFactura(factura, reservado, serialEn);
+  const { reservado, reservadoProducto, serialEn } = await ocupadoEnFactura(factura.id);
+  const productos = await productosDeFactura(factura, reservado, serialEn, reservadoProducto);
   const { lineas: _l, ...resto } = factura;
   return { factura: resto, productos };
+}
+
+/**
+ * RMA pide la NC de un equipo: por qué no se puede, si ya se acreditaron (o están
+ * pedidas) todas las unidades facturadas de ese producto; null = se puede. Sin
+ * factura en Odoo o sin el producto en ella no frena: la factura se asigna después.
+ */
+export async function errorUnidadRma(companyId: number, numeroFactura: string | null, productId: number | null): Promise<string | null> {
+  if (!numeroFactura || !productId) return null;
+  try {
+    const f = await leerFactura(companyId, { numero: numeroFactura });
+    if (!f) return null;
+    const { productos } = await productosParaNota(companyId, f.id);
+    const suyos = productos.filter((p) => p.product_id === productId);
+    if (!suyos.length || suyos.some((p) => p.disponible > 0)) return null;
+    return textoExcede({ producto: suyos[0].producto, cantidad: suyos.reduce((s, p) => s + p.cantidad, 0), disponible: 0 });
+  } catch (e: any) {
+    console.error(`[notas-credito] unidades de la factura ${numeroFactura}:`, e?.message);
+    return null;
+  }
 }
 
 export async function obtener(id: number) {
@@ -311,7 +352,7 @@ export function validarLineas(pedidas: LineaPedida[], productos: ProductoFactura
     }
     if (!Number.isFinite(cantidad) || cantidad <= 0) throw new ErrorNC(`Indica la cantidad de ${p.producto}.`);
     if (cantidad > p.disponible + 0.0001) {
-      throw new ErrorNC(`De ${p.producto} queda por acreditar ${p.disponible} (se facturó ${p.cantidad}).`);
+      throw new ErrorNC(textoExcede(p));
     }
     out.push({
       linea_factura_id: p.linea_id,

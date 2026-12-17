@@ -1,3 +1,4 @@
+import { marcarUnidades, type CasoDeFactura } from "@/lib/servicio-tecnico/unidades";
 import { documentoCoincide } from "@/lib/servicio-tecnico/documento";
 import {
   calcularGarantia,
@@ -67,6 +68,13 @@ export interface ItemFactura {
    */
   ya_reportado: boolean;
   rma_case_number: string | null;
+  /**
+   * Sin serial: unidades de este producto en la factura, las que quedan sin un
+   * caso abierto y si ya no queda ninguna (lib/servicio-tecnico/unidades.ts).
+   */
+  unidades_facturadas: number;
+  unidades_disponibles: number;
+  agotado: boolean;
 }
 
 export interface FacturaResumen {
@@ -94,6 +102,15 @@ export interface FacturaConItems {
   despachos: string[];
   items: ItemFactura[];
 }
+
+/** Antes de cruzar con los casos (marcarUnidades lo completa). */
+const SIN_CASOS = {
+  ya_reportado: false,
+  rma_case_number: null,
+  unidades_facturadas: 0,
+  unidades_disponibles: 0,
+  agotado: false,
+};
 
 export type ResultadoBusqueda =
   | FacturaConItems
@@ -234,7 +251,7 @@ export async function buscarFacturaConSeriales(
   const lineasConProducto = lineas.filter((l) => m2oId(l.product_id) !== null);
 
   const [items, cliente] = await Promise.all([
-    armarItems(lineasConProducto, factura.invoice_date || null, factura.name || ""),
+    armarItems(lineasConProducto, factura.invoice_date || null, factura.name || "", encontrada.factura.compania_id),
     leerCliente(m2oId(factura.partner_id)),
   ]);
 
@@ -435,8 +452,7 @@ async function facturaDeSmartbit(
       categoria: odoo?.categoria ?? "",
       lleva_serial: seriales.length > 0 || (odoo?.llevaSerial ?? false),
       despacho: "",
-      ya_reportado: false,
-      rma_case_number: null,
+      ...SIN_CASOS,
     };
     for (const serial of seriales) {
       items.push({ ...base, id: `sb${i}:${serial}`, serial, cantidad: 1 });
@@ -448,7 +464,7 @@ async function facturaDeSmartbit(
   }
   if (!items.length) return null;
 
-  marcarYaReportados(items, await casosExistentes(f.numero));
+  marcarUnidades(items, await casosExistentes(f.numero, f.sede));
   return {
     estado: "ok",
     factura: resumenSb(f),
@@ -635,6 +651,7 @@ async function armarItems(
   lineas: any[],
   fechaFactura: string | null,
   facturaNombre: string,
+  companyId: number | null,
 ): Promise<ItemFactura[]> {
   const productoIds = [
     ...new Set(lineas.map((l) => m2oId(l.product_id)!).filter(Boolean)),
@@ -686,8 +703,7 @@ async function armarItems(
         serial: "",
         cantidad: facturado,
         despacho: "",
-        ya_reportado: false,
-        rma_case_number: null,
+        ...SIN_CASOS,
       });
       continue;
     }
@@ -704,8 +720,7 @@ async function armarItems(
           serial: mov.serial,
           cantidad: 1,
           despacho: mov.despacho,
-          ya_reportado: false,
-          rma_case_number: null,
+          ...SIN_CASOS,
         });
       } else {
         sinSerial.set(mov.despacho, (sinSerial.get(mov.despacho) ?? 0) + mov.cantidad);
@@ -719,13 +734,12 @@ async function armarItems(
         serial: "",
         cantidad,
         despacho,
-        ya_reportado: false,
-        rma_case_number: null,
+        ...SIN_CASOS,
       });
     }
   }
 
-  marcarYaReportados(items, await casosExistentes(facturaNombre));
+  marcarUnidades(items, await casosExistentes(facturaNombre, companyId));
   return items;
 }
 
@@ -739,71 +753,48 @@ async function armarItems(
  */
 async function casosExistentes(
   facturaNombre: string,
-): Promise<{ serial: string; productoId: number | null; caso: string }[]> {
+  companyId: number | null,
+): Promise<CasoDeFactura[]> {
   if (!facturaNombre) return [];
   try {
     // Con envíos de varios productos (issue #331) el caso solo guarda el
-    // primero: los demás están en rma_case_items. Se miran las dos tablas; un
-    // producto repetido entre ambas no molesta.
-    const { rows } = (await hayTablaProductos())
-      ? await query(
-          `SELECT serial, odoo_product_id, case_number FROM rma_cases WHERE invoice_number = ?
-           UNION ALL
-           SELECT i.serial, i.odoo_product_id, c.case_number
-             FROM rma_case_items i JOIN rma_cases c ON c.id = i.case_id
-            WHERE c.invoice_number = ?`,
-          [facturaNombre, facturaNombre],
-        )
-      : await query(
-          `SELECT serial, odoo_product_id, case_number FROM rma_cases WHERE invoice_number = ?`,
-          [facturaNombre],
-        );
+    // primero: los demás están en rma_case_items. Un caso con productos se lee
+    // de ahí y no se cuenta además por su fila (serían dos unidades).
+    const conProductos = await hayTablaProductos();
+    const { rows } = await query(
+      `SELECT COALESCE(NULLIF(c.serial, ''), c.serial_quantity) AS serial, c.odoo_product_id, c.product_code,
+              c.case_number, c.status, c.despachado_at, c.company_id
+         FROM rma_cases c
+        WHERE c.invoice_number = ?${
+          conProductos
+            ? ` AND NOT EXISTS (SELECT 1 FROM rma_case_items x WHERE x.case_id = c.id)
+       UNION ALL
+       SELECT i.serial, i.odoo_product_id, i.product_code, c.case_number, i.status, i.despachado_at, c.company_id
+         FROM rma_case_items i JOIN rma_cases c ON c.id = i.case_id
+        WHERE c.invoice_number = ?`
+            : ""
+        }`,
+      conProductos ? [facturaNombre, facturaNombre] : [facturaNombre],
+    );
     // Sin trim(): el serial de Odoo a veces trae espacios finales de verdad
     // (ver la corrección de item_id en app/api/servicio-tecnico/ticket/route.ts)
     // y se guarda tal cual en `rma_cases.serial`. item.serial tampoco se
     // recorta en ningún otro punto del flujo, así que el cruce tiene que ser
     // byte a byte para no fallar justo en las facturas con ese problema.
-    return (rows as any[]).map((r) => ({
-      serial: r.serial || "",
-      productoId: r.odoo_product_id ?? null,
-      caso: r.case_number,
-    }));
+    return (rows as any[])
+      .map((r) => ({
+        serial: r.serial || "",
+        productoId: r.odoo_product_id ?? null,
+        codigo: r.product_code || "",
+        caso: r.case_number,
+        estado: r.status || "",
+        despachado: Boolean(r.despachado_at),
+        mismaSede: !companyId || Number(r.company_id) === companyId,
+      }))
+      .sort((a, b) => String(a.caso).localeCompare(String(b.caso), "es", { numeric: true }));
   } catch (e: any) {
     console.error("[factura] casosExistentes:", e.message);
     return [];
-  }
-}
-
-/**
- * Cruza los items con los casos ya existentes y marca `ya_reportado` in
- * place. Con serial, el cruce es exacto (mismo criterio con el que se separó
- * "un item por serial" más arriba). Sin serial —el producto no lo lleva, o el
- * despacho no lo registró— solo se puede cruzar por producto, así que un
- * segundo item sin serial del mismo producto en la misma factura también
- * queda marcado aunque sea una unidad distinta: es la mejor aproximación
- * posible sin un identificador por unidad.
- */
-function marcarYaReportados(
-  items: ItemFactura[],
-  casos: { serial: string; productoId: number | null; caso: string }[],
-): void {
-  if (!casos.length) return;
-
-  const porSerial = new Map<string, string>();
-  const porProducto = new Map<number, string>();
-  for (const c of casos) {
-    if (c.serial) porSerial.set(c.serial, c.caso);
-    else if (c.productoId) porProducto.set(c.productoId, c.caso);
-  }
-
-  for (const item of items) {
-    const caso = item.serial
-      ? porSerial.get(item.serial)
-      : porProducto.get(item.producto_id);
-    if (caso) {
-      item.ya_reportado = true;
-      item.rma_case_number = caso;
-    }
   }
 }
 

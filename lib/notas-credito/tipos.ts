@@ -190,6 +190,35 @@ export type ProductoFactura = {
   seriales: { serial: string; nc: number | null }[];
 };
 
+/**
+ * Lo que queda por acreditar de cada línea: lo facturado menos lo que otras
+ * solicitudes abiertas tienen de esa línea y, lo que solo se sabe por producto
+ * (NC publicadas en Odoo y las que pidió RMA), de las líneas en orden.
+ */
+export function repartirDisponible(
+  lineas: { id: number; productId: number | null; cantidad: number }[],
+  porLinea: Map<number, number>,
+  porProducto: Map<number, number>,
+): Map<number, number> {
+  const pendiente = new Map(porProducto);
+  const out = new Map<number, number>();
+  for (const l of lineas) {
+    let libre = Math.max(0, l.cantidad - (porLinea.get(l.id) || 0));
+    const deProducto = l.productId ? pendiente.get(l.productId) || 0 : 0;
+    if (l.productId && deProducto) {
+      const usa = Math.min(libre, deProducto);
+      libre -= usa;
+      pendiente.set(l.productId, deProducto - usa);
+    }
+    out.set(l.id, Math.round(libre * 10000) / 10000);
+  }
+  return out;
+}
+
+/** El aviso cuando se pide más de lo que queda de un producto de la factura. */
+export const textoExcede = (p: { producto: string; cantidad: number; disponible: number }): string =>
+  `La cantidad solicitada supera las unidades disponibles en la factura: de ${p.producto} se facturó ${p.cantidad} y queda por acreditar ${p.disponible}.`;
+
 export const SIN_MARCA = "Sin marca";
 
 export type SolicitudNC = {

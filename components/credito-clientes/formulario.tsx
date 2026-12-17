@@ -149,7 +149,7 @@ export function FormularioNC({
     for (const p of lista) {
       const n = cantidadDe(p, elegidos[p.linea_id]);
       if (n <= 0) return t(p.con_serial ? "faltaSerial" : "faltaCantidad", { producto: p.producto });
-      if (n > p.disponible) return t("maxCantidad", { producto: p.producto, n: p.disponible });
+      if (n > p.disponible) return t("maxCantidad", { producto: p.producto, facturadas: p.cantidad, n: p.disponible });
     }
     return "";
   }
@@ -450,11 +450,19 @@ export function FormularioNC({
                                         max={p.disponible}
                                         step="any"
                                         className="pt-input !w-28"
+                                        aria-invalid={cantidadDe(p, e) > p.disponible}
+                                        aria-describedby={cantidadDe(p, e) > p.disponible ? `excede-${p.linea_id}` : undefined}
                                         value={e.cantidad}
                                         onChange={(ev) => cambiar(p.linea_id, { cantidad: ev.target.value })}
                                       />
                                       <span className="text-sm text-[color:var(--portal-muted)]">{t("deN", { n: p.disponible })}</span>
                                     </div>
+                                  )}
+                                  {cantidadDe(p, e) > p.disponible && (
+                                    <MensajeError
+                                      id={`excede-${p.linea_id}`}
+                                      texto={t("maxCantidad", { producto: p.producto, facturadas: p.cantidad, n: p.disponible })}
+                                    />
                                   )}
                                 </div>
                               )}
