@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { ChevronRight, Loader2 } from "lucide-react";
 import { SOMBRA } from "@/components/banco-imagenes/GaleriaFlyers";
 import type { TrabajoDiseno } from "@/lib/banco-imagenes/solicitudes";
 import { ETIQUETA_TIPO_FLYER, ETIQUETA_TIPO_SOLICITUD } from "@/lib/banco-imagenes/tiposFlyer";
@@ -43,9 +43,7 @@ export function PorDisenar({ recarga, onSubir }: { recarga: number; onSubir: (t:
       </p>
     );
 
-  return (
-    <div className="grid gap-3">
-      {trabajos.map((t) => {
+  const tarjeta = (t: TrabajoDiseno) => {
         const promo = t.tipoFlyer === "promocional";
         return (
           <article key={t.itemId ?? `p${t.pendienteId}`} className={cn("grid min-w-0 gap-2.5 rounded-[22px] bg-white p-4", SOMBRA)}>
@@ -72,6 +70,16 @@ export function PorDisenar({ recarga, onSubir }: { recarga: number; onSubir: (t:
                   {t.vigenteHasta && ` hasta ${fecha(t.vigenteHasta)}`}
                 </span>
               )}
+              {t.existencia != null && (
+                <span>
+                  <b className="font-semibold text-slate-900">{t.existencia}</b> en existencia
+                </span>
+              )}
+              {t.precio != null && (
+                <span>
+                  Precio <b className="font-semibold text-slate-900">{t.precio.toLocaleString("es-VE", { maximumFractionDigits: 2 })}</b>
+                </span>
+              )}
               {t.paraCuando && (
                 <span>
                   Para el <b className="font-semibold text-slate-900">{fecha(t.paraCuando)}</b>
@@ -94,6 +102,44 @@ export function PorDisenar({ recarga, onSubir }: { recarga: number; onSubir: (t:
               </button>
             </div>
           </article>
+        );
+  };
+
+  // Los productos de una marca o categoría completa vienen juntos (ya ordenados): un grupo plegable.
+  const bloques: TrabajoDiseno[][] = [];
+  for (const t of trabajos) {
+    const ultimo = bloques[bloques.length - 1];
+    if (t.grupo && ultimo?.[0].grupo?.solicitudId === t.grupo.solicitudId) ultimo.push(t);
+    else bloques.push([t]);
+  }
+
+  return (
+    <div className="grid gap-3">
+      {bloques.map((b) => {
+        const g = b[0].grupo;
+        if (!g || b.length === 1) return tarjeta(b[0]);
+        const s = b[0].solicitudes.find((x) => x.id === g.solicitudId);
+        return (
+          <details key={`g${g.solicitudId}`} className={cn("group min-w-0 rounded-[22px] bg-white", SOMBRA)}>
+            <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2.5 p-4 [&::-webkit-details-marker]:hidden">
+              <ChevronRight className="h-5 w-5 flex-none text-slate-400 transition-transform group-open:rotate-90" />
+              <div className="min-w-0 flex-1">
+                <b className="text-[15px] text-slate-900">{g.titulo}</b>
+                <small className="block text-xs text-slate-500">
+                  {[g.codigo, s?.vendedor && `lo pide ${s.vendedor}`, b[0].paraCuando && `para el ${fecha(b[0].paraCuando)}`]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {b.some((t) => t.urgencia === "alta") && (
+                  <span className="rounded-full bg-red-50 px-2.5 py-0.5 text-xs font-semibold text-red-600">Urgente</span>
+                )}
+                <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-600">{b.length} productos</span>
+              </div>
+            </summary>
+            <div className="grid gap-2.5 bg-slate-50/60 px-3 pb-3 pt-1">{b.map(tarjeta)}</div>
+          </details>
         );
       })}
     </div>

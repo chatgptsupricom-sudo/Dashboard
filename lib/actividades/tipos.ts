@@ -339,3 +339,42 @@ export function atajosFecha(hoy: string): { etiqueta: string; fecha: string }[] 
 }
 
 export const NOMBRE_SEDE: Record<number, string> = { 9: "Valencia", 10: "Caracas", 7: "Panamá" };
+
+export const sedeDePersona = (p: Pick<PersonaVisible, "cids">): string =>
+  p.cids != null ? (NOMBRE_SEDE[p.cids] ?? `Sede ${p.cids}`) : "Sin sede";
+
+const plano = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+
+/** Todas las palabras de `q` están en `textos`, sin mayúsculas ni acentos y en cualquier orden. */
+export function coincide(q: string, ...textos: string[]): boolean {
+  const donde = plano(textos.join(" "));
+  return plano(q)
+    .split(/\s+/)
+    .every((palabra) => donde.includes(palabra));
+}
+
+/**
+ * Buscador de personas: por nombre, correo, rol o sede. Agrupadas por sede;
+ * quien empieza por lo escrito (nombre o apellido) va antes.
+ */
+export function buscarPersonas(q: string, personas: PersonaVisible[]): [string, PersonaVisible[]][] {
+  const buscado = plano(q);
+  const empieza = (p: PersonaVisible) =>
+    buscado && plano(p.name).split(/\s+/).some((n) => n.startsWith(buscado.split(/\s+/)[0])) ? 0 : 1;
+  const grupos = new Map<string, PersonaVisible[]>();
+  for (const p of personas) {
+    const sede = sedeDePersona(p);
+    if (!coincide(q, p.name, p.email, p.role, sede)) continue;
+    if (!grupos.has(sede)) grupos.set(sede, []);
+    grupos.get(sede)!.push(p);
+  }
+  for (const lista of grupos.values()) {
+    lista.sort((a, b) => empieza(a) - empieza(b) || a.name.localeCompare(b.name, "es"));
+  }
+  return [...grupos.entries()].sort(([a], [b]) => a.localeCompare(b, "es"));
+}

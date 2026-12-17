@@ -13,6 +13,7 @@ import type {
   PagoConComprobante,
 } from "@/lib/administracion/binance";
 import { ETIQUETA_ESTADO } from "@/lib/administracion/binanceEstados";
+import PagadoresBinance, { PagadorConClientes } from "@/components/administracion/PagadoresBinance";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ArrowLeft, Bitcoin, Download, FileSpreadsheet, FolderUp, Loader2, Printer, Search, Trash2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -141,6 +142,7 @@ function filtrarPagos(lista: PagoConComprobante[], buscar: string) {
     const c = p.comprobante && !("otraSede" in p.comprobante) ? p.comprobante : null;
     return (
       (p.pagador || "").toLowerCase().includes(texto) ||
+      (p.clientes || []).some((k) => k.toLowerCase().includes(texto)) ||
       (Number.isFinite(numero) && numero > 0 && Math.abs(p.monto - numero) < 0.005) ||
       (!!c && c.cliente.toLowerCase().includes(texto)) ||
       (!!c && digitos.length >= 5 && c.orderId.includes(digitos))
@@ -825,7 +827,9 @@ export default function ConciliacionBinance({
                           <TableCell className="text-right whitespace-nowrap">
                             {cifra(p.monto)} {p.moneda}
                           </TableCell>
-                          <TableCell>{p.pagador || "—"}</TableCell>
+                          <TableCell>
+                            <PagadorConClientes pagador={p.pagador} clientes={p.clientes} />
+                          </TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
@@ -1203,6 +1207,7 @@ export default function ConciliacionBinance({
                         : "Estos pagos los subió otra sede o el SuperAdmin: solo el SuperAdmin los borra."}
                     </span>
                   )}
+                  {!salida && <PagadoresBinance alCambiar={cargar} />}
                   <Button
                     size="sm"
                     variant="outline"
@@ -1262,7 +1267,9 @@ export default function ConciliacionBinance({
                           <TableCell className="text-right whitespace-nowrap">
                             {cifra(p.monto)} {p.moneda}
                           </TableCell>
-                          <TableCell>{p.pagador || "—"}</TableCell>
+                          <TableCell>
+                            <PagadorConClientes pagador={p.pagador} clientes={c ? undefined : p.clientes} />
+                          </TableCell>
                           <TableCell>
                             {!c ? (
                               <Badge variant="outline" className="border-0 bg-slate-100 text-slate-700">

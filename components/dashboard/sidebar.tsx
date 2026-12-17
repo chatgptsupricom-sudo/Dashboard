@@ -7,6 +7,7 @@ import { puedeEntrarInventario, seccionEnDesarrollo } from "@/lib/inventario-fis
 import { rolePermissions, UserRole } from "@/lib/types";
 import { esRolBI } from "@/lib/auth/inteligenciaNegocio";
 import { esRolMarketingElectro } from "@/lib/auth/marketingElectro";
+import { RUTA_MERCADO, SECCIONES_MENU } from "@/lib/inteligencia-negocio/comercial/secciones";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   DndContext,
@@ -26,6 +27,7 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical } from "lucide-react";
+import { permisosDe as permisosTickets } from "@/lib/tickets/tipos";
 import {
   Activity,
   Wallet,
@@ -67,6 +69,8 @@ import {
   Globe,
   IdCard,
   LayoutDashboard,
+  MessageSquarePlus,
+  Pin,
   LogOut,
   Map,
   MapPin,
@@ -173,6 +177,11 @@ export function Sidebar({
   const [isITOpen, setIsITOpen] = useState(false);
   const [isRRHHOpen, setIsRRHHOpen] = useState(false);
   const [isBIOpen, setIsBIOpen] = useState(false);
+  // Abierto al entrar directo a una de sus secciones.
+  const enMercado = !!pathname?.includes(RUTA_MERCADO);
+  const [isMercadoOpen, setIsMercadoOpen] = useState(enMercado);
+  // Al entrar directo a una sección, el menú se corre hasta ella si quedó fuera de la vista.
+  const mostrarActiva = useCallback((el: HTMLAnchorElement | null) => el?.scrollIntoView({ block: "nearest" }), []);
   const [isGMOpen, setIsGMOpen] = useState(false);
   const [isRmaAlmacenOpen, setIsRmaAlmacenOpen] = useState(false);
   const [isSeguridadOpen, setIsSeguridadOpen] = useState(false);
@@ -236,6 +245,25 @@ export function Sidebar({
     const t = setInterval(cargar, 60_000);
     return () => clearInterval(t);
   }, [esDisenador, pathname]);
+
+  // Tickets de soporte (lib/tickets): los que tienen algo sin ver para la
+  // sesión. Se vuelve a pedir al cambiar de pantalla y cuando alguien toca uno.
+  // Los desarrolladores y Gabriel los ven en el header (CampanaTickets), no aquí.
+  const [ticketsSinVer, setTicketsSinVer] = useState(0);
+  const uidSesion = user?.uid || user?.id;
+  const ticketsEnHeader = permisosTickets(user?.email).veTodo;
+  useEffect(() => {
+    if (!uidSesion || ticketsEnHeader) return;
+    const cargar = () =>
+      fetch("/api/tickets?resumen=1")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => j && setTicketsSinVer(Number(j.sinVer) || 0))
+        .catch(() => {});
+    cargar();
+    const socket = connectSocket(uidSesion);
+    socket.on("tickets_actualizados", cargar);
+    return () => { socket.off("tickets_actualizados", cargar); };
+  }, [uidSesion, pathname, ticketsEnHeader]);
 
   useEffect(() => {
     if (!user) return;
@@ -353,8 +381,6 @@ export function Sidebar({
     { id: "bi_dias_promedio", label: "Días promedio", icon: Timer, slug: "/dias-promedio" },
     // Productos en camino y si ya se vendieron en la sede (lib/inteligencia-negocio/porLlegar.ts).
     { id: "bi_por_llegar", label: "Por llegar", icon: Truck, slug: "/por-llegar" },
-    // Precios de la competencia ordenados y comparados con Supricom (lib/inteligencia-negocio/precios).
-    { id: "bi_precios", label: "Inteligencia de precios", icon: DollarSign, slug: "/precios" },
     // El Dashboard de Productos de AdminLeads (rotación de SKUs), para BI fuera del desplegable Leads.
     { id: "bi_rotacion_productos", label: "Rotación productos", icon: Boxes, slug: "/adminleads/dashboard", absoluteHref: true },
     { id: "agenteia", label: t("agente_ia"), icon: BrainCircuit, slug: "/agenteia" },
@@ -926,6 +952,60 @@ export function Sidebar({
                   </Link>
                 );
               })
+            )}
+
+            {/* Submenú Desplegable de INTELIGENCIA DE MERCADO (BI y superadmin): las secciones del tablero de
+                Inteligencia Comercial (lib/inteligencia-negocio/comercial/secciones.ts) */}
+            {(isSuperAdminRole || allowedSections.includes("bi_precios")) && (
+              <div className="space-y-1">
+                <button
+                  onClick={() => setIsMercadoOpen(!isMercadoOpen)}
+                  aria-expanded={isMercadoOpen}
+                  className="w-full group flex items-center justify-between px-4 py-3 rounded-xl transition-all duration-200 hover:bg-slate-800/50 hover:text-white"
+                >
+                  <div className="flex items-center gap-3">
+                    <TrendingUp size={20} className={enMercado ? accentColor : "text-slate-400"} />
+                    <span className="text-sm">Inteligencia de Mercado</span>
+                  </div>
+                  <ChevronDown
+                    size={16}
+                    className={`text-slate-400 transition-transform duration-200 ${isMercadoOpen ? "rotate-180" : ""}`}
+                  />
+                </button>
+
+                {/* Sin animación al cargar la página: `mostrarActiva` necesita el alto real. */}
+                <AnimatePresence initial={false}>
+                  {isMercadoOpen && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: "auto" }}
+                      exit={{ opacity: 0, height: 0 }}
+                      className="pl-9 space-y-1 overflow-hidden"
+                    >
+                      {SECCIONES_MENU.map(({ slug, nombre }) => {
+                        const href = `/${locale}${RUTA_MERCADO}/${slug}`;
+                        const isSubActive = pathname === href;
+                        return (
+                          <Link
+                            key={href}
+                            ref={isSubActive ? mostrarActiva : undefined}
+                            href={href}
+                            onClick={() => {
+                              if (window.matchMedia("(max-width: 767px)").matches) onToggle();
+                            }}
+                          >
+                            <div
+                              className={`px-4 py-2 text-sm rounded-lg transition-colors ${isSubActive ? `${accentColor} font-medium bg-white/5` : "text-slate-400 hover:text-white hover:bg-slate-800/30"}`}
+                            >
+                              {nombre}
+                            </div>
+                          </Link>
+                        );
+                      })}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
             )}
 
             {/* NUEVO: Submenú Desplegable de LEADS */}
@@ -2264,7 +2344,6 @@ export function Sidebar({
                           items: [
                             { label: "Días promedio", slug: "dias-promedio" },
                             { label: "Por llegar", slug: "por-llegar" },
-                            { label: "Inteligencia de precios", slug: "precios" },
                           ],
                         },
                         {
@@ -2372,6 +2451,38 @@ export function Sidebar({
               </div>
             )}
           </nav>
+
+          {/* Reportar al equipo del panel: anclado, fuera del menú que se reordena, para todos los roles
+              menos los desarrolladores y Gabriel, que tienen los tickets en el header (lib/tickets). */}
+          {!ticketsEnHeader && (
+            <div className="flex-shrink-0 px-4 pb-3 pt-2">
+              <Link
+                href={`/${locale}/tickets`}
+                onClick={() => { if (window.matchMedia("(max-width: 767px)").matches) onToggle(); }}
+                className={`group relative flex items-center gap-3 overflow-hidden rounded-2xl bg-gradient-to-r from-indigo-600 via-blue-600 to-cyan-500 px-4 py-3 text-white shadow-lg shadow-blue-900/40 ring-1 ring-white/10 transition hover:-translate-y-0.5 hover:shadow-blue-700/50 ${
+                  /\/tickets(\/|$)/.test(pathname) ? "ring-2 ring-white/60" : ""
+                }`}
+              >
+                <span className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/25 to-transparent transition-transform duration-700 group-hover:translate-x-[320%]" />
+                <span className="relative flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-white/20">
+                  <MessageSquarePlus size={18} />
+                  {ticketsSinVer > 0 && (
+                    <span
+                      className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-blue-600"
+                      aria-label={`${ticketsSinVer} con respuesta sin ver`}
+                    >
+                      {ticketsSinVer > 99 ? "99+" : ticketsSinVer}
+                    </span>
+                  )}
+                </span>
+                <span className="relative min-w-0 flex-1">
+                  <span className="block text-sm font-bold leading-tight">Reportar al equipo</span>
+                  <span className="block truncate text-[11px] text-blue-100">Fallas, mejoras e ideas del panel</span>
+                </span>
+                <Pin size={14} className="relative flex-shrink-0 rotate-45 text-white/70" aria-label="Anclado" />
+              </Link>
+            </div>
+          )}
 
           {/* Footer del Sidebar */}
           <div className="p-4 bg-slate-900/50 border-t border-slate-800/50">

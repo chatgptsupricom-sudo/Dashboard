@@ -26,13 +26,13 @@ import {
   type Actividad,
   type Estado,
   type PersonaVisible,
-  NOMBRE_SEDE,
   fechaCaracas,
   grupoDe,
 } from "@/lib/actividades/tipos";
 import Equipo from "./Equipo";
 import FormActividad, { type DatosFormulario } from "./FormActividad";
 import MiDia, { type NuevaRapida } from "./MiDia";
+import SelectorPersona from "./SelectorPersona";
 import Tablero from "./Tablero";
 
 type Vista = "dia" | "tablero" | "equipo";
@@ -363,7 +363,13 @@ export default function PanelActividades() {
         );
         await reemplazar(actividad);
       } else {
-        await pedir("/api/activities/panel", "POST", cuerpo);
+        const { actividad } = await pedir("/api/activities/panel", "POST", cuerpo);
+        // Si va a otra persona no sale en la lista que se está mirando.
+        const otra = actividad.user_id !== yo && personas.find((p) => p.id === actividad.user_id);
+        toast({
+          title: otra ? `Asignada a ${otra.name}` : "Actividad creada",
+          description: actividad.title,
+        });
       }
       // La actividad pudo cambiar de persona: se vuelve a leer la lista.
       void mutate();
@@ -431,17 +437,6 @@ export default function PanelActividades() {
         ? `Asignar a ${nombreQuien ?? "esta persona"}: escribe y presiona Enter`
         : "¿Qué tienes que hacer? Ej.: Llamar a Canon mañana #ventas !alta";
 
-  const porSede = useMemo(() => {
-    const m = new Map<string, PersonaVisible[]>();
-    for (const p of otros) {
-      const s =
-        p.cids != null ? (NOMBRE_SEDE[p.cids] ?? `Sede ${p.cids}`) : "Sin sede";
-      if (!m.has(s)) m.set(s, []);
-      m.get(s)!.push(p);
-    }
-    return [...m.entries()].sort(([a], [b]) => a.localeCompare(b, "es"));
-  }, [otros]);
-
   const pestana = (v: Vista, Icono: typeof Users, texto: string) => (
     <button
       type="button"
@@ -504,36 +499,21 @@ export default function PanelActividades() {
         {vista !== "equipo" && (
           <div className="flex flex-wrap items-center gap-2">
             {verSelector && (
-              <select
-                value={String(quien)}
-                onChange={(e) => {
-                  const v = e.target.value;
-                  setQuien(
-                    v === "mias" || v === "asignadas"
-                      ? v
-                      : Number(v) === yo
-                        ? "mias"
-                        : Number(v),
-                  );
-                }}
-                className="max-w-[260px] rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-400"
-                aria-label="Ver actividades de"
-              >
-                <option value="mias">Mis actividades</option>
-                {permisos?.puedeAsignar && (
-                  <option value="asignadas">Asignadas por mí</option>
-                )}
-                {porSede.map(([sede, lista]) => (
-                  <optgroup key={sede} label={sede}>
-                    {lista.map((p) => (
-                      <option key={p.id} value={String(p.id)}>
-                        {p.name}
-                        {p.role ? ` — ${p.role}` : ""}
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
+              <SelectorPersona
+                valor={String(quien)}
+                personas={otros}
+                fijas={[
+                  { valor: "mias", etiqueta: "Mis actividades" },
+                  ...(permisos?.puedeAsignar
+                    ? [{ valor: "asignadas", etiqueta: "Asignadas por mí" }]
+                    : []),
+                ]}
+                onElegir={(v) =>
+                  setQuien(v === "mias" || v === "asignadas" ? v : Number(v))
+                }
+                className="w-[260px] rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-400"
+                ariaLabel="Ver actividades de"
+              />
             )}
             {etiquetas.length > 0 && (
               <select

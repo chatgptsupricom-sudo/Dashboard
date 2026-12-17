@@ -3,6 +3,7 @@ import { requireRmaOSeguridad, resolverCidsSesion } from "@/lib/seguridad/auth";
 import { sedeSinSeguridad } from "@/lib/rma/sedesSeguridad";
 import { fechaLarga } from "@/lib/fecha";
 import { firmasConImagen, tecnicoDeOsc } from "@/lib/seguridad/firmas";
+import { firmaRmaRequerida } from "@/lib/seguridad/despachoFirmas";
 import { NextRequest, NextResponse } from "next/server";
 import { leerProductosDespacho } from "@/lib/seguridad/productosEnvio";
 
@@ -109,7 +110,7 @@ export async function GET(
   if (d.rma_case_id) {
     try {
       const r = await query(
-        `SELECT case_number, status, invoice_number FROM rma_cases WHERE id = ?`,
+        `SELECT case_number, status, invoice_number, entrega_metodo FROM rma_cases WHERE id = ?`,
         [d.rma_case_id],
       );
       if (r.rows.length > 0) rma = r.rows[0];
@@ -156,6 +157,9 @@ export async function GET(
           { rol: "cliente", titulo: "Recibe", cargo: recibe },
         ]
   )
+    // Por ruta RMA no firma (lib/seguridad/despachoFirmas.ts): sin su firma,
+    // no se deja el hueco para firmarlo a mano.
+    .filter(({ rol }) => rol !== "tecnico" || !!firmaDe(rol) || firmaRmaRequerida(rma?.entrega_metodo))
     .map(({ rol, titulo, cargo }) => {
       const f = firmaDe(rol);
       // Cuando no hay firma se deja el hueco igual: el comprobante se imprime

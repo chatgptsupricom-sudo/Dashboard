@@ -10,7 +10,7 @@ const fuente = fs.readFileSync(path.join(__dirname, "..", "lib/banco-imagenes/ti
 const js = ts.transpileModule(fuente, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 const m = { exports: {} };
 new Function("require", "module", "exports", js)(require, m, m.exports);
-const { paisDeCids, errorPromo, promoVencida, visibleEnPais } = m.exports;
+const { paisDeCids, errorPromo, promoVencida, visibleEnPais, pesoFlyer } = m.exports;
 
 assert.strictEqual(paisDeCids(7), "PA");
 assert.strictEqual(paisDeCids(9), "VE");
@@ -33,5 +33,11 @@ assert.strictEqual(visibleEnPais("AMBOS", "PA"), true);
 assert.strictEqual(visibleEnPais("VE", "PA"), false);
 assert.strictEqual(visibleEnPais("PA", "PA"), true);
 assert.strictEqual(visibleEnPais(null, "VE"), true);
+
+// Orden de Diseño: existencia primero, pero el precio influye.
+assert.ok(pesoFlyer(2, 800) > pesoFlyer(100, 1), "2 unidades caras van antes que 100 de casi nada");
+assert.ok(pesoFlyer(100, 20) > pesoFlyer(2, 20), "a igual precio, más existencia va antes");
+assert.ok(pesoFlyer(50, 10) > pesoFlyer(5, 60), "la existencia pesa más que el precio");
+assert.strictEqual(pesoFlyer(0, 0), 1);
 
 console.log("check-banco-flyers: ok");

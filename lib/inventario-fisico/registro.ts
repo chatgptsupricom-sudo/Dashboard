@@ -361,13 +361,15 @@ export async function devolverPersona(jornadaId: number, personaId: number, por:
 }
 
 /**
- * Termina el registro y arma los grupos: uno por almacenista, contadores al
- * azar y parejo. Cierra el QR. Si hay avisos (faltan personas, nombres
- * repetidos), quien arma tiene que confirmarlos.
+ * Termina el registro y arma los grupos. Cierra el QR. Si hay avisos (faltan
+ * personas, nombres repetidos), quien arma tiene que confirmarlos.
+ * - `modo = "azar"` (el de siempre): uno por almacenista, contadores al azar y parejo.
+ * - `modo = "a_mano"`: crea los grupos vacíos y todos quedan sin grupo; quien
+ *   dirige pone a cada uno donde quiere (`moverPersona`), dic-2026.
  */
 export async function armarGruposJornada(
   jornadaId: number,
-  d: { num_grupos?: unknown; confirmar_avisos?: unknown },
+  d: { num_grupos?: unknown; confirmar_avisos?: unknown; modo?: unknown },
   por: string,
 ): Promise<void> {
   await conTransaccion(async (conn) => {
@@ -392,13 +394,14 @@ export async function armarGruposJornada(
       throw new ErrorInventario("Revisa los avisos antes de armar los grupos", 409, "confirmar_avisos", { avisos: rev.avisos });
     }
     const g = Number(numGrupos);
+    const aMano = d.modo === "a_mano";
     // Contadores barajados al azar (crypto), así no quedan juntos los que entraron juntos.
     const contadores = personas.filter((p) => p.activa && p.nombre && p.rol === "contador").map((p) => p.id);
     for (let i = contadores.length - 1; i > 0; i--) {
       const k = crypto.randomInt(0, i + 1);
       [contadores[i], contadores[k]] = [contadores[k], contadores[i]];
     }
-    const asignacion = armarGrupos(personas, g, contadores);
+    const asignacion = aMano ? new Map<number, number>() : armarGrupos(personas, g, contadores);
 
     await conn.execute("DELETE FROM inv_grupos WHERE jornada_id = ?", [jornadaId]);
     const idGrupo: number[] = [];
@@ -423,7 +426,7 @@ export async function armarGruposJornada(
       conn,
       jornadaId,
       "grupos_armados",
-      { grupos: g, almacenistas: rev.almacenistas, contadores: rev.contadores, avisos_confirmados: rev.avisos },
+      { grupos: g, almacenistas: rev.almacenistas, contadores: rev.contadores, avisos_confirmados: rev.avisos, modo: aMano ? "a_mano" : "azar" },
       por,
     );
   });

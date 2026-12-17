@@ -213,6 +213,8 @@ export default async function middleware(request: NextRequest) {
     pathname.includes("/rotacion-inventario") ||
     // Precios faltantes de la tienda web: SuperAdmin, Compras, BI y Gerencia de Ventas (lib/tienda-web/preciosFaltantesTipos.ts).
     pathname.includes("/precios-tienda") ||
+    // Tickets de soporte del panel: entra cualquier rol, aquí solo se exige la sesión (lib/tickets/).
+    /^\/[a-z]{2}\/tickets(\/|$)/.test(pathname) ||
     // Mapa de clientes (solo cantidades): Diseñador, AdminLeads y SuperAdmin (lib/mapaClientes/acceso.ts).
     /^\/[a-z]{2}\/mapa-clientes(\/|$)/.test(pathname) ||
     // Inventario físico de Valencia, Caracas y Panamá: lo dirige Gerente de Operaciones de cada sede (lib/inventario-fisico/tipos.ts).

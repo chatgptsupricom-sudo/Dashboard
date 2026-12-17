@@ -1,6 +1,6 @@
 // Panel de actividades: comentarios e historial de una actividad (tabla `activity_events`).
 import { requireSession } from "@/lib/auth/roles";
-import { alcanceDe, comentar, ErrorActividad, listarEventos } from "@/lib/actividades/datos";
+import { alcanceDe, comentar, ErrorActividad, listarEventos, mensajeError } from "@/lib/actividades/datos";
 import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 function error(e: unknown) {
   if (e instanceof ErrorActividad) return NextResponse.json({ error: e.message }, { status: e.status });
   console.error("[activities/panel/id/eventos]", e);
-  return NextResponse.json({ error: "Error en actividades" }, { status: 500 });
+  return NextResponse.json({ error: mensajeError(e) }, { status: 500 });
 }
 
 type Ctx = { params: Promise<{ id: string }> };
