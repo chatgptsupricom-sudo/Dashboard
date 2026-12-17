@@ -12,11 +12,11 @@ export const dynamic = "force-dynamic";
 /**
  * GET /api/ventas/metodo-retiro/autorizacion/:id
  * La foto de la autorización del transporte externo. La ven el vendedor del
- * pedido, el Asistente de Ventas, Almacén y Seguridad de la sucursal del
+ * pedido, el Asistente y la Gerencia de Ventas, Almacén y Seguridad de la sucursal del
  * pedido (puedeVerAutorizacion). Ajena: 404.
  */
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
-  const auth = await requireRoles(request, ["seller", "vendedor", "asistente de ventas", "almacen", "seguridad"]);
+  const auth = await requireRoles(request, ["seller", "vendedor", "asistente de ventas", "gerencia de ventas", "almacen", "seguridad"]);
   if (auth.error) return auth.error;
 
   try {

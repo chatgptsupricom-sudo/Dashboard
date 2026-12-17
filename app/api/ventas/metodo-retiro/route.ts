@@ -10,8 +10,11 @@ import { ErrorMetodo, guardarMetodoRetiro, listarPedidosPendientes } from "@/lib
  *  - Vendedor: solo sus pedidos (sale.order.user_id = su usuario de Odoo).
  *  - Asistente de Ventas: los de todos los vendedores de su sucursal, y puede
  *    cargar el método por cualquiera de ellos. `?vendedor=<uid>` filtra.
+ *  - Gerencia de Ventas: los de su sucursal, solo lectura (para hacerle
+ *    seguimiento a lo facturado sin método).
  */
 const ROLES = ["seller", "vendedor", "asistente de ventas"];
+const GERENCIA = "gerencia de ventas";
 
 function alcance(payload: any): { error?: NextResponse; cids: number | null; vendedorUid: number | null; rol: string } {
   const rol = String(payload?.role || "").toLowerCase().trim();
@@ -39,7 +42,7 @@ function alcance(payload: any): { error?: NextResponse; cids: number | null; ven
 }
 
 export async function GET(request: NextRequest) {
-  const auth = await requireRoles(request, ROLES);
+  const auth = await requireRoles(request, [...ROLES, GERENCIA]);
   if (auth.error) return auth.error;
   const a = alcance(auth.payload);
   if (a.error) return a.error;
@@ -62,6 +65,7 @@ export async function GET(request: NextRequest) {
       rutas: deMiSede(rutas),
       agencias: deMiSede(agencias),
       puedeElegirVendedor: a.vendedorUid === null,
+      soloLectura: a.rol === GERENCIA,
     });
   } catch (error: any) {
     console.error("GET /api/ventas/metodo-retiro error:", error?.message);

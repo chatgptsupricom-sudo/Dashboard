@@ -246,7 +246,7 @@ export const rolePermissions: RolePermissions = {
     canEditUsers: false,
     canDisableUsers: false,
     canViewAudit: false,
-    sections: ["politicas", "solicitudes_personal", "dashboard", "cuota", "MapaClientes", "inventory", "actividad", "spiff", "planificacion_visitas", "reportes_comerciales", "reporte_diario", "reporte_ventas", "semaforo_clientes", "cupo_credito", "perfiles_clientes", "rotacion_inventario", "precios_tienda", "opiniones", "cuentas_por_cobrar", "stoplight_reports", "estado_cuenta", "mercancia_valencia"],
+    sections: ["politicas", "solicitudes_personal", "dashboard", "cuota", "MapaClientes", "inventory", "actividad", "spiff", "metodo_retiro", "planificacion_visitas", "reportes_comerciales", "reporte_diario", "reporte_ventas", "semaforo_clientes", "cupo_credito", "perfiles_clientes", "rotacion_inventario", "precios_tienda", "opiniones", "cuentas_por_cobrar", "stoplight_reports", "estado_cuenta", "mercancia_valencia"],
   },
   [UserRole.ASISTENTE_VENTAS]: {
     canViewAllSections: false,

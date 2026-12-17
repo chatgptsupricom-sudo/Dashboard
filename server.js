@@ -423,6 +423,30 @@ app.prepare().then(() => {
   console.log("> Cron programado: aviso de plan de visitas sin cargar, L-V cada hora 8:05-18:05 (America/Caracas)");
 
   // ==========================================
+  // FACTURADOS SIN METODO DE RETIRO (lib/ventas/metodoFacturados)
+  // ==========================================
+
+  // Cada 5 min L-S: Almacén tiene la mercancía lista en menos de una hora, así
+  // que el correo al vendedor no puede esperar a la hora en punto.
+  cron.schedule(
+    "*/5 8-18 * * 1-6",
+    async () => {
+      try {
+        const response = await fetch(`http://localhost:${PORT}/api/cron/metodo-retiro`, {
+          headers: { Authorization: `Bearer ${process.env.CRON_SECRET}` },
+        });
+        const data = await response.json();
+        if (!response.ok) console.error("Fallo el aviso de facturados sin método de retiro:", data);
+        else if (data.avisos) console.log("Facturados sin método de retiro:", data);
+      } catch (error) {
+        console.error("Error de red en el aviso de facturados sin método de retiro:", error.message);
+      }
+    },
+    { scheduled: true, timezone: "America/Caracas" },
+  );
+  console.log("> Cron programado: facturados sin método de retiro, L-S cada 5 min 8:00-18:55 (America/Caracas)");
+
+  // ==========================================
   // ROTACION DE INVENTARIO (lib/rotacion-inventario)
   // ==========================================
 
