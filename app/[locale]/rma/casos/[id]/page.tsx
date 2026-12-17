@@ -48,6 +48,7 @@ import ActasPorFirmar from "@/components/seguridad/ActasPorFirmar";
 import { NOMBRES_SUCURSAL } from "@/lib/servicio-tecnico/sucursales";
 import { colorEstado, ESTADOS_ELEGIBLES, ESTADOS_SOLICITAN_NC, etiquetaEstado } from "@/components/rma/estados";
 import { PlazoCaso } from "@/components/rma/PlazoCaso";
+import PresupuestoCaso from "@/components/rma/PresupuestoCaso";
 import ActasSinSeguridad, { type ActasCaso } from "@/components/rma/ActasSinSeguridad";
 import { sedeSinSeguridad } from "@/lib/rma/sedesSeguridad";
 
@@ -105,6 +106,8 @@ export default function RmaCasoDetailPage() {
   // de quedarse sin hacer nada.
   const [errorEstado, setErrorEstado] = useState<string | null>(null);
   const [errorEdicion, setErrorEdicion] = useState<string | null>(null);
+  // Cambia al guardar el presupuesto previo: el plazo del taller se detiene o sigue.
+  const [versionPresupuesto, setVersionPresupuesto] = useState(0);
 
   useEffect(() => {
     if (caseId) fetchCase();
@@ -462,7 +465,7 @@ export default function RmaCasoDetailPage() {
       {/* Plazos del taller: 48 h de diagnóstico y salida antes del 7.º día hábil. */}
       <PlazoCaso
         caseId={caseData.id}
-        version={`${caseData.status}|${caseData.despachado_at || ""}|${items.map((i) => i.status).join(",")}`}
+        version={`${caseData.status}|${caseData.despachado_at || ""}|${items.map((i) => i.status).join(",")}|${versionPresupuesto}`}
       />
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -526,6 +529,10 @@ export default function RmaCasoDetailPage() {
             </CardContent>
           </Card>
           )}
+
+          {/* Presupuesto previo (lib/rma/presupuesto): servicio con costo; sin
+              aceptarlo, el equipo no pasa a reparación. */}
+          {!caseData.despachado_at && <PresupuestoCaso caseId={caseData.id} onCambio={() => setVersionPresupuesto((v) => v + 1)} />}
 
           {/* Entrega -- metodo que el cliente eligio en el portal (issue #121)
               y confirmacion de que ya se llevo el equipo (issue #122). Solo

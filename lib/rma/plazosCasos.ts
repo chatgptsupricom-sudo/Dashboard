@@ -2,6 +2,7 @@ import { query } from "@/lib/db";
 import { hayTablaProductos } from "@/lib/rma/items";
 import { hayColumnaExterno } from "@/lib/rma/procedencia";
 import { calcularPlazo, type Etapa, type Nivel, type Plazo } from "@/lib/rma/plazos";
+import { hayTablaPresupuestos } from "@/lib/rma/presupuesto/datos";
 
 /**
  * Casos de RMA que siguen sin salir, con sus plazos (lib/rma/plazos.ts). Es lo
@@ -34,6 +35,9 @@ export type ResumenPlazos = Record<Etapa, number> & {
   diagnosticoVencido: number;
   tallerVencido: number;
   porLlegarVencido: number;
+  /** Presupuestos que el cliente no ha respondido (lib/rma/presupuesto). */
+  esperandoCliente: number;
+  esperaClienteVencida: number;
 };
 
 /**
@@ -56,11 +60,17 @@ async function hayTablaIngresos(): Promise<boolean> {
 }
 
 export async function casosConPlazo(filtro: { companyId?: number | null; id?: number | null } = {}): Promise<CasoConPlazo[]> {
-  const [conIngresos, conProductos, conExterno] = await Promise.all([
+  const [conIngresos, conProductos, conExterno, conPresupuestos] = await Promise.all([
     hayTablaIngresos(),
     hayTablaProductos(),
     hayColumnaExterno(),
+    hayTablaPresupuestos(),
   ]);
+  // Espera del cliente por el presupuesto previo: pausa el reloj del taller.
+  const presupuesto = (campo: string) =>
+    conPresupuestos
+      ? `(SELECT ${campo} FROM rma_presupuestos p WHERE p.case_id = c.id AND p.estado IN ('enviado','aceptado','rechazado'))`
+      : "NULL";
 
   const params: unknown[] = [];
   let where = "c.despachado_at IS NULL";
@@ -86,7 +96,10 @@ export async function casosConPlazo(filtro: { companyId?: number | null; id?: nu
             ${conIngresos ? "(SELECT MIN(si.id) FROM seguridad_ingresos si WHERE si.rma_case_id = c.id)" : "NULL"} AS ingreso_id,
             (SELECT MAX(h.created_at) FROM rma_history h WHERE h.case_id = c.id AND h.to_status = c.status) AS estado_desde,
             (SELECT MAX(h.created_at) FROM rma_history h WHERE h.case_id = c.id AND h.to_status = 'reingresado') AS reingreso_at,
-            (SELECT MIN(h.created_at) FROM rma_history h WHERE h.case_id = c.id AND h.from_status = 'por_llegar') AS llegada_at
+            (SELECT MIN(h.created_at) FROM rma_history h WHERE h.case_id = c.id AND h.from_status = 'por_llegar') AS llegada_at,
+            ${presupuesto("MIN(p.enviado_at)")} AS espera_desde,
+            ${presupuesto("MAX(p.respondido_at)")} AS espera_hasta,
+            ${conPresupuestos ? "(SELECT MAX(p.enviado_at) FROM rma_presupuestos p WHERE p.case_id = c.id AND p.estado = 'enviado')" : "NULL"} AS espera_pendiente
        FROM rma_cases c
       WHERE ${where}
       ORDER BY c.created_at ASC
@@ -133,6 +146,8 @@ export function resumirPlazos(casos: CasoConPlazo[]): ResumenPlazos {
     diagnosticoVencido: 0,
     tallerVencido: 0,
     porLlegarVencido: 0,
+    esperandoCliente: 0,
+    esperaClienteVencida: 0,
   };
   const es = (n: Nivel | undefined) => n === "vencido";
   for (const c of casos) {
@@ -142,6 +157,8 @@ export function resumirPlazos(casos: CasoConPlazo[]): ResumenPlazos {
     if (es(c.plazo.diagnostico?.nivel)) res.diagnosticoVencido++;
     if (es(c.plazo.taller?.nivel)) res.tallerVencido++;
     if (es(c.plazo.porLlegar?.nivel)) res.porLlegarVencido++;
+    if (c.plazo.esperaCliente) res.esperandoCliente++;
+    if (es(c.plazo.esperaCliente?.nivel)) res.esperaClienteVencida++;
   }
   return res;
 }
