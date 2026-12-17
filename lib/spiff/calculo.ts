@@ -1,6 +1,7 @@
 import { callOdooRPC } from "@/lib/odoo";
 import { query } from "@/lib/db";
 import { esVendedorExcluido } from "@/lib/cxc/vendedoresExcluidos";
+import { asegurarColumnasSpiff } from "@/lib/spiff/columnas";
 
 /**
  * SPIFF ganado por cada vendedor de una sede en un mes, a partir de las reglas
@@ -11,6 +12,9 @@ import { esVendedorExcluido } from "@/lib/cxc/vendedoresExcluidos";
  *  - tipo "producto": suma solo ese producto (`product_id`; si la regla vieja
  *    no lo tiene, por nombre). La vista del vendedor hoy aplica estas reglas a
  *    cada producto de la marca; acá se respeta el producto elegido.
+ *  - tipo "categoria": suma los productos de la marca de esa categoría de Odoo
+ *    (`categ_id`) o de una subcategoría suya; sin marca (`brand_name` vacío),
+ *    los de esa categoría de todas las marcas.
  *  - modo "monto" (venta sin IVA) o "cantidad" (unidades). Se gana
  *    `spiff_amount` por cada `target_amount` completo: floor(vendido / meta).
  *  - Solo cuentan las facturas dentro de las fechas de la regla.
@@ -24,6 +28,8 @@ export interface ReglaSpiff {
   tipo: string;
   product_name: string | null;
   product_id: number | null;
+  categ_id?: number | null;
+  categ_name?: string | null;
   target_amount: number;
   spiff_amount: number;
   modo: string;
@@ -33,8 +39,9 @@ export interface ReglaSpiff {
 
 export interface DetalleSpiff {
   reglaId: number;
-  tipo: "marca" | "producto";
+  tipo: "marca" | "producto" | "categoria";
   marca: string;
+  /** El producto o la categoría de la regla (null = toda la marca). */
   producto: string | null;
   modo: "monto" | "cantidad";
   meta: number;
@@ -128,8 +135,9 @@ export async function calcularSpiffDelMes(
   const inicio = `${anio}-${mm}-01`;
   const fin = `${anio}-${mm}-${String(new Date(anio, mes, 0).getDate()).padStart(2, "0")}`;
 
+  await asegurarColumnasSpiff();
   const reglasRes = await query(
-    `SELECT id, brand_name, tipo, product_name, product_id, target_amount, spiff_amount, modo, fecha_inicio, fecha_fin
+    `SELECT id, brand_name, tipo, product_name, product_id, categ_id, categ_name, target_amount, spiff_amount, modo, fecha_inicio, fecha_fin
        FROM spiff_rules
       WHERE company_id = ? AND (
         (active = 1 AND (fecha_inicio IS NULL OR fecha_inicio <= ?) AND (fecha_fin IS NULL OR fecha_fin >= ?))
@@ -142,6 +150,7 @@ export async function calcularSpiffDelMes(
     target_amount: Number(r.target_amount) || 0,
     spiff_amount: Number(r.spiff_amount) || 0,
     product_id: r.product_id != null ? Number(r.product_id) : null,
+    categ_id: r.categ_id != null ? Number(r.categ_id) : null,
     fecha_inicio: fechaISO(r.fecha_inicio),
     fecha_fin: fechaISO(r.fecha_fin),
   })).filter((r) => r.target_amount > 0);
@@ -229,7 +238,7 @@ export async function calcularSpiff(
         "product.product",
         "read",
         [productIds],
-        { fields: ["id", "name", "default_code", "x_studio_marca"], context: { active_test: false } },
+        { fields: ["id", "name", "default_code", "x_studio_marca", "categ_id"], context: { active_test: false } },
       )) || [])
     : [];
   // Las reglas viejas sin product_id comparan por nombre, y ese nombre se
@@ -246,11 +255,18 @@ export async function calcularSpiff(
     )) || [];
     enIngles.forEach((p: any) => nombresEn.set(p.id, normalizar(p.name || "")));
   }
-  const infoProducto = new Map<number, { nombre: string; codigo: string; marca: string }>();
+  const infoProducto = new Map<number, { nombre: string; codigo: string; marca: string; categId: number }>();
   productos.forEach((p: any) => {
     const m = p.x_studio_marca;
-    infoProducto.set(p.id, { nombre: p.name || "", codigo: p.default_code || "", marca: (Array.isArray(m) ? m[1] : m) || "" });
+    infoProducto.set(p.id, { nombre: p.name || "", codigo: p.default_code || "", marca: (Array.isArray(m) ? m[1] : m) || "", categId: p.categ_id?.[0] || 0 });
   });
+  // Cada regla por categoría cuenta su categoría y todas las de debajo.
+  const categoriasDe = new Map<number, Set<number>>();
+  for (const r of reglas) {
+    if (r.tipo !== "categoria" || !r.categ_id || categoriasDe.has(r.categ_id)) continue;
+    const ids = (await callOdooRPC<number[]>("product.category", "search", [[["id", "child_of", r.categ_id]]])) || [r.categ_id];
+    categoriasDe.set(r.categ_id, new Set(ids));
+  }
 
   // vendido[vendedor][regla] = monto y cantidad
   type Acc = {
@@ -274,13 +290,16 @@ export async function calcularSpiff(
     for (const r of reglas) {
       if (r.fecha_inicio && fecha < r.fecha_inicio) continue;
       if (r.fecha_fin && fecha > r.fecha_fin) continue;
-      if (normalizar(prod.marca) !== normalizar(r.brand_name)) continue;
+      const todasLasMarcas = r.tipo === "categoria" && !r.brand_name?.trim();
+      if (!todasLasMarcas && normalizar(prod.marca) !== normalizar(r.brand_name)) continue;
       if (r.tipo === "producto") {
         const buscado = normalizar(r.product_name || "");
         const coincide = r.product_id
           ? r.product_id === pid
           : normalizar(prod.nombre) === buscado || nombresEn.get(pid) === buscado;
         if (!coincide) continue;
+      } else if (r.tipo === "categoria") {
+        if (!r.categ_id || !categoriasDe.get(r.categ_id)?.has(prod.categId)) continue;
       }
       if (!vendido.has(v.nombre)) vendido.set(v.nombre, new Map());
       const porRegla = vendido.get(v.nombre)!;
@@ -317,9 +336,9 @@ export async function calcularSpiff(
       const spiff = metas * r.spiff_amount;
       sv.detalle.push({
         reglaId: r.id,
-        tipo: r.tipo === "producto" ? "producto" : "marca",
+        tipo: r.tipo === "producto" ? "producto" : r.tipo === "categoria" ? "categoria" : "marca",
         marca: r.brand_name,
-        producto: r.tipo === "producto" ? r.product_name : null,
+        producto: r.tipo === "producto" ? r.product_name : r.tipo === "categoria" ? r.categ_name ?? null : null,
         modo,
         meta: r.target_amount,
         spiffPorMeta: r.spiff_amount,

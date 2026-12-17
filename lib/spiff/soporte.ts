@@ -6,7 +6,7 @@
  * Solo en el navegador: el Excel con `xlsx` y la hoja desde un iframe oculto.
  */
 import {
-  avance, estadoPagoTexto, etiquetaMes, explicacion, fechaCorta, nombreRegla, nombreSede, usd,
+  avance, estadoPagoTexto, etiquetaMes, etiquetaTipo, explicacion, fechaCorta, nombreRegla, nombreSede, usd,
   type SpiffVendedor,
 } from "@/lib/spiff/presentacion";
 
@@ -35,7 +35,7 @@ export async function excelSoporte(vendedores: SpiffVendedor[], ctx: Contexto, v
   const porRegla = vendedores.flatMap((v) => v.detalle.map((d) => ({
     Vendedor: v.nombre,
     Regla: nombreRegla(d.marca, d.producto),
-    "Cuenta": d.tipo === "producto" ? "Un producto" : "Toda la marca",
+    "Cuenta": etiquetaTipo(d.tipo),
     "Mide": d.modo === "cantidad" ? "Unidades" : "Monto sin IVA ($)",
     "Meta": d.meta,
     "Paga por meta ($)": d.spiffPorMeta,

@@ -1,10 +1,10 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, Copy, Package, Pause, Pencil, Play, Plus, Tag, Trash2 } from "lucide-react";
+import { ChevronDown, Copy, Layers, Package, Pause, Pencil, Play, Plus, Tag, Trash2 } from "lucide-react";
 import FormReglaSpiff, { type ModoForm } from "@/components/spiff/FormReglaSpiff";
 import {
-  ETIQUETA_ESTADO, enModo, estadoRegla, etiquetaMes, fraseRegla, nombreDeRegla, reglaAplicaEnMes, usd, vigenciaRegla,
+  ETIQUETA_ESTADO, enModo, estadoRegla, etiquetaMes, etiquetaTipo, fraseRegla, nombreDeRegla, reglaAplicaEnMes, usd, vigenciaRegla,
   type EstadoRegla, type ReglaSede, type SpiffVendedor,
 } from "@/lib/spiff/presentacion";
 
@@ -119,7 +119,7 @@ export default function ReglasSpiff({
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                        {r.tipo === "producto" ? <><Package size={12} /> Un producto</> : <><Tag size={12} /> Toda la marca</>}
+                        {r.tipo === "producto" ? <Package size={12} /> : r.tipo === "categoria" ? <Layers size={12} /> : <Tag size={12} />} {etiquetaTipo(r.tipo)}
                       </p>
                       <h3 className="font-semibold text-slate-900 truncate" title={nombreDeRegla(r)}>{nombreDeRegla(r)}</h3>
                     </div>

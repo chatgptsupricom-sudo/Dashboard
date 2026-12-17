@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import {
-  AlertTriangle, Award, ChevronDown, ChevronLeft, ChevronRight, Download, FileText, HelpCircle, Package, Printer, Tag, Target, Trophy,
+  AlertTriangle, Award, ChevronDown, ChevronLeft, ChevronRight, Download, FileText, HelpCircle, Layers, Package, Printer, Tag, Target, Trophy,
 } from "lucide-react";
 import { usePresentationMode } from "@/components/presentacion/presentation-mode-context";
 import AyudaSpiff, { useAyudaSpiff } from "@/components/spiff/AyudaSpiff";
 import { TablaFacturas } from "@/components/spiff/SoporteVendedor";
 import {
-  avance, enModo, etiquetaMes, explicacion, fraseRegla, mesActual, moverMes, nombreDeRegla, nombreSede, usd, vigenciaRegla,
+  avance, enModo, etiquetaMes, etiquetaTipo, explicacion, fraseRegla, mesActual, moverMes, nombreDeRegla, nombreSede, usd, vigenciaRegla,
   type DetalleSpiff, type SpiffVendedor,
 } from "@/lib/spiff/presentacion";
 import type { ReglaSpiff } from "@/lib/spiff/calculo";
@@ -196,7 +196,7 @@ export default function MiSpiff() {
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0">
                             <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
-                              {r.tipo === "producto" ? <><Package size={12} /> Un producto</> : <><Tag size={12} /> Toda la marca</>}
+                              {r.tipo === "producto" ? <Package size={12} /> : r.tipo === "categoria" ? <Layers size={12} /> : <Tag size={12} />} {etiquetaTipo(r.tipo)}
                             </p>
                             <h3 className="font-semibold text-slate-900 truncate" title={nombreDeRegla(r)}>{nombreDeRegla(r)}</h3>
                             <p className="text-sm text-slate-700">{isPresentationMode ? "Regla del mes" : `${fraseRegla(r)}.`}</p>
