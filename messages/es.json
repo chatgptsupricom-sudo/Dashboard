@@ -4395,6 +4395,7 @@
     "facturado_sin": "Facturado sin método",
     "facturados_listos": "Todo lo facturado tiene su método de retiro.",
     "desc_gerencia": "Pedidos de tu sede por salir, por cliente. En rojo, los que ya se facturaron y siguen sin método: Almacén no los puede despachar. El método lo carga el vendedor o el Asistente de Ventas.",
+    "desc_gerencia_sin_aviso": "Pedidos de tu sede por salir, por cliente. El método lo carga el vendedor o el Asistente de Ventas.",
     "aviso_facturados": "{n, plural, one {# pedido facturado sin método de retiro.} other {# pedidos facturados sin método de retiro.}}",
     "aviso_facturados_texto": "Almacén no puede despachar hasta que indiques cómo lo recibe el cliente:",
     "aviso_y_mas": "y {n} más",

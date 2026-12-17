@@ -11,7 +11,7 @@ const raiz = path.join(__dirname, "..");
 const fuente = fs.readFileSync(path.join(raiz, "lib/ventas/metodoFacturadosTipos.ts"), "utf8");
 const m = { exports: {} };
 new Function("require", "module", "exports", ts.transpileModule(fuente, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText)(require, m, m.exports);
-const { facturadosPorDespachar, entraAlCorreo, porVendedor, destinatarios, rutaMetodoRetiro } = m.exports;
+const { leerArranques, facturadoDesde, facturadosPorDespachar, entraAlCorreo, porVendedor, destinatarios, rutaMetodoRetiro } = m.exports;
 
 const venta = (id, uid, invoice_ids) => ({ id, name: `S-${id}`, partner_id: [1, "CLIENTE <A> & HIJOS"], user_id: uid ? [uid, "Ana "] : false, company_id: [9, "V"], invoice_ids });
 const factura = (id, create_date) => ({ id, name: `F${id}`, create_date });
@@ -28,6 +28,16 @@ assert.deepStrictEqual(lista.map((p) => p.sale_id), [4, 1], "2 tiene egreso, 3 n
 assert.deepStrictEqual([lista[1].facturas, lista[1].facturado_at, lista[1].vendedor], [["F12", "F11"], "2026-12-17 12:00:00", "Ana"]);
 // Varias órdenes: basta con que una no tenga egreso.
 assert.strictEqual(facturadosPorDespachar([venta(1, 5, [11])], [factura(11, "x")], [orden(1, 1), orden(2, 1)], new Set([1])).length, 1);
+
+// Sin fecha, o antes de su día, la sede queda apagada; lo mal escrito se dice.
+const arr = (txt, hoy = "2027-01-11") => { const r = leerArranques(txt, hoy); return [[...r.vigentes], r.malos]; };
+assert.deepStrictEqual(arr(undefined), [[], []]);
+assert.deepStrictEqual(arr(" 9 = 2027-01-11 , 10=2027-02-01"), [[[9, "2027-01-11"]], []]);
+assert.deepStrictEqual(arr("9=2027-01-12"), [[], []]);
+assert.deepStrictEqual(arr("9=11/01/2027,8=2027-01-01,10=2027-02-30,7=2027-01-01"), [[[7, "2027-01-01"]], ["9=11/01/2027", "8=2027-01-01", "10=2027-02-30"]]);
+assert.strictEqual(facturadoDesde([{ fecha: "2027-01-10" }], "2027-01-11"), false);
+assert.strictEqual(facturadoDesde([{ fecha: "2027-01-10" }, { fecha: "2027-01-11" }], "2027-01-11"), true);
+assert.strictEqual(facturadoDesde([{ fecha: "2027-01-11" }, { fecha: null }], undefined), false);
 
 // Lo facturado hace días no manda correo al prender el aviso.
 const ahora = new Date("2026-12-17T16:00:00Z");
