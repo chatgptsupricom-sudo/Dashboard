@@ -28,6 +28,7 @@ import { EstadoCorte, TabChequeo, type JornadaUI } from "@/components/inventario
 import { Historial, Monitor } from "@/components/inventario-fisico/Monitor";
 import { TabChat, type ResumenChat } from "@/components/inventario-fisico/Chat";
 import { TabResultado } from "@/components/inventario-fisico/Resultado";
+import { VideoInduccion } from "@/components/inventario-fisico/VideoInduccion";
 
 /**
  * Inventario físico del almacén principal de cada sede (quien dirige). Una
@@ -247,14 +248,17 @@ function Titulo({ datos, onSede }: { datos: Datos; onSede: (c: number) => void }
   const sede = sedeInventario(datos.sede);
   return (
     <div className="space-y-3">
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2">
-          <ClipboardList className="h-6 w-6 text-blue-600" /> Inventario físico · {sede?.nombre}
-        </h1>
-        <p className="text-sm text-gray-600">
-          Almacén {sede?.almacen} ({sede?.lugar}). Los demás almacenes de la sede (Mal Estado, Exhibición, Consumo Interno, Demo,
-          RMA…) no se cuentan.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold flex items-center gap-2">
+            <ClipboardList className="h-6 w-6 text-blue-600" /> Inventario físico · {sede?.nombre}
+          </h1>
+          <p className="text-sm text-gray-600">
+            Almacén {sede?.almacen} ({sede?.lugar}). Los demás almacenes de la sede (Mal Estado, Exhibición, Consumo Interno, Demo,
+            RMA…) no se cuentan.
+          </p>
+        </div>
+        <VideoInduccion />
       </div>
       {datos.sedes && datos.sedes.length > 1 && (
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Sede">

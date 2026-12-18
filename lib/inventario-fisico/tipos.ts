@@ -131,6 +131,8 @@ export const CORREOS_EN_DESARROLLO: string[] = [
   "rangel.hernandez@supricom.com.ve",
   "almacen@supricom.com",
   "contabilidad@supricom.com",
+  "auditoria@supricom.com.ve",
+  "azampetti@supricom.com.ve",
 ];
 
 export const seccionEnDesarrollo = (): boolean => CORREOS_EN_DESARROLLO.length > 0;
