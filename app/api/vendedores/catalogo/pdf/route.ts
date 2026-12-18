@@ -1,5 +1,5 @@
 import { requireSession } from "@/lib/auth/roles";
-import { sedeDelCatalogo } from "@/lib/catalogo/sede";
+import { sedePedidaCatalogo } from "@/lib/catalogo/sede";
 import { pdfCatalogo } from "@/lib/catalogo/catalogoPdf";
 import { agruparCatalogo, leerOpciones, nombreArchivo, nombreCategoria } from "@/lib/catalogo/catalogoTipos";
 import { asesorDe, filtrosCatalogo, fotosCatalogo, NOMBRE_SEDE, productosCatalogo } from "@/lib/catalogo/catalogoVentas";
@@ -13,14 +13,15 @@ export const maxDuration = 180;
 // Catálogo de productos en PDF para mandarle al cliente (pantalla Catálogo).
 //   GET ?categoria=&marca=&ids=1,2&precios=0|1&cantidades=0|1  -> application/pdf
 //   GET ?filtros=1                                             -> { categorias, marcas } de la sede
-// La sede es la del catálogo de siempre (`sedeDelCatalogo`: la del cids; BI y Diseño, Valencia).
+// La sede es la del catálogo de siempre (`sedeDelCatalogo`: la del cids; BI y Diseño, Valencia);
+// `?sede=9|10` la cambia solo a quien elige sede en el Catálogo de AdminLeads (`sedePedidaCatalogo`).
 export async function GET(request: NextRequest) {
   const auth = await requireSession(request);
   if (auth.error) return auth.error;
-  const cid = sedeDelCatalogo(auth.payload);
+  const p = request.nextUrl.searchParams;
+  const cid = sedePedidaCatalogo(auth.payload, p.get("sede"));
   if (!cid) return NextResponse.json({ error: "Tu usuario no tiene sede" }, { status: 403 });
 
-  const p = request.nextUrl.searchParams;
   try {
     if (p.get("filtros") === "1") return NextResponse.json(await filtrosCatalogo(cid));
 
