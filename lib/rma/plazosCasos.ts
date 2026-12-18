@@ -2,6 +2,7 @@ import { query } from "@/lib/db";
 import { hayTablaProductos } from "@/lib/rma/items";
 import { hayColumnaExterno } from "@/lib/rma/procedencia";
 import { calcularPlazo, type Etapa, type Nivel, type Plazo } from "@/lib/rma/plazos";
+import { ESTADO_SE_QUEDA, SQL_ESTADOS_POR_SALIR } from "@/lib/rma/salida";
 
 /**
  * Casos de RMA que siguen sin salir, con sus plazos (lib/rma/plazos.ts). Es lo
@@ -37,10 +38,11 @@ export type ResumenPlazos = Record<Etapa, number> & {
 };
 
 /**
- * Un caso resuelto (reparado, NC, no procesado) que no tiene salida registrada
+ * Un caso resuelto (reparado, no procesado) que no tiene salida registrada
  * hace más de esto no se cuenta: casi siempre se entregó antes de que
- * existiera el registro de despacho, y no tiene sentido alertarlo para
- * siempre. El plazo de 7 días hábiles queda muy por debajo.
+ * existiera el registro de despacho. Mientras tanto sale como "listo", sin
+ * alertas (lib/rma/plazos.ts). La nota de crédito no tiene plazo: el equipo
+ * se queda en el almacén (lib/rma/salida.ts).
  */
 const DIAS_RESUELTO_SIN_SALIDA = 30;
 
@@ -63,12 +65,12 @@ export async function casosConPlazo(filtro: { companyId?: number | null; id?: nu
   ]);
 
   const params: unknown[] = [];
-  let where = "c.despachado_at IS NULL";
+  let where = `c.despachado_at IS NULL AND c.status <> '${ESTADO_SE_QUEDA}'`;
   if (filtro.id) {
     where += " AND c.id = ?";
     params.push(filtro.id);
   } else {
-    where += ` AND (c.status NOT IN ('reparado','nota_credito','no_procesado')
+    where += ` AND (c.status NOT IN ${SQL_ESTADOS_POR_SALIR}
                     OR c.updated_at >= DATE_SUB(NOW(), INTERVAL ${DIAS_RESUELTO_SIN_SALIDA} DAY))`;
   }
   if (filtro.companyId) {

@@ -17,6 +17,7 @@ import { SignaturePad } from "@/components/seguridad/SignaturePad";
 import { NOMBRES_SUCURSAL } from "@/lib/servicio-tecnico/sucursales";
 import { fechaCorta } from "@/components/rma/estados";
 import { firmaRmaRequerida } from "@/lib/seguridad/despachoFirmas";
+import { salePorDespacho } from "@/lib/rma/salida";
 
 /**
  * Recepción y entrega del equipo en una sede sin Seguridad
@@ -65,7 +66,6 @@ type Props = {
   onAdjuntarGuia: () => void;
 };
 
-const TERMINADOS = ["reparado", "nota_credito", "no_procesado"];
 const nombre = (i: { model: string | null; hardware: string | null }) => i.model || i.hardware || "Producto";
 
 /** Hoy en Caracas, YYYY-MM-DD. */
@@ -97,10 +97,11 @@ export default function ActasSinSeguridad({ caso, items, actas, onCambio, onAdju
       (caso.status === "recibido" && caso.origen === "portal") ||
       items.some((i) => i.status === "por_llegar"));
 
-  // Entrega: lo terminado que sigue en el taller.
+  // Entrega: lo terminado que sigue en el taller y vuelve al cliente (con
+  // nota de crédito se queda en el almacén, lib/rma/salida.ts).
   const porEntregar = useMemo(() => {
-    if (items.length) return items.filter((i) => !i.despachado_at && TERMINADOS.includes(i.status));
-    return !caso.despachado_at && TERMINADOS.includes(caso.status)
+    if (items.length) return items.filter((i) => !i.despachado_at && salePorDespacho(i.status));
+    return !caso.despachado_at && salePorDespacho(caso.status)
       ? [{ id: 0, model: caso.model, hardware: caso.hardware, serial: caso.serial, status: caso.status, despachado_at: null }]
       : [];
   }, [items, caso]);

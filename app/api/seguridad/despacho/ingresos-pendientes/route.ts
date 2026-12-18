@@ -3,6 +3,7 @@ import { requireSeguridad, resolverCidsSesion } from "@/lib/seguridad/auth";
 import { NextRequest, NextResponse } from "next/server";
 import { hayTablaProductos } from "@/lib/rma/items";
 import { hayTablasSeguridad } from "@/lib/seguridad/productosEnvio";
+import { ESTADO_SE_QUEDA, SQL_ESTADOS_POR_SALIR } from "@/lib/rma/salida";
 
 export async function GET(request: NextRequest) {
   try {
@@ -18,34 +19,37 @@ export async function GET(request: NextRequest) {
 
     // Pendiente = sin despacho. Con envíos de varios productos (issue #331)
     // también el que ya tuvo un despacho parcial: sigue hasta que sale el
-    // último producto del envío.
+    // último producto del envío. Lo que tiene nota de crédito no cuenta: se
+    // queda en el almacén y no se despacha (ticket #21, lib/rma/salida.ts).
     const porProducto = (await hayTablaProductos()) && (await hayTablasSeguridad());
     let where = porProducto
-      ? `WHERE (NOT EXISTS (SELECT 1 FROM seguridad_despachos d WHERE d.ingreso_id = i.id)
+      ? `WHERE (rc.id IS NULL OR rc.status <> '${ESTADO_SE_QUEDA}')
+           AND (NOT EXISTS (SELECT 1 FROM seguridad_despachos d WHERE d.ingreso_id = i.id)
                 OR (i.rma_case_id IS NOT NULL AND EXISTS (
                       SELECT 1 FROM rma_case_items ci
                        WHERE ci.case_id = i.rma_case_id AND ci.despachado_at IS NULL
+                         AND ci.status <> '${ESTADO_SE_QUEDA}'
                          -- Lo que el ingreso marcó como no recibido nunca
                          -- va a salir: no lo deja pendiente.
                          AND NOT EXISTS (
                            SELECT 1 FROM seguridad_ingreso_items ii
                             WHERE ii.ingreso_id = i.id AND ii.rma_item_id = ci.id AND ii.recibido = 0))))`
-      : "WHERE d.id IS NULL";
+      : `WHERE d.id IS NULL AND (rc.id IS NULL OR rc.status <> '${ESTADO_SE_QUEDA}')`;
     const params: any[] = [];
 
-    // Listos para despachar: RMA ya terminó el caso (reparado, nota de
-    // crédito o no procesado). Es lo que Seguridad tiene que devolver.
+    // Listos para despachar: RMA ya terminó el caso (reparado o no
+    // procesado). Es lo que Seguridad tiene que devolver.
     if (searchParams.get("listos") === "1") {
       // Con varios productos, también el envío que todavía tiene alguno en
       // revisión pero ya trae otro terminado y sin salir (devolución parcial).
       // Los ingresos viejos sin ticket (de antes de que fuera obligatorio)
       // no tienen estado de RMA: se pueden devolver.
       where += porProducto
-        ? ` AND (i.rma_case_id IS NULL OR rc.status IN ('reparado','nota_credito','no_procesado')
+        ? ` AND (i.rma_case_id IS NULL OR rc.status IN ${SQL_ESTADOS_POR_SALIR}
                  OR EXISTS (SELECT 1 FROM rma_case_items ci
                              WHERE ci.case_id = i.rma_case_id AND ci.despachado_at IS NULL
-                               AND ci.status IN ('reparado','nota_credito','no_procesado')))`
-        : " AND (i.rma_case_id IS NULL OR rc.status IN ('reparado','nota_credito','no_procesado'))";
+                               AND ci.status IN ${SQL_ESTADOS_POR_SALIR}))`
+        : ` AND (i.rma_case_id IS NULL OR rc.status IN ${SQL_ESTADOS_POR_SALIR})`;
     }
     const ingresoId = parseInt(searchParams.get("ingreso_id") || "", 10);
     if (ingresoId > 0) {
@@ -73,7 +77,7 @@ export async function GET(request: NextRequest) {
        ${porProducto ? "" : "LEFT JOIN seguridad_despachos d ON d.ingreso_id = i.id"}
        ${where}
        -- Primero lo que RMA ya terminó: es lo que hay que despachar.
-       ORDER BY (rc.status IN ('reparado','nota_credito','no_procesado')) DESC, i.fecha_entrega DESC
+       ORDER BY (rc.status IN ${SQL_ESTADOS_POR_SALIR}) DESC, i.fecha_entrega DESC
        LIMIT ${limit}`,
       params,
     );

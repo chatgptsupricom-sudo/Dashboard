@@ -3,6 +3,7 @@ import { filtroDespachos } from "@/lib/seguridad/filtros";
 import { requireSeguridad, resolverCidsSesion } from "@/lib/seguridad/auth";
 import { requireRoles } from "@/lib/auth/roles";
 import { sedeSinSeguridad } from "@/lib/rma/sedesSeguridad";
+import { salePorDespacho, seQuedaEnAlmacen } from "@/lib/rma/salida";
 import { ensureEntregaSchema } from "@/lib/rma/entrega";
 import { NextRequest, NextResponse } from "next/server";
 import { decodificarFirmaPng } from "@/lib/seguridad/firmas";
@@ -273,7 +274,9 @@ export async function POST(request: NextRequest) {
     const productosCaso = rmaCaseId !== null ? await leerProductos(rmaCaseId) : [];
     if (productosCaso.length <= 1) {
       const estado = productosCaso[0]?.status ?? caso?.status ?? null;
-      if (caso && !["reparado", "nota_credito", "no_procesado"].includes(estado)) {
+      if (caso && seQuedaEnAlmacen(estado)) {
+        errors.push("Este equipo tiene nota de crédito: se queda en el almacén, no se despacha");
+      } else if (caso && !salePorDespacho(estado)) {
         errors.push("RMA todavía no terminó este caso: no se puede despachar");
       }
       const ya = await query(
