@@ -1,4 +1,5 @@
 import { query } from "@/lib/db";
+import { ESTADO_SE_QUEDA } from "@/lib/rma/salida";
 
 /**
  * "Equipos que entraron al taller y todavía no salieron" (issue #37).
@@ -10,7 +11,9 @@ import { query } from "@/lib/db";
  *
  * "Pendiente" = ingreso sin ningún despacho vinculado. No hace falta marcar
  * nada ni limpiar nada: en cuanto se registra el despacho el ingreso deja de
- * aparecer solo, que es el auto-resolve que pedía el issue.
+ * aparecer solo, que es el auto-resolve que pedía el issue. Un caso con nota
+ * de crédito no cuenta: el equipo se queda en el almacén y no se despacha
+ * (ticket #21, lib/rma/salida.ts).
  */
 
 /** Días en el taller a partir de los cuales un ingreso genera alerta. */
@@ -72,6 +75,7 @@ export async function ingresosPendientes(
        LEFT JOIN seguridad_despachos d ON d.ingreso_id = i.id
        LEFT JOIN rma_cases c ON c.id = i.rma_case_id
       WHERE d.id IS NULL
+        AND (c.id IS NULL OR c.status <> '${ESTADO_SE_QUEDA}')
         AND i.fecha_entrega < CURDATE() - INTERVAL ${d} DAY
         ${filtroCids}
       ORDER BY i.fecha_entrega ASC

@@ -19,6 +19,7 @@ function Tramo({
   limite,
   detalle,
   pie,
+  etiqueta,
 }: {
   titulo: string;
   nivel: Nivel;
@@ -26,6 +27,8 @@ function Tramo({
   limite: number;
   detalle: string;
   pie: string;
+  /** En lugar de "A tiempo / Por vencer / Vencido". */
+  etiqueta?: string;
 }) {
   const t = useTranslations("rma");
   const pct = Math.min(100, Math.round((valor / limite) * 100));
@@ -35,7 +38,7 @@ function Tramo({
         <p className="text-xs font-bold uppercase tracking-wider">{titulo}</p>
         <span className="inline-flex items-center gap-1 text-xs font-semibold">
           <IconoNivel nivel={nivel} className="w-3.5 h-3.5" />
-          {t(`plazo_nivel_${nivel}`)}
+          {etiqueta ?? t(`plazo_nivel_${nivel}`)}
         </span>
       </div>
       <p className="mt-1 text-lg font-bold tabular-nums">{detalle}</p>
@@ -106,6 +109,25 @@ export function PlazoCaso({ caseId, version }: { caseId: number; version: string
           limite={PLAZOS.diagnostico.limite}
           detalle={t("plazo_diagnostico", { horas: plazo.diagnostico.horas, limite: PLAZOS.diagnostico.limite })}
           pie={t("plazo_diagnostico_vence", { fecha: fechaPlazo(plazo.diagnostico.vence, locale) })}
+        />
+      )}
+      {plazo.listo && (
+        <Tramo
+          titulo={t("plazo_titulo_listo")}
+          nivel="ok"
+          etiqueta={t("plazo_nivel_listo")}
+          valor={plazo.listo.dia}
+          limite={PLAZOS.taller.limite}
+          detalle={t("plazo_listo_detalle", { dia: plazo.listo.dia, limite: PLAZOS.taller.limite })}
+          pie={
+            (plazo.listo.resuelto
+              ? t("plazo_listo_pie", {
+                  desde: fechaPlazo(plazo.listo.desde, locale, false),
+                  fecha: fechaPlazo(plazo.listo.resuelto, locale, false),
+                })
+              : t("plazo_listo_pie_sin_fecha", { desde: fechaPlazo(plazo.listo.desde, locale, false) })) +
+            (plazo.listo.pausaHoras ? ` ${t("plazo_pausa_taller", { horas: plazo.listo.pausaHoras })}` : "")
+          }
         />
       )}
       {plazo.taller && (

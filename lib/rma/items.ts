@@ -1,5 +1,6 @@
 import { query } from "@/lib/db";
 import { enviarCorreoReparado } from "@/lib/rma/emailReparado";
+import { seQuedaEnAlmacen } from "@/lib/rma/salida";
 
 /**
  * Productos de un envío de servicio técnico (tabla `rma_case_items`, issue
@@ -426,9 +427,12 @@ export async function sincronizarEnvio(
     }
   }
 
-  // Fecha de entrega del envío: la del último producto que salió.
+  // Fecha de entrega del envío: la del último producto que salió. Lo que
+  // tiene nota de crédito no sale (se queda en el almacén, lib/rma/salida.ts):
+  // el envío sale cuando sale lo demás.
   const salieron = productos.filter((p) => p.despachado_at);
-  if (salieron.length === productos.length) {
+  const debenSalir = productos.filter((p) => p.despachado_at || !seQuedaEnAlmacen(p.status));
+  if (salieron.length && salieron.length === debenSalir.length) {
     if (!caso.despachado_at) {
       const ultima = salieron
         .map((p) => fechaSQL(p.despachado_at))
