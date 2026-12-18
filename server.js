@@ -171,6 +171,8 @@ const CORREOS_INVENTARIO_EN_DESARROLLO = [
   "rangel.hernandez@supricom.com.ve",
   "almacen@supricom.com",
   "contabilidad@supricom.com",
+  "auditoria@supricom.com.ve",
+  "azampetti@supricom.com.ve",
 ];
 
 // Sedes con inventario fisico (SEDES_INVENTARIO de lib/inventario-fisico/tipos.ts):

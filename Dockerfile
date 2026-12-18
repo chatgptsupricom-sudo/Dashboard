@@ -41,6 +41,8 @@
 # RUN adduser --system --uid 1001 nextjs
 
 # COPY --from=builder /app/public ./public
+# Archivos que se sirven solo con sesión (p. ej. el video de inducción del inventario físico).
+COPY --from=builder /app/privado ./privado
 # COPY --from=builder /app/.next ./.next
 # COPY --from=builder /app/node_modules ./node_modules
 # COPY --from=builder /app/package.json ./package.json
