@@ -26,6 +26,8 @@ import { useEffect, useMemo, useState } from "react";
 import * as XLSX from "xlsx";
 import { SEDES } from "@/lib/compras/constants";
 import { ColumnHeader } from "@/components/compras/column-header";
+import { BarrasVentasMes, DetalleVentasMes } from "@/components/compras/VentasPorMes";
+import { etiquetaMes } from "@/lib/compras/ventasMensuales";
 import {
   ACCIONES,
   CRECIMIENTO_POR_CLASE,
@@ -47,6 +49,8 @@ interface FilaSugerido {
   transito: number;
   ventas45d: number;
   ventas365d: number;
+  /** Unidades de cada uno de los últimos 12 meses (`meses`), el último en curso. */
+  ventasMes?: number[];
   moq: number;
   costo: number;
   eta: number | null;
@@ -81,6 +85,8 @@ const TIPS: Record<string, string> = {
   Manual:
     "Compra manual/puntual: reemplaza a la recomendada. 0 = bloquear la compra. Se borra sola al crear la orden de compra (el 0 queda).",
   Comprar: "Lo que se va a pedir: la compra manual si hay, si no la recomendada.",
+  "12 meses":
+    "Unidades vendidas en cada uno de los últimos 12 meses (la barra clara es el mes en curso). Tócala para ver el detalle mes a mes con el acumulado y la tendencia.",
   Valor: "Comprar × costo unitario.",
 };
 
@@ -168,6 +174,8 @@ export default function SugeridosPage() {
   const locale = (params?.locale as string) || "es";
 
   const [filas, setFilas] = useState<FilaSugerido[]>([]);
+  const [meses, setMeses] = useState<string[]>([]);
+  const [detalleVentas, setDetalleVentas] = useState<FilaSugerido | null>(null);
   const [loading, setLoading] = useState(true);
   const [warning, setWarning] = useState<string | null>(null);
 
@@ -190,6 +198,7 @@ export default function SugeridosPage() {
         if (!vigente) return;
         if (result.success) {
           setFilas(ordenarPorUrgencia(result.data));
+          setMeses(Array.isArray(result.meses) ? result.meses : []);
           setWarning(result.warning || null);
         } else {
           toast({ variant: "destructive", title: "Error", description: result.error || "No se pudo cargar" });
@@ -317,6 +326,12 @@ export default function SugeridosPage() {
     router.push(`/${locale}/compras/ordenes/nueva`);
   };
 
+  /** Una columna por mes ("Ventas dic 26*" = mes en curso, hasta hoy). */
+  const ventasPorMesExcel = (f: FilaSugerido) =>
+    Object.fromEntries(
+      meses.map((m, i) => [`Ventas ${etiquetaMes(m)}${i === meses.length - 1 ? "*" : ""}`, f.ventasMes?.[i] ?? 0]),
+    );
+
   const exportarExcel = () => {
     const sedeNombre = SEDES.find((s) => s.id === sede)?.label || sede;
     const analisis = filtradas.map((f) => ({
@@ -330,6 +345,7 @@ export default function SugeridosPage() {
       "Stock Disponible": f.calc.stockDisponible,
       "Ventas 45d": f.ventas45d,
       "Ventas 365d": f.ventas365d,
+      ...ventasPorMesExcel(f),
       "Demanda Diaria": Number(f.calc.demandaDiaria.toFixed(4)),
       "Clasificacion ABC": f.calc.abc,
       MOQ: f.moq,
@@ -359,6 +375,7 @@ export default function SugeridosPage() {
       "Stock Disponible": f.calc.stockDisponible,
       "Ventas 45d": f.ventas45d,
       "Ventas 365d": f.ventas365d,
+      ...ventasPorMesExcel(f),
       MOQ: f.moq,
       "Costo Unitario": f.costo,
       "Cantidad a Comprar": f.calc.compraFinal,
@@ -554,6 +571,9 @@ export default function SugeridosPage() {
                   ))}
                   <TableHead className={th}>V. 45d</TableHead>
                   <TableHead className={th}>V. 365d</TableHead>
+                  <TableHead className={th}>
+                    <ColumnHeader label="12 meses" tooltip={TIPS["12 meses"]} className="justify-center" />
+                  </TableHead>
                   {["Dem./día"].map((h) => (
                     <TableHead key={h} className={th}>
                       <ColumnHeader label={h} tooltip={TIPS[h]} className="justify-center" />
@@ -577,7 +597,7 @@ export default function SugeridosPage() {
               <TableBody>
                 {visibles.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={23} className="py-10 text-center text-gray-500">
+                    <TableCell colSpan={24} className="py-10 text-center text-gray-500">
                       {vista === "comprar"
                         ? "Nada para comprar con estos filtros. Mira “Todos los productos”."
                         : "No hay productos con estos filtros."}
@@ -610,6 +630,15 @@ export default function SugeridosPage() {
                         </TableCell>
                         <TableCell className={num}>{fmt(f.ventas45d)}</TableCell>
                         <TableCell className={num}>{fmt(f.ventas365d)}</TableCell>
+                        <TableCell className="px-2">
+                          <div className="flex justify-center">
+                            <BarrasVentasMes
+                              ventas={f.ventasMes ?? []}
+                              meses={f.ventasMes?.length ? meses : []}
+                              onAbrir={() => setDetalleVentas(f)}
+                            />
+                          </div>
+                        </TableCell>
                         <TableCell className={num}>{fmt(c.demandaDiaria, 2)}</TableCell>
                         <TableCell className={num}>{f.moq}</TableCell>
                         <TableCell className={num}>
@@ -730,6 +759,18 @@ export default function SugeridosPage() {
           </div>
         </CardContent>
       </Card>
+
+      {detalleVentas && (
+        <DetalleVentasMes
+          abierto
+          onCerrar={() => setDetalleVentas(null)}
+          codigo={detalleVentas.codigo}
+          nombre={detalleVentas.name}
+          ventas={detalleVentas.ventasMes ?? []}
+          meses={meses}
+          ventas365d={detalleVentas.ventas365d}
+        />
+      )}
     </div>
   );
 }
