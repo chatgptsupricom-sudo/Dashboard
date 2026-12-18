@@ -34,6 +34,7 @@ export function usePlazoTexto() {
   const t = useTranslations("rma");
   return (p: Plazo): string => {
     if (p.porLlegar) return t("plazo_esperando", { dias: p.porLlegar.dias });
+    if (p.listo) return t("plazo_listo", { dia: p.listo.dia });
     // En diagnóstico, las horas; salvo que lo que apremie sea el día en el taller.
     if (p.diagnostico && p.diagnostico.nivel === p.nivel) {
       return t("plazo_diagnostico", { horas: p.diagnostico.horas, limite: PLAZOS.diagnostico.limite });

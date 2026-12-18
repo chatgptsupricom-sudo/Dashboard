@@ -1,5 +1,6 @@
 import { query } from "@/lib/db";
 import { hayTablaProductos, leerProductos, productoPendiente } from "@/lib/rma/items";
+import { salePorDespacho, seQuedaEnAlmacen } from "@/lib/rma/salida";
 
 /**
  * Productos de un envío de servicio técnico en Seguridad (issue #331, paso 4).
@@ -145,10 +146,11 @@ export async function productosParaDespacho(
     noLlegaron = new Set((r.rows as any[]).map((x) => Number(x.rma_item_id)));
   }
   const disponibles = productos.filter((p) => !noLlegaron.has(p.id));
-  // Solo sale lo que RMA ya terminó (reparado, nota de crédito, no
+  // Solo sale lo que RMA ya terminó y vuelve al cliente (reparado, no
   // procesado): lo que sigue en revisión o esperando una nota de crédito se
-  // queda en el taller.
-  const terminados = disponibles.filter((p) => !productoPendiente(p.status));
+  // queda en el taller, y lo que tiene nota de crédito se queda en el
+  // almacén (ticket #21, lib/rma/salida.ts).
+  const terminados = disponibles.filter((p) => salePorDespacho(p.status));
 
   let elegidos = terminados;
   if (itemIds) {
@@ -161,9 +163,15 @@ export async function productosParaDespacho(
     }
     const enTaller = itemIds.map((id) => porId.get(id)!).find((p) => productoPendiente(p.status));
     if (enTaller) return { error: `${nombre(enTaller)} sigue en revisión en RMA: todavía no puede salir` };
+    const conNota = itemIds.map((id) => porId.get(id)!).find((p) => seQuedaEnAlmacen(p.status));
+    if (conNota) return { error: `${nombre(conNota)} tiene nota de crédito: se queda en el almacén, no se despacha` };
     elegidos = itemIds.map((id) => porId.get(id)!);
   } else if (disponibles.length && !terminados.length) {
-    return { error: "RMA todavía no terminó ningún producto de este envío" };
+    return {
+      error: disponibles.every((p) => seQuedaEnAlmacen(p.status))
+        ? "Los productos de este envío tienen nota de crédito: se quedan en el almacén, no se despachan"
+        : "RMA todavía no terminó ningún producto de este envío",
+    };
   }
 
   return {

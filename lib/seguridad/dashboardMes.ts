@@ -1,5 +1,6 @@
 import { query } from "@/lib/db";
 import { sqlAspecto } from "@/lib/seguridad/calificaciones";
+import { ESTADO_SE_QUEDA, SQL_ESTADOS_POR_SALIR } from "@/lib/rma/salida";
 
 /**
  * Métricas del Dashboard de Seguridad (/seguridad), del mes en curso y de la
@@ -18,8 +19,11 @@ import { sqlAspecto } from "@/lib/seguridad/calificaciones";
  */
 
 const INICIO_MES = "DATE_FORMAT(CURDATE(), '%Y-%m-01')";
-/** Estados en los que RMA ya terminó el caso: el equipo está listo para devolverse. */
-const TERMINADOS = "('reparado','nota_credito','no_procesado')";
+/**
+ * Estados en los que RMA ya terminó el caso y el equipo está listo para
+ * devolverse. Con nota de crédito se queda en el almacén (lib/rma/salida.ts).
+ */
+const TERMINADOS = SQL_ESTADOS_POR_SALIR;
 
 export async function metricasDelMes(cids: number | null) {
   const p = cids !== null ? [cids] : [];
@@ -27,11 +31,11 @@ export async function metricasDelMes(cids: number | null) {
   const aspecto = await sqlAspecto("c");
 
   // Pendiente de despacho = ingreso sin despacho (mismo criterio que el resto
-  // del tablero).
+  // del tablero), sin los que tienen nota de crédito: no salen.
   const sinDespacho = `FROM seguridad_ingresos i
     LEFT JOIN seguridad_despachos d ON d.ingreso_id = i.id
     LEFT JOIN rma_cases rc ON rc.id = i.rma_case_id
-    WHERE d.id IS NULL${porSede("i.cids")}`;
+    WHERE d.id IS NULL AND (rc.id IS NULL OR rc.status <> '${ESTADO_SE_QUEDA}')${porSede("i.cids")}`;
 
   const [
     egresos,

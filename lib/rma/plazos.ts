@@ -9,7 +9,11 @@
  *                   acta la registra RMA con la firma del cliente).
  *   en_diagnostico  RMA tiene el equipo: 48 horas hábiles para diagnosticarlo.
  *   en_reparacion   después del diagnóstico.
- *   reparado / nota_credito / no_procesado   resuelto, falta que salga.
+ *   reparado / no_procesado   resuelto: el reloj del taller se detiene el día
+ *                   que RMA lo resolvió y el caso queda "listo", esperando
+ *                   que salga, sin alertas (ticket #21: lo que falta ya no es
+ *                   trabajo del taller).
+ *   nota_credito    sin plazo: el equipo se queda en el almacén (lib/rma/salida.ts).
  *
  * Y el equipo no puede pasar una semana en las instalaciones: tiene que salir
  * (despacho de Seguridad —o de RMA en una sede sin Seguridad— o entrega
@@ -64,6 +68,12 @@ export type Plazo = {
   porLlegar?: { desde: string; dias: number; vence: string; nivel: Nivel };
   diagnostico?: { desde: string; horas: number; vence: string; nivel: Nivel };
   taller?: { desde: string; dia: number; saleAntesDe: string; nivel: Nivel };
+  /**
+   * Resuelto (reparado / no procesado) y esperando que salga: el día hábil en
+   * las instalaciones en que se resolvió y si fue antes del 7.º. Ya no corre
+   * ningún plazo y el caso no genera alertas.
+   */
+  listo?: { desde: string; resuelto: string | null; dia: number; aTiempo: boolean };
 };
 
 const ETAPA: Record<string, Etapa> = {
@@ -74,8 +84,8 @@ const ETAPA: Record<string, Etapa> = {
   en_reparacion: "reparacion",
   nc_revision: "reparacion",
   reparado: "listo",
-  nota_credito: "listo",
   no_procesado: "listo",
+  // nota_credito: sin etapa. El equipo se queda en el almacén y no sale nunca.
 };
 
 const HORA = 3_600_000;
@@ -209,6 +219,26 @@ export function calcularPlazo(c: DatosPlazo, ahora = new Date()): Plazo | null {
 
   const taller = enTallerDesde(c);
   if (!taller) return null;
+
+  if (etapa === "listo") {
+    // El reloj se detiene cuando RMA lo resolvió (último paso al estado
+    // actual). Sin historial, no se sabe cuándo: se toma hoy, pero igual sin
+    // alertas.
+    const resuelto = masTarde(fecha(c.estado_desde), taller);
+    const hasta = resuelto && resuelto < ahora ? resuelto : ahora;
+    const dia = diaHabil(taller, hasta);
+    return {
+      etapa,
+      nivel: "ok",
+      listo: {
+        desde: taller.toISOString(),
+        resuelto: fecha(c.estado_desde) ? hasta.toISOString() : null,
+        dia,
+        aTiempo: dia < PLAZOS.taller.limite,
+      },
+    };
+  }
+
   const dia = diaHabil(taller, ahora);
   const nivelTaller = nivelDe(dia, PLAZOS.taller);
   const plazo: Plazo = {
