@@ -697,3 +697,88 @@ console.log("ajustePermitido ok");
   assert.strictEqual(sinCopiasEntreArchivos([nov, { ...oct, referencia: "00000000120" }]).length, 2);
   console.log("ok copias entre archivos");
 }
+
+
+// Cierre del mes: «Ver pendientes» (lineas sin conciliar y desconciliadas en Odoo) y «N de M conciliados».
+{
+  const { pendientesCierre } = m.exports;
+  const linea = (id, sobre = {}) => ({
+    id,
+    fecha: "2026-12-05",
+    monto: 1000,
+    ref: `MOV ${id}`,
+    conciliada: true,
+    asientoId: id,
+    asiento: `BANES/2026/${String(id).padStart(5, "0")}`,
+    cliente: "",
+    movimientoId: `h${id}`,
+    detalle: "",
+    ...sobre,
+  });
+
+  // 389 de 389: todas las lineas sanas y con su movimiento cuentan como conciliadas, sin pendientes.
+  let r = pendientesCierre(
+    Array.from({ length: 389 }, (_, i) => linea(i + 1)),
+    [],
+  );
+  assert.strictEqual(r.conciliados, 389);
+  assert.strictEqual(r.pendientes.length, 0);
+
+  // Las desconciliadas (Odoo las marca conciliadas pero la contraparte quedo abierta) frenan el cierre
+  // aunque is_reconciled siga en true, y avisan que se arreglan con Revertir.
+  r = pendientesCierre([linea(1, { conciliada: true })], [{ stLineId: 1, cuenta: "1.01.02.002R Recibos Pendientes", cliente: "TECHNO WU", monto: 1000, pendiente: 1000 }]);
+  assert.strictEqual(r.conciliados, 0);
+  assert.strictEqual(r.pendientes.length, 1);
+  assert.strictEqual(r.pendientes[0].tipo, "desconciliada");
+  assert.ok(/Revertir/.test(r.pendientes[0].motivo));
+  assert.strictEqual(r.pendientes[0].cliente, "TECHNO WU");
+
+  // Sin conciliar: el saldo pendiente sale de las contrapartidas abiertas; sin ellas, el monto entero.
+  r = pendientesCierre(
+    [linea(1, { conciliada: false, detalle: "Pasado a Odoo sin conciliar" })],
+    [{ stLineId: 1, cuenta: "1.01.02.002R Recibos Pendientes", cliente: "", monto: 1000, pendiente: 1000 }],
+  );
+  assert.strictEqual(r.pendientes[0].tipo, "sin_conciliar");
+  assert.ok(/Pasado a Odoo sin conciliar/.test(r.pendientes[0].motivo));
+  assert.strictEqual(r.pendientes[0].saldoPendiente, 1000);
+  r = pendientesCierre([linea(1, { conciliada: false, monto: -540 })], []);
+  assert.strictEqual(r.pendientes[0].saldoPendiente, 540);
+
+  // Cruce parcial (Techno Wu): el monto original y el saldo pendiente van por separado.
+  r = pendientesCierre(
+    [linea(1, { monto: 4200, conciliada: true })],
+    [{ stLineId: 1, cuenta: "1.01.02.002R Recibos Pendientes", cliente: "TECHNO WU", monto: 4200, pendiente: 2400 }],
+  );
+  assert.strictEqual(r.pendientes[0].monto, 4200);
+  assert.strictEqual(r.pendientes[0].saldoPendiente, 2400);
+  assert.deepStrictEqual(r.pendientes[0].contra, [{ cuenta: "1.01.02.002R Recibos Pendientes", cliente: "TECHNO WU", monto: 4200, pendiente: 2400 }]);
+
+  // Un movimiento contra varios cobros: con varias contrapartidas abiertas cuenta una sola vez.
+  r = pendientesCierre(
+    [linea(1, { conciliada: false })],
+    [
+      { stLineId: 1, cuenta: "1.01.02.002R Recibos Pendientes", cliente: "A", monto: 600, pendiente: 600 },
+      { stLineId: 1, cuenta: "1.01.02.002R Recibos Pendientes", cliente: "B", monto: 400, pendiente: 400 },
+    ],
+  );
+  assert.strictEqual(r.pendientes.length, 1);
+  assert.strictEqual(r.pendientes[0].contra.length, 2);
+  assert.strictEqual(r.pendientes[0].saldoPendiente, 1000);
+
+  // Una linea conciliada en Odoo sin movimiento en el estado de cuenta no cuenta como conciliada
+  // (no es de este mes del panel) pero tampoco frena el cierre.
+  r = pendientesCierre([linea(1, { movimientoId: null })], []);
+  assert.strictEqual(r.conciliados, 0);
+  assert.strictEqual(r.pendientes.length, 0);
+
+  // El detalle va primero (sin conciliar) y las desconciliadas al final.
+  r = pendientesCierre(
+    [
+      linea(1, { conciliada: true, fecha: "2026-12-01" }),
+      linea(2, { conciliada: false, fecha: "2026-12-20" }),
+    ],
+    [{ stLineId: 1, cuenta: "1.01.02.002R", cliente: "", monto: 1000, pendiente: 1000 }],
+  );
+  assert.deepStrictEqual(r.pendientes.map((p) => p.tipo), ["sin_conciliar", "desconciliada"]);
+  console.log("ok pendientes del cierre");
+}

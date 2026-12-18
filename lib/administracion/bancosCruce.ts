@@ -1092,3 +1092,112 @@ export function sinCopiasEntreArchivos<T extends FilaGuardada>(filas: T[], prime
   }
   return filas.filter((_, i) => !fuera.has(i));
 }
+
+
+// ---------- Cierre del mes: pendientes en Odoo ----------
+
+/**
+ * Linea del extracto de Odoo de un mes del diario, ya emparejada con el
+ * movimiento del estado de cuenta del panel cuando calza (por
+ * `banco_conciliaciones` o por la regla de «Lineas viejas»).
+ */
+export type LineaCierreOdoo = {
+  id: number;
+  fecha: string; // YYYY-MM-DD
+  monto: number;
+  /** Etiqueta de la linea (referencia + descripcion del movimiento del panel, o payment_ref). */
+  ref: string;
+  /** Odoo la marca conciliada (`is_reconciled`; se guarda y no se recalcula). */
+  conciliada: boolean;
+  asientoId: number;
+  asiento: string;
+  cliente: string;
+  /** Movimiento del estado de cuenta del panel (huella) que le corresponde, si calza. */
+  movimientoId: string | null;
+  /** Contra que se paso a Odoo, segun el registro del panel (`banco_conciliaciones.detalle`). */
+  detalle: string;
+};
+
+/** Contrapartida en Recibos/Pagos Pendientes que quedo abierta (monto original y saldo pendiente, en la moneda del diario). */
+export type ContrapartePendiente = {
+  stLineId: number;
+  cuenta: string;
+  cliente: string;
+  monto: number;
+  pendiente: number;
+};
+
+export type PendienteCierre = {
+  stLineId: number;
+  asientoId: number;
+  asiento: string;
+  fecha: string;
+  referencia: string;
+  cliente: string;
+  monto: number;
+  saldoPendiente: number;
+  /** sin_conciliar = Odoo no la marca conciliada; desconciliada = la marca conciliada pero la contrapartida quedo abierta. */
+  tipo: "sin_conciliar" | "desconciliada";
+  motivo: string;
+  contra: { cuenta: string; cliente: string; monto: number; pendiente: number }[];
+  movimientoId: string | null;
+};
+
+/**
+ * Que frena el cierre del mes: las lineas del extracto de Odoo del mes que no
+ * estan bien conciliadas, con su motivo. Dos grupos:
+ * - `sin_conciliar`: Odoo no las marca conciliadas (`is_reconciled` false).
+ * - `desconciliadas`: Odoo las sigue marcando conciliadas (el campo se guarda y
+ *   no se recalcula) pero su contrapartida en Recibos/Pagos Pendientes quedo
+ *   abierta: alguien paso a borrador el cobro/pago y al confirmarlo otra vez no
+ *   se reconcilio (dic-2026, Banesco 3049).
+ *
+ * Una linea con varias contrapartidas abiertas (un movimiento contra varios
+ * cobros) cuenta una sola vez y el cierre sigue bloqueado mientras quede alguna
+ * abierta. Devuelve tambien cuantos movimientos del estado de cuenta del panel
+ * quedaron conciliados (linea reconciliada sana con su movimiento), para el
+ * «N de M conciliados» de la tarjeta del cierre. El monto original y el saldo
+ * pendiente van por separado, para que se entienda un cruce parcial (una linea
+ * conciliada contra un cobro mayor: queda el sobrante abierto en pendientes).
+ */
+export function pendientesCierre(
+  lineas: LineaCierreOdoo[],
+  abiertas: ContrapartePendiente[],
+): { pendientes: PendienteCierre[]; conciliados: number } {
+  const abiertasPorLinea = new Map<number, ContrapartePendiente[]>();
+  for (const a of abiertas) abiertasPorLinea.set(a.stLineId, [...(abiertasPorLinea.get(a.stLineId) || []), a]);
+  const pendientes: PendienteCierre[] = [];
+  const movimientosConciliados = new Set<string>();
+  for (const l of lineas) {
+    const contra = abiertasPorLinea.get(l.id) || [];
+    const desconciliada = l.conciliada && contra.length > 0;
+    if (l.conciliada && !desconciliada) {
+      if (l.movimientoId) movimientosConciliados.add(l.movimientoId);
+      continue;
+    }
+    const saldoPendiente = contra.length
+      ? Math.round(contra.reduce((t, c) => t + c.pendiente, 0) * 100) / 100
+      : Math.abs(l.monto);
+    pendientes.push({
+      stLineId: l.id,
+      asientoId: l.asientoId,
+      asiento: l.asiento,
+      fecha: l.fecha,
+      referencia: l.ref,
+      cliente: l.cliente || contra.map((c) => c.cliente).find(Boolean) || "",
+      monto: l.monto,
+      saldoPendiente,
+      tipo: desconciliada ? "desconciliada" : "sin_conciliar",
+      motivo: desconciliada
+        ? "Odoo la marca conciliada, pero la contrapartida en Recibos/Pagos Pendientes quedó abierta: alguien pasó a borrador el cobro/pago y al confirmarlo no se reconcilió. «Revertir» en Conciliar y volver a aprobar."
+        : l.detalle
+          ? `${l.detalle} — falta conciliarla en Odoo`
+          : "La línea está en Odoo sin conciliar.",
+      contra: contra.map((c) => ({ cuenta: c.cuenta, cliente: c.cliente, monto: c.monto, pendiente: c.pendiente })),
+      movimientoId: l.movimientoId,
+    });
+  }
+  // Las desconciliadas (Odoo miente sobre is_reconciled) se entienden peor: van al final.
+  pendientes.sort((a, b) => Number(a.tipo === "desconciliada") - Number(b.tipo === "desconciliada") || a.fecha.localeCompare(b.fecha));
+  return { pendientes, conciliados: movimientosConciliados.size };
+}
