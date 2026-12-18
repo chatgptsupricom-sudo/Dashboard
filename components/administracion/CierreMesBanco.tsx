@@ -39,7 +39,10 @@ const tramos = (dias: string[]) => {
  * cuenta tuvo movimientos: si no, se cierra con el saldo con que arranco. Los dias
  * que el estado de cuenta no cubre se pueden confirmar sin movimientos (quedan
  * anotados en el cierre). `incrustado`: va dentro de la tarjeta de avance, sin
- * tarjeta propia.
+ * tarjeta propia. Mientras algo quede sin conciliar en Odoo (o desconciliado alla:
+ * Odoo la sigue marcando conciliada pero la contrapartida en pendientes quedo
+ * abierta), el cierre esta bloqueado: «Ver pendientes» lista cada uno con fecha,
+ * cliente, referencia, monto y el motivo del bloqueo.
  */
 export function CierreMesBanco({
   cuenta,
@@ -73,6 +76,8 @@ export function CierreMesBanco({
   const [libros, setLibros] = useState<Libros | null>(null);
   const [verLibros, setVerLibros] = useState(false);
   const [cargandoLibros, setCargandoLibros] = useState(false);
+  /** El detalle de las lineas que frenan el cierre (sin conciliar o desconciliadas en Odoo). */
+  const [verPendientes, setVerPendientes] = useState(false);
 
   const cargar = useCallback(async () => {
     setCargando(true);
@@ -95,6 +100,7 @@ export function CierreMesBanco({
     setDiasConfirmados(false);
     setVerLibros(false);
     setLibros(null);
+    setVerPendientes(false);
   }, [cuenta, mes]);
   // Si la pantalla recarga (se concilio o se revirtio algo), el detalle abierto se vuelve a leer.
   useEffect(() => {
@@ -161,7 +167,7 @@ export function CierreMesBanco({
   const pasos: { ok: boolean; texto: string }[] = sinMovimientos
     ? [
         { ok: c.terminado, texto: c.terminado ? "El mes terminó" : "El mes todavía no termina" },
-        { ok: c.lineasSinConciliar === 0, texto: c.lineasSinConciliar ? `Odoo tiene ${c.lineasSinConciliar} línea(s) del banco sin conciliar en el mes` : "Odoo no tiene líneas del banco sin conciliar" },
+        { ok: c.pendientes.length === 0, texto: c.pendientes.length ? `Odoo tiene ${c.pendientes.length} línea(s) del banco con contrapartidas contables pendientes` : "Odoo no tiene líneas del banco sin conciliar" },
         { ok: diferencia === 0, texto: diferencia === 0 ? "El saldo del banco es el de Odoo" : "El saldo del banco no es el de Odoo" },
       ]
     : [
@@ -184,7 +190,7 @@ export function CierreMesBanco({
                 ? "Los saldos del estado de cuenta cuadran"
                 : "Los saldos del estado de cuenta no cuadran: le falta algún movimiento",
         },
-        { ok: c.lineasSinConciliar === 0, texto: c.lineasSinConciliar ? `Odoo tiene ${c.lineasSinConciliar} línea(s) del banco sin conciliar en el mes` : "Todas las líneas del banco del mes están conciliadas en Odoo" },
+        { ok: c.pendientes.length === 0, texto: c.pendientes.length ? `Odoo tiene ${c.pendientes.length} línea(s) del banco con contrapartidas contables pendientes` : "Todas las líneas del banco del mes están conciliadas en Odoo" },
         { ok: diferencia === 0, texto: diferencia === 0 ? "El saldo del banco es el de Odoo" : "El saldo del banco no es el de Odoo" },
       ];
   // «¿Tuvo movimientos? Sí» solo cuenta mientras el mes sigue sin movimientos: subido el estado de cuenta ya no frena el cierre.
@@ -413,6 +419,86 @@ export function CierreMesBanco({
             {!c.cierre && (
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div className="space-y-2">
+                  {c.movimientos > 0 && (
+                    <p className="text-sm">
+                      <span className="font-semibold">{c.conciliados}</span> de <span className="font-semibold">{c.movimientos}</span>{" "}
+                      movimientos bancarios conciliados
+                      {c.pendientes.length > 0 && (
+                        <>
+                          {" "}·{" "}
+                          <span className="font-medium text-red-700">{c.pendientes.length} con contrapartidas contables pendientes</span>{" "}
+                          <button type="button" className="text-blue-600 hover:underline" onClick={() => setVerPendientes((v) => !v)}>
+                            {verPendientes ? "Ocultar" : "Ver pendientes"}
+                          </button>
+                        </>
+                      )}
+                    </p>
+                  )}
+                  {verPendientes && c.pendientes.length > 0 && (
+                    <div className="rounded-lg border border-red-200 p-3 space-y-3">
+                      {(
+                        [
+                          ["sin_conciliar", "Sin conciliar en Odoo"],
+                          ["desconciliada", "Odoo las marca conciliadas, pero la contrapartida quedó abierta"],
+                        ] as const
+                      ).map(([tipo, titulo]) => {
+                        const grupo = c.pendientes.filter((p) => p.tipo === tipo);
+                        if (!grupo.length) return null;
+                        return (
+                          <div key={tipo}>
+                            <p className="font-medium text-red-700">{titulo}</p>
+                            <div className="max-h-72 overflow-y-auto mt-1">
+                              <table className="w-full text-xs">
+                                <thead className="text-gray-500 text-left sticky top-0 bg-white">
+                                  <tr>
+                                    <th className="py-1 pr-2">Fecha</th>
+                                    <th className="py-1 pr-2">Asiento</th>
+                                    <th className="py-1 pr-2">Referencia</th>
+                                    <th className="py-1 pr-2">Cliente</th>
+                                    <th className="py-1 pr-2 text-right">Monto</th>
+                                    <th className="py-1 text-right">Saldo pendiente</th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {grupo.map((p) => (
+                                    <tr key={p.stLineId} className="border-t align-top">
+                                      <td className="py-1 pr-2 whitespace-nowrap">{dia(p.fecha)}</td>
+                                      <td className="py-1 pr-2 whitespace-nowrap">
+                                        <a
+                                          href={`${ODOO_URL}/web#id=${p.asientoId}&model=account.move&view_type=form`}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          className="text-blue-600 hover:underline"
+                                        >
+                                          {p.asiento}
+                                        </a>
+                                      </td>
+                                      <td className="py-1 pr-2">
+                                        {p.referencia}
+                                        {p.contra.length > 0 && (
+                                          <span className="block text-gray-500">
+                                            {p.contra.map((x) => `${x.cuenta}: ${cifra(x.pendiente)} de ${cifra(x.monto)} pendientes`).join(" · ")}
+                                          </span>
+                                        )}
+                                        <span className="block text-gray-500 italic">{p.motivo}</span>
+                                      </td>
+                                      <td className="py-1 pr-2">{p.cliente}</td>
+                                      <td className={`py-1 pr-2 text-right tabular-nums whitespace-nowrap ${p.monto < 0 ? "text-red-700" : ""}`}>
+                                        {cifra(p.monto)} {moneda}
+                                      </td>
+                                      <td className="py-1 text-right tabular-nums whitespace-nowrap text-red-700">
+                                        {cifra(p.saldoPendiente)} {moneda}
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                   <ul className="space-y-1 text-sm">
                     {pasos.map((p) => (
                       <li key={p.texto} className="flex items-center gap-2">

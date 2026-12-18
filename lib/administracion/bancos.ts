@@ -34,10 +34,13 @@ import {
   parejasDevueltas,
   posiblesDuplicados,
   aTasaUno,
+  pendientesCierre,
   type ApunteDeCobro,
   type ComprobanteBanco,
+  type ContrapartePendiente,
   type EstadoLeido,
   type FilaEstado,
+  type LineaCierreOdoo,
   type MovPanel,
   type Movimiento,
   type PagoOdoo,
@@ -291,20 +294,43 @@ async function pendientesDelDiario(cuenta: CuentaBanco): Promise<number[]> {
 }
 
 /**
- * Lineas de extracto (del dominio dado) cuya contraparte en Recibos/Pagos Pendientes quedo abierta: alguien paso a
- * borrador el cobro/pago en Odoo (para cambiarle la tasa o el cliente) y al confirmarlo otra vez no se reconcilio.
- * Odoo la sigue marcando conciliada (`is_reconciled` se guarda y no se recalcula). Dic-2026: 40 lineas del panel asi.
+ * Contrapartidas en Recibos/Pagos Pendientes (de las lineas del dominio dado) que quedaron
+ * abiertas: su cobro/pago se paso a borrador en Odoo (para cambiarle la tasa o el cliente) y
+ * al confirmarlo otra vez no se reconcilio. Odoo sigue marcando la linea conciliada
+ * (`is_reconciled` se guarda y no se recalcula). Dic-2026: 40 lineas del panel asi. El monto
+ * original y el saldo pendiente van en la moneda del diario.
  */
-async function desconciliadasEnOdoo(cuenta: CuentaBanco, dominio: any[]): Promise<Set<number>> {
+async function contrapartesAbiertasExtracto(cuenta: CuentaBanco, dominio: any[]): Promise<ContrapartePendiente[]> {
   const pendientes = await pendientesDelDiario(cuenta);
-  if (!pendientes.length) return new Set();
+  if (!pendientes.length) return [];
   const lineas = await callOdooRPCEstricto<any[]>(
     "account.move.line",
     "search_read",
-    [[...dominio, ["account_id", "in", pendientes], ["reconciled", "=", false], ["statement_line_id.is_reconciled", "=", true], ...SOLO_PUBLICADAS]],
-    { fields: ["statement_line_id"], context: { allowed_company_ids: [cuenta.sede] } },
+    [[...dominio, ["account_id", "in", pendientes], ["reconciled", "=", false], ...SOLO_PUBLICADAS]],
+    { fields: ["statement_line_id", "account_id", "amount_currency", "amount_residual", "amount_residual_currency", "partner_id"], context: { allowed_company_ids: [cuenta.sede] } },
   );
-  return new Set((lineas || []).map((l) => (Array.isArray(l.statement_line_id) ? Number(l.statement_line_id[0]) : 0)).filter(Boolean));
+  return (lineas || [])
+    .filter((l) => Array.isArray(l.statement_line_id))
+    .map((l) => {
+      const residual = cuenta.moneda ? l.amount_residual_currency : l.amount_residual;
+      return {
+        stLineId: Number(l.statement_line_id[0]),
+        cuenta: Array.isArray(l.account_id) ? String(l.account_id[1] || "") : "",
+        cliente: Array.isArray(l.partner_id) ? String(l.partner_id[1] || "") : "",
+        monto: Number(l.amount_currency) || 0,
+        pendiente: Math.round(Math.abs(Number(residual) || 0) * 100) / 100,
+      };
+    })
+    .filter((a) => a.pendiente >= 0.005);
+}
+
+/**
+ * Lineas de extracto (del dominio dado) cuya contraparte en Recibos/Pagos Pendientes quedo
+ * abierta aunque Odoo las marque conciliadas (ver `contrapartesAbiertasExtracto`).
+ */
+async function desconciliadasEnOdoo(cuenta: CuentaBanco, dominio: any[]): Promise<Set<number>> {
+  const abiertas = await contrapartesAbiertasExtracto(cuenta, [...dominio, ["statement_line_id.is_reconciled", "=", true]]);
+  return new Set(abiertas.map((a) => a.stLineId));
 }
 
 async function diariosPorCuentaPendiente(cuenta: CuentaBanco) {
@@ -2929,7 +2955,7 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
   const fin = finDeMes(mes);
   const [movs, estados, historial, deshechos, previo, ultimoAntes] = await Promise.all([
     query(
-      `SELECT m.estado_id, DATE_FORMAT(m.fecha, '%Y-%m-%d') AS fecha, m.referencia, m.descripcion, m.monto, m.saldo
+      `SELECT m.huella, m.estado_id, DATE_FORMAT(m.fecha, '%Y-%m-%d') AS fecha, m.referencia, m.descripcion, m.monto, m.saldo
          FROM banco_movimientos m
          JOIN (SELECT MIN(id) AS id FROM banco_movimientos WHERE journal_id = ? AND fecha BETWEEN ? AND ? GROUP BY huella) u ON u.id = m.id
         ORDER BY m.fecha, m.id`,
@@ -2956,7 +2982,16 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
     ),
     query("SELECT DATE_FORMAT(MAX(fecha), '%Y-%m-%d') AS dia FROM banco_movimientos WHERE journal_id = ? AND fecha < ?", [cuenta.id, inicio]),
   ]);
-  const lista = sinCopiasEntreArchivos(movs.rows as any[]).map(filaMov);
+  const filas = sinCopiasEntreArchivos(movs.rows as any[]);
+  const lista = filas.map(filaMov);
+  // Con huella y referencia, para emparejarlas con las lineas del extracto de Odoo (el «Ver pendientes» del cierre).
+  const movsPanel: (MovPanel & { huella: string; descripcion: string })[] = filas.map((r: any) => ({
+    huella: String(r.huella),
+    fecha: String(r.fecha),
+    referencia: String(r.referencia || ""),
+    descripcion: String(r.descripcion || ""),
+    monto: Number(r.monto),
+  }));
   const saldos = saldosDelMes(lista);
   const cubierto = (dia: string) => estados.rows.some((e: any) => dia >= e.desde && dia <= e.hasta);
   const dias = Array.from({ length: Number(fin.slice(8)) }, (_, i) => sumarDias(inicio, i));
@@ -3012,7 +3047,7 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
   } : null);
 
   const ctx = { allowed_company_ids: [cuenta.sede] };
-  const [libros, sinConciliar, rotas] = await Promise.all([
+  const [libros, sinConciliar, lineasOdoo, concs] = await Promise.all([
     saldoLibros(cuenta, fin),
     callOdooRPCEstricto<number>(
       "account.bank.statement.line",
@@ -3020,9 +3055,63 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
       [[["journal_id", "=", cuenta.id], ["date", ">=", inicio], ["date", "<=", fin], ["is_reconciled", "=", false], ...SOLO_PUBLICADAS]],
       { context: ctx },
     ),
-    // Las que Odoo marca conciliadas pero su cobro/pago se desconcilio alla (`desconciliadasEnOdoo`) tampoco dejan cerrar.
-    desconciliadasEnOdoo(cuenta, [["statement_line_id.journal_id", "=", cuenta.id], ["date", ">=", inicio], ["date", "<=", fin]]),
+    callOdooRPCEstricto<any[]>(
+      "account.bank.statement.line",
+      "search_read",
+      [[["journal_id", "=", cuenta.id], ["date", ">=", inicio], ["date", "<=", fin], ...SOLO_PUBLICADAS]],
+      { fields: ["date", "amount", "payment_ref", "is_reconciled", "move_id", "partner_id"], context: ctx },
+    ),
+    query("SELECT huella, st_line_id, detalle FROM banco_conciliaciones WHERE journal_id = ?", [cuenta.id]),
   ]);
+  // Cada linea del mes con su movimiento del estado de cuenta (si calza): primero por el registro del panel,
+  // despues por la regla de «Lineas viejas» (lo que se concilio a mano en Odoo). Con eso se cuentan los
+  // conciliados y se arma el detalle de pendientes que frena el cierre.
+  const detallePanel = new Map<number, string>();
+  const movPorHuella = new Map(movsPanel.map((m) => [m.huella, m]));
+  const movPorLinea = new Map<number, MovPanel & { huella: string; descripcion: string }>();
+  for (const r of concs.rows as any[]) {
+    const mov = movPorHuella.get(String(r.huella));
+    if (!mov) continue;
+    movPorLinea.set(Number(r.st_line_id), mov);
+    detallePanel.set(Number(r.st_line_id), String(r.detalle || ""));
+  }
+  const sinMovimiento = (lineasOdoo || []).filter((l) => !movPorLinea.has(Number(l.id)));
+  if (sinMovimiento.length) {
+    // Las huerfanas del panel (su movimiento se quito con su archivo) no se ofrecen: son «ya estaba en Odoo».
+    const ligadas = await lineasLigadas(cuenta.id);
+    const libres = movsPanel.filter((m) => ![...movPorLinea.values()].some((v) => v.huella === m.huella));
+    const pares = emparejarViejas(
+      sinMovimiento.filter((l) => !ligadas.has(Number(l.id))).map((l) => ({ id: Number(l.id), fecha: String(l.date), monto: Number(l.amount) || 0, ref: String(l.payment_ref || "") })),
+      libres,
+    );
+    for (const [stLineId, mov] of pares) movPorLinea.set(stLineId, mov);
+  }
+  // Contrapartidas en Recibos/Pagos Pendientes que quedaron abiertas, propias del mes o de lineas que Odoo
+  // da por conciliadas (`desconciliadasEnOdoo`): las que cierran el mes ni conciliadas se ven.
+  const abiertas = (lineasOdoo || []).length
+    ? await contrapartesAbiertasExtracto(cuenta, [["statement_line_id", "in", (lineasOdoo || []).map((l) => Number(l.id))]])
+    : [];
+  const abiertasPorLinea = new Map<number, ContrapartePendiente[]>();
+  for (const a of abiertas) abiertasPorLinea.set(a.stLineId, [...(abiertasPorLinea.get(a.stLineId) || []), a]);
+  const rotas = new Set((lineasOdoo || []).filter((l) => l.is_reconciled && abiertasPorLinea.has(Number(l.id))).map((l) => Number(l.id)));
+  const { pendientes, conciliados } = pendientesCierre(
+    (lineasOdoo || []).map((l) => {
+      const mov = movPorLinea.get(Number(l.id));
+      return {
+        id: Number(l.id),
+        fecha: String(l.date),
+        monto: Number(l.amount) || 0,
+        ref: mov ? [mov.referencia, mov.descripcion].filter(Boolean).join(" · ") : String(l.payment_ref || ""),
+        conciliada: !!l.is_reconciled,
+        asientoId: Array.isArray(l.move_id) ? Number(l.move_id[0]) : 0,
+        asiento: Array.isArray(l.move_id) ? String(l.move_id[1] || "") : "",
+        cliente: Array.isArray(l.partner_id) ? String(l.partner_id[1] || "") : "",
+        movimientoId: mov?.huella ?? null,
+        detalle: detallePanel.get(Number(l.id)) ?? "",
+      } satisfies LineaCierreOdoo;
+    }),
+    abiertas,
+  );
   const cierres = historial.rows.map((r: any) => ({
     sinMovimientos: !!r.sin_movimientos,
     saldoBanco: Number(r.saldo_banco),
@@ -3050,6 +3139,10 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
     saldoLibros: libros,
     diasSinEstado: dias.filter((d) => !cubierto(d)),
     lineasSinConciliar: (Number(sinConciliar) || 0) + rotas.size,
+    /** Movimientos del estado de cuenta del mes con su linea sana en Odoo (para el «N de M conciliados»). */
+    conciliados,
+    /** Lo que frena el cierre: lineas del mes en Odoo sin conciliar o desconciliadas alla, con su motivo. */
+    pendientes,
     cierre: cierres.find((c: { reabiertoEl: string | null }) => !c.reabiertoEl) ?? null,
     historial: cierres,
     deshechos: deshechos.rows.map((r: any) => ({
