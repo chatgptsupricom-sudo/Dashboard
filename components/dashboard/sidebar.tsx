@@ -773,7 +773,7 @@ export function Sidebar({
         // Rotación de inventario: de Compras solo Oscar (por correo, lib/rotacion-inventario/acceso.ts).
         !(item.id === "rotacion_inventario" && !puedeVerRotacion(userRole, user?.email)) &&
         // Gerente de Operaciones: el Semáforo va dentro de su desplegable Ventas.
-        !(showVentasDropdown && isGerenteOperaciones && ["semaforo_clientes", "cupo_credito", "perfiles_clientes"].includes(item.id)) &&
+        !(showVentasDropdown && isGerenteOperaciones && ["semaforo_clientes", "cupo_credito", "perfiles_clientes", "mercancia_valencia"].includes(item.id)) &&
         !(isSellerPausado && (item.id === "leads" || item.id === "cierres")) &&
         !(item.id === "cuentas_por_cobrar" && userRole === "cuentas por cobrar") &&
         // El SuperAdmin ya la tiene completa en el desplegable "Administración".
@@ -1726,7 +1726,8 @@ export function Sidebar({
                               permission: "planificacion_visitas",
                             }]
                           : []),
-                        ...(isSuperAdminRole && allowedSections.includes("mercancia_valencia")
+                        // Gerente de Operaciones: solo la de Caracas (la API responde 403 a las demás sedes).
+                        ...((isSuperAdminRole || (isGerenteOperaciones && Number(userCids) === 10)) && allowedSections.includes("mercancia_valencia")
                           ? [{
                               label: "Mercancía comprada a Valencia",
                               href: `${basePath}/mercancia-valencia`,

@@ -327,6 +327,7 @@ export const rolePermissions: RolePermissions = {
       "semaforo_clientes", // Semáforo de clientes de su sede (lib/semaforo-clientes)
       "cupo_credito", // Cupo de crédito: consumo del límite por cliente, vendedor y zona, con histórico (lib/cupo-credito)
       "perfiles_clientes", // Perfiles que los clientes escriben en Mi cuenta de la tienda web (lib/tienda-web/clientes/perfilesPanel.ts)
+      "mercancia_valencia", // Caracas: facturas de Valencia con lo entregado y lo que resta (lib/ventas/mercanciaValencia.ts)
       "seller_map", // Mapa de Clientes (sub-item de Ventas)
       // Leads dropdown
       "adminleads", // Leads (permiso principal del dropdown)

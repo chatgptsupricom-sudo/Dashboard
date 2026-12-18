@@ -10,7 +10,7 @@ const fuente = fs.readFileSync(path.join(__dirname, "..", "lib/ventas/mercanciaV
 const js = ts.transpileModule(fuente, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
 const m = { exports: {} };
 new Function("require", "module", "exports", js)(require, m, m.exports);
-const { armarLinea, delMes, resumir, porProducto } = m.exports;
+const { armarLinea, delMes, resumir, porProducto, repartirPorFactura, porFactura } = m.exports;
 
 const HOY = "2026-11-26";
 const base = (o) => ({
@@ -50,6 +50,56 @@ assert.strictEqual(r.despachado, 14);
 assert.strictEqual(r.pendiente, 9);
 assert.strictEqual(r.pedidos, 2);
 assert.strictEqual(r.productosPendientes, 1);
+
+// Por factura: una línea con dos facturas y una NC. La NC sale de la más nueva
+// y lo despachado se cuenta primero en la más vieja.
+const d = armarLinea(base({
+  lineaId: 4, pedidoId: 3, pedido: "S-3", facturas: ["F2", "F3"], fechaFactura: "2026-11-02",
+  facturado: 9, despachado: 7, precio: 1,
+  piezas: [
+    { facturaId: 3, factura: "F3", fecha: "2026-11-10", cantidad: 5 },
+    { facturaId: 2, factura: "F2", fecha: "2026-11-02", cantidad: 6 },
+  ],
+}), HOY);
+const rep = repartirPorFactura(d);
+assert.deepStrictEqual(rep.map((x) => [x.pieza.factura, x.facturado, x.entregado, x.resta]), [
+  ["F2", 6, 6, 0],
+  ["F3", 3, 1, 2],
+]);
+// Una NC que se come la factura entera la deja fuera
+const e = armarLinea(base({
+  lineaId: 5, facturado: 4, despachado: 4,
+  piezas: [
+    { facturaId: 2, factura: "F2", fecha: "2026-11-02", cantidad: 4 },
+    { facturaId: 3, factura: "F3", fecha: "2026-11-10", cantidad: 3 },
+  ],
+}), HOY);
+assert.deepStrictEqual(repartirPorFactura(e).map((x) => x.pieza.factura), ["F2"]);
+// Sin piezas (líneas de antes), la línea entera es de su primera factura
+assert.deepStrictEqual(repartirPorFactura(a).map((x) => [x.pieza.factura, x.facturado, x.entregado, x.resta]), [["F1", 10, 4, 6]]);
+
+const facts = porFactura([a, d], HOY);
+assert.deepStrictEqual(facts.map((f) => f.factura), ["F1", "F3", "F2"]);
+const f1 = facts.find((f) => f.factura === "F1");
+assert.strictEqual(f1.resta, 6);
+assert.strictEqual(f1.entregado, 4);
+assert.strictEqual(f1.avance, 40);
+assert.strictEqual(f1.montoResta, 15);
+assert.strictEqual(f1.diasEsperando, 6);
+assert.strictEqual(f1.renglones[0].despachoAbierto, "VAL/OUT/1");
+const f2 = facts.find((f) => f.factura === "F2");
+assert.strictEqual(f2.resta, 0);
+assert.strictEqual(f2.avance, 100);
+assert.strictEqual(f2.diasEsperando, null);
+assert.strictEqual(f2.renglones[0].despachoAbierto, null);
+// Dos líneas de la misma factura se juntan en una fila
+const g = armarLinea(base({ lineaId: 6, productoId: 20, producto: "Prod B", facturado: 2, despachado: 0, pedido: "S-9" }), HOY);
+const juntas = porFactura([a, g], HOY);
+assert.strictEqual(juntas.length, 1);
+assert.strictEqual(juntas[0].productos, 2);
+assert.strictEqual(juntas[0].productosConResta, 2);
+assert.deepStrictEqual(juntas[0].pedidos, ["S-1", "S-9"]);
+assert.strictEqual(juntas[0].resta, 8);
 
 // Odoo simulado: una factura emitida, una NC emitida y un borrador del mismo renglón.
 // Otro renglón del pedido no debe heredar el despacho del primero.
@@ -119,6 +169,9 @@ async function checkOdoo() {
   assert.strictEqual(primero.despachoAbierto, "OUT-20");
   assert.strictEqual(primero.fechaPrevista, "2026-11-25");
   assert.strictEqual(segundo.despachoAbierto, null);
+  // La factura F1 trae 24 u. (2 docenas) del primero; la NC resta 4.
+  assert.deepStrictEqual(primero.piezas, [{ facturaId: 11, factura: "F1", fecha: "2026-11-20", cantidad: 24 }]);
+  assert.deepStrictEqual(repartirPorFactura(primero).map((x) => [x.facturado, x.entregado, x.resta]), [[20, 2, 18]]);
 }
 
 checkOdoo().then(() => console.log("check-mercancia-valencia: OK")).catch((error) => {

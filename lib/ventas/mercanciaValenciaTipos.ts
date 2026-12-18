@@ -29,6 +29,57 @@ export interface LineaMercancia {
   /** Despacho abierto en Valencia (nombre y fecha prevista), si hay. */
   despachoAbierto: string | null;
   fechaPrevista: string | null;
+  /**
+   * Cuánto de la línea trae cada factura (sin NC; en la unidad del pedido).
+   * Sin esto, la línea entera es de su primera factura.
+   */
+  piezas?: PiezaFactura[];
+}
+
+/** Lo que una factura trae de una línea del pedido. */
+export interface PiezaFactura {
+  facturaId: number;
+  factura: string;
+  /** YYYY-MM-DD */
+  fecha: string;
+  cantidad: number;
+}
+
+/** Un producto de una factura: lo facturado, lo que ya salió de Valencia y lo que falta. */
+export interface RenglonFactura {
+  lineaId: number;
+  pedido: string;
+  productoId: number;
+  codigo: string;
+  producto: string;
+  marca: string;
+  facturado: number;
+  entregado: number;
+  resta: number;
+  montoFacturado: number;
+  montoResta: number;
+  despachoAbierto: string | null;
+  fechaPrevista: string | null;
+}
+
+/** Una factura de Valencia a Caracas con lo entregado y lo que resta por entregar. */
+export interface FacturaMercancia {
+  facturaId: number;
+  factura: string;
+  fecha: string;
+  pedidos: string[];
+  facturado: number;
+  entregado: number;
+  resta: number;
+  montoFacturado: number;
+  montoResta: number;
+  /** % entregado de las unidades facturadas. */
+  avance: number;
+  /** Días desde la factura (solo si resta algo). */
+  diasEsperando: number | null;
+  productos: number;
+  productosConResta: number;
+  renglones: RenglonFactura[];
 }
 
 export interface ProductoMercancia {
@@ -136,4 +187,90 @@ export function porProducto(lineas: LineaMercancia[], hoy: string): ProductoMerc
       diasEsperando: p.desde ? diasEntre(p.desde, hoy) : null,
     }))
     .sort((a, b) => b.montoPendiente - a.montoPendiente);
+}
+
+/**
+ * Reparte una línea entre sus facturas. Odoo anota lo despachado por línea de
+ * pedido, no por factura: las NC restan de la factura más nueva y lo despachado
+ * se asigna a la más vieja primero (lo normal es una factura por pedido, y ahí
+ * sale exacto).
+ */
+export function repartirPorFactura(linea: LineaMercancia): { pieza: PiezaFactura; facturado: number; entregado: number; resta: number }[] {
+  const piezas: PiezaFactura[] = linea.piezas?.length
+    ? [...linea.piezas].sort((a, b) => a.fecha.localeCompare(b.fecha) || a.facturaId - b.facturaId)
+    : linea.fechaFactura
+      ? [{ facturaId: 0, factura: linea.facturas[0] ?? "", fecha: linea.fechaFactura, cantidad: linea.facturado }]
+      : [];
+  const netas = piezas.map((p) => Math.max(0, p.cantidad));
+  // Lo que sobra entre las piezas y lo facturado neto de la línea son NC: salen de la más nueva.
+  let devolver = Math.max(0, netas.reduce((s, n) => s + n, 0) - linea.facturado);
+  for (let i = netas.length - 1; i >= 0 && devolver > 1e-9; i--) {
+    const quita = Math.min(netas[i], devolver);
+    netas[i] -= quita;
+    devolver -= quita;
+  }
+  let porAsignar = linea.despachado;
+  return piezas
+    .map((pieza, i) => {
+      const facturado = r2(netas[i]);
+      const entregado = r2(Math.min(facturado, Math.max(0, porAsignar)));
+      porAsignar -= entregado;
+      return { pieza, facturado, entregado, resta: r2(facturado - entregado) };
+    })
+    .filter((x) => x.facturado > 0);
+}
+
+/** Las facturas de Valencia a Caracas, cada una con lo entregado y lo que resta por entregar. */
+export function porFactura(lineas: LineaMercancia[], hoy: string): FacturaMercancia[] {
+  const mapa = new Map<string, FacturaMercancia & { _pedidos: Set<string> }>();
+  for (const linea of lineas) {
+    for (const { pieza, facturado, entregado, resta } of repartirPorFactura(linea)) {
+      const clave = pieza.facturaId ? String(pieza.facturaId) : pieza.factura;
+      let f = mapa.get(clave);
+      if (!f) {
+        f = {
+          facturaId: pieza.facturaId, factura: pieza.factura, fecha: pieza.fecha, pedidos: [],
+          facturado: 0, entregado: 0, resta: 0, montoFacturado: 0, montoResta: 0, avance: 0,
+          diasEsperando: null, productos: 0, productosConResta: 0, renglones: [], _pedidos: new Set(),
+        };
+        mapa.set(clave, f);
+      }
+      f._pedidos.add(linea.pedido);
+      f.renglones.push({
+        lineaId: linea.lineaId, pedido: linea.pedido, productoId: linea.productoId,
+        codigo: linea.codigo, producto: linea.producto, marca: linea.marca,
+        facturado, entregado, resta,
+        montoFacturado: r2(facturado * linea.precio),
+        montoResta: r2(resta * linea.precio),
+        despachoAbierto: resta > 0 ? linea.despachoAbierto : null,
+        fechaPrevista: resta > 0 ? linea.fechaPrevista : null,
+      });
+    }
+  }
+  return [...mapa.values()]
+    .map(({ _pedidos, ...f }) => {
+      const t = f.renglones.reduce(
+        (s, r) => ({
+          facturado: s.facturado + r.facturado, entregado: s.entregado + r.entregado, resta: s.resta + r.resta,
+          montoFacturado: s.montoFacturado + r.montoFacturado, montoResta: s.montoResta + r.montoResta,
+        }),
+        { facturado: 0, entregado: 0, resta: 0, montoFacturado: 0, montoResta: 0 },
+      );
+      const resta = r2(t.resta);
+      return {
+        ...f,
+        pedidos: [..._pedidos].sort(),
+        facturado: r2(t.facturado),
+        entregado: r2(t.entregado),
+        resta,
+        montoFacturado: r2(t.montoFacturado),
+        montoResta: r2(t.montoResta),
+        avance: t.facturado > 0 ? Math.round((t.entregado / t.facturado) * 1000) / 10 : 0,
+        diasEsperando: resta > 0 ? diasEntre(f.fecha, hoy) : null,
+        productos: new Set(f.renglones.map((r) => r.productoId)).size,
+        productosConResta: new Set(f.renglones.filter((r) => r.resta > 0).map((r) => r.productoId)).size,
+        renglones: f.renglones.sort((a, b) => b.resta - a.resta || a.producto.localeCompare(b.producto)),
+      };
+    })
+    .sort((a, b) => b.fecha.localeCompare(a.fecha) || b.factura.localeCompare(a.factura));
 }
