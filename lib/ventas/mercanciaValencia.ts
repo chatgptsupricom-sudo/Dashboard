@@ -100,6 +100,7 @@ export async function lineasCaracas(hoy: string): Promise<LineaMercancia[]> {
 
   for (const linea of lineas) {
     const facturasLinea = new Map<number, FacturaOdoo>();
+    const porFactura = new Map<number, number>();
     let facturado = 0;
     for (const id of linea.invoice_lines) {
       const apunte = apuntePorId.get(id);
@@ -121,6 +122,7 @@ export async function lineasCaracas(hoy: string): Promise<LineaMercancia[]> {
       } else {
         facturado += cantidad;
         facturasLinea.set(factura.id, factura);
+        porFactura.set(factura.id, (porFactura.get(factura.id) ?? 0) + cantidad);
       }
     }
     if (facturado <= 0 || !facturasLinea.size) continue;
@@ -142,6 +144,12 @@ export async function lineasCaracas(hoy: string): Promise<LineaMercancia[]> {
       precio: linea.product_uom_qty ? linea.price_subtotal / linea.product_uom_qty : 0,
       despachoAbierto: null,
       fechaPrevista: null,
+      piezas: ordenadas.map((f) => ({
+        facturaId: f.id,
+        factura: f.name,
+        fecha: f.invoice_date,
+        cantidad: porFactura.get(f.id) ?? 0,
+      })),
     }, hoy));
   }
 
