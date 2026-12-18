@@ -136,6 +136,9 @@ const destinoDirecto = (m: MovimientoPeriodo) =>
 /** En que grupo cae cada movimiento: las tarjetas de la pestaña Conciliar filtran por esto. */
 type Grupo = "listos" | "revisar" | "registrar" | "sinOdoo" | "conciliados";
 function grupoDe(m: MovimientoPeriodo): Grupo {
+  // Odoo la marca conciliada pero su contrapartida quedo abierta (se paso a borrador o se cancelo lo que la cerraba):
+  // no cuenta como conciliada, se revisa y se vuelve a aprobar (dic-2026, Banesco 3049 de Caracas).
+  if (m.odoo?.desconciliada) return "revisar";
   if (yaConciliado(m)) return "conciliados";
   if (directo(m)) return "listos";
   if (m.pago || m.estado === "comision") return "revisar";
@@ -146,7 +149,7 @@ function grupoDe(m: MovimientoPeriodo): Grupo {
 }
 const GRUPOS: { clave: Grupo; titulo: string; tono: "verde" | "ambar" | "rojo" | "azul"; ayuda: string }[] = [
   { clave: "listos", titulo: "Listos para aprobar", tono: "verde", ayuda: "Coinciden fecha, referencia y monto, o son comisiones" },
-  { clave: "revisar", titulo: "Por revisar", tono: "ambar", ayuda: "Algo no coincide: confírmalo o elige otro" },
+  { clave: "revisar", titulo: "Por revisar", tono: "ambar", ayuda: "Algo no coincide, o se desconcilió en Odoo: confírmalo o elige otro" },
   { clave: "registrar", titulo: "Se registran aquí", tono: "azul", ayuda: "Intereses, comisiones devueltas y transferencias que el banco devolvió: apruébalos contra la cuenta propuesta" },
   { clave: "sinOdoo", titulo: "Faltan en Odoo", tono: "rojo", ayuda: "No hay nada en Odoo: hay que registrarlos allá" },
   { clave: "conciliados", titulo: "Conciliados", tono: "azul", ayuda: "Ya conciliados en Odoo" },
@@ -293,22 +296,28 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
       .catch(() => setError("No se pudieron leer las cuentas"));
   }, [sedeUsada, fija?.companyId]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const cargar = useCallback(async () => {
-    if (!cuenta || enResumen) return;
+  /** Vuelve a leer el periodo; devuelve lo leido (null si fallo o la respuesta llego tarde). */
+  const cargar = useCallback(async (): Promise<ConciliacionBanco | null> => {
+    if (!cuenta || enResumen) return null;
     const solicitud = ++solicitudPeriodo.current;
     // No borra el error: despues de aprobar se recarga, y el motivo por el que Odoo no lo acepto se perdia
     // (nov-2026, Victor aprobaba y «no pasaba nada»). Se borra al cambiar de cuenta o periodo (efecto de abajo).
     setCargando(true);
     try {
       const json = await (await fetch(`/api/administracion/bancos?cuenta=${cuenta}&desde=${periodo.desde}&hasta=${periodo.hasta}`)).json();
-      if (solicitud !== solicitudPeriodo.current) return;
-      if (json.success) setDatos(json);
-      else setError(json.error || "No se pudo cargar");
+      if (solicitud !== solicitudPeriodo.current) return null;
+      setCargando(false);
+      if (json.success) {
+        setDatos(json);
+        return json;
+      }
+      setError(json.error || "No se pudo cargar");
     } catch {
-      if (solicitud !== solicitudPeriodo.current) return;
+      if (solicitud !== solicitudPeriodo.current) return null;
       setError("No se pudo cargar");
     }
     setCargando(false);
+    return null;
   }, [cuenta, periodo.desde, periodo.hasta, enResumen]);
 
   useEffect(() => {
@@ -506,6 +515,43 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
     cargar();
   };
 
+  /**
+   * Una linea que Odoo marca conciliada pero con la contrapartida abierta (se paso a borrador o se cancelo
+   * lo que la cerraba): se deshace en Odoo (la linea se borra y lo que tenia cruzado vuelve a pendiente) y
+   * se abre enseguida el dialogo para aprobarla de nuevo contra lo que corresponda.
+   */
+  const rehacer = async (m: MovimientoPeriodo) => {
+    if (!m.odoo) return;
+    const motivo = prompt(
+      `¿Por qué se rehace el movimiento del ${dia(m.fecha)} por ${cifra(m.monto)}? (queda guardado)\n\n` +
+        `En Odoo se borra la línea ${m.odoo.asiento || "del banco"} y lo que tenía cruzado vuelve a pendiente. ` +
+        "Después se abre «Revisar y aprobar» para conciliarla bien. Si falta registrar algo en Odoo (un IGTF, un pago), regístralo antes: " +
+        "mientras no se apruebe, el movimiento queda fuera de Odoo.",
+    )?.trim();
+    if (!motivo) return;
+    if (motivo.length < 5) return setError("Escribe un motivo más claro para rehacerlo");
+    setError(null);
+    setConciliando(`r-${m.id}`);
+    const res = await fetch("/api/administracion/bancos", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(
+        m.odoo.dePanel ? { cuenta, revertir: m.odoo.stLineId, motivo } : { cuenta, deshacer: m.odoo.stLineId, diferencial: "reverso", motivo },
+      ),
+    });
+    const j = await res.json().catch(() => ({ error: `El servidor respondió ${res.status}` }));
+    setConciliando(null);
+    if (!j.success) {
+      setError(`${dia(m.fecha)} ${m.referencia || ""}: ${j.error || "no se pudo deshacer en Odoo"}`);
+      cargar();
+      return;
+    }
+    if (j.aviso) setError(`Deshecha, pero: ${j.aviso}`);
+    const nuevos = await cargar();
+    const otraVez = nuevos?.movimientos.find((x) => x.id === m.id);
+    if (otraVez && !otraVez.odoo) setAprobar(otraVez);
+  };
+
   /** Una salida que el banco devolvio y su devolucion: quedan conciliadas aqui y no se crea nada en Odoo. */
   const anular = async (m: MovimientoPeriodo) => {
     if (!m.pareja) return;
@@ -665,7 +711,7 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
         "No coincide": m.coincide ? queFalla(m.coincide) : "",
         "Cliente/proveedor": m.pago?.cliente || m.comprobante?.cliente || "",
         Comprobante: m.comprobante?.referencia || "",
-        "En Odoo": m.anulado ? "No va a Odoo (anulado entre sí)" : m.odoo ? (m.odoo.conciliada ? `Conciliado (${m.odoo.asiento}): ${m.odoo.detalle}` : `Pasado sin conciliar (${m.odoo.asiento})`) : m.pago?.conciliado ? "Conciliado" : "No",
+        "En Odoo": m.anulado ? "No va a Odoo (anulado entre sí)" : m.odoo ? (m.odoo.conciliada ? `Conciliado (${m.odoo.asiento}): ${m.odoo.detalle}` : m.odoo.desconciliada ? `Se desconcilió en Odoo (${m.odoo.asiento}): revertir y volver a aprobar` : `Pasado sin conciliar (${m.odoo.asiento})`) : m.pago?.conciliado ? "Conciliado" : "No",
       })),
     },
     {
@@ -1331,16 +1377,30 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
                                     rel="noreferrer"
                                     className={`text-xs inline-flex items-center gap-1 hover:underline ${m.odoo && !m.odoo.conciliada ? "text-amber-700" : "text-emerald-700"}`}
                                     title={
+                                      (m.odoo?.desconciliada ? "Alguien pasó a borrador el cobro/pago en Odoo y quedó sin conciliar: «Revertir» y volver a aprobar · " : "") +
                                       (m.odoo?.dePanel ? `Aprobado por ${m.odoo.por} el ${dia(m.odoo.el.slice(0, 10))}` : "Ya estaba en Odoo") +
                                       " · abrir en Odoo"
                                     }
                                   >
                                     <CheckCircle2 className="h-4 w-4" />
-                                    {m.odoo && !m.odoo.conciliada ? "En Odoo, falta conciliar allá" : "Conciliado"}
+                                    {m.odoo?.desconciliada ? "Se desconcilió en Odoo" : m.odoo && !m.odoo.conciliada ? "En Odoo, falta conciliar allá" : "Conciliado"}
                                     <ExternalLink className="h-3 w-3" />
                                   </a>
                                 ) : null}
-                                {m.odoo?.dePanel && abierto(m) && (
+                                {m.odoo?.desconciliada && abierto(m) && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    className="h-8 ml-1"
+                                    disabled={conciliando !== null}
+                                    onClick={() => rehacer(m)}
+                                    title="Deshacer en Odoo esta conciliación incompleta y aprobarla de nuevo contra lo correcto"
+                                  >
+                                    {conciliando === `r-${m.id}` ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <CheckCircle2 className="h-4 w-4 mr-1" />}
+                                    Revisar y aprobar
+                                  </Button>
+                                )}
+                                {m.odoo?.dePanel && !m.odoo.desconciliada && abierto(m) && (
                                   <Button
                                     size="sm"
                                     variant="ghost"

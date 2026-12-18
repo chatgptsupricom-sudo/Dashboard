@@ -290,6 +290,23 @@ async function pendientesDelDiario(cuenta: CuentaBanco): Promise<number[]> {
   return [...new Set((metodos || []).map((m) => (Array.isArray(m.payment_account_id) ? m.payment_account_id[0] : 0)).filter(Boolean))];
 }
 
+/**
+ * Lineas de extracto (del dominio dado) cuya contraparte en Recibos/Pagos Pendientes quedo abierta: alguien paso a
+ * borrador el cobro/pago en Odoo (para cambiarle la tasa o el cliente) y al confirmarlo otra vez no se reconcilio.
+ * Odoo la sigue marcando conciliada (`is_reconciled` se guarda y no se recalcula). Dic-2026: 40 lineas del panel asi.
+ */
+async function desconciliadasEnOdoo(cuenta: CuentaBanco, dominio: any[]): Promise<Set<number>> {
+  const pendientes = await pendientesDelDiario(cuenta);
+  if (!pendientes.length) return new Set();
+  const lineas = await callOdooRPCEstricto<any[]>(
+    "account.move.line",
+    "search_read",
+    [[...dominio, ["account_id", "in", pendientes], ["reconciled", "=", false], ["statement_line_id.is_reconciled", "=", true], ...SOLO_PUBLICADAS]],
+    { fields: ["statement_line_id"], context: { allowed_company_ids: [cuenta.sede] } },
+  );
+  return new Set((lineas || []).map((l) => (Array.isArray(l.statement_line_id) ? Number(l.statement_line_id[0]) : 0)).filter(Boolean));
+}
+
 async function diariosPorCuentaPendiente(cuenta: CuentaBanco) {
   const ctx = { allowed_company_ids: [cuenta.sede] };
   const bancos = await cuentasBancarias([cuenta.sede]);
@@ -2623,7 +2640,7 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
   const conciliadoEnOdoo = new Map<
     string,
     /** dePanel = la creo el panel (se puede revertir desde aqui); false = ya estaba en Odoo (creada a mano o importada). */
-    { stLineId: number; asientoId: number; asiento: string; detalle: string; conciliada: boolean; por: string; el: string; dePanel: boolean }
+    { stLineId: number; asientoId: number; asiento: string; detalle: string; conciliada: boolean; por: string; el: string; dePanel: boolean; desconciliada?: boolean }
   >(
     filasConc
       .filter((r: any) => vivas.has(Number(r.st_line_id)))
@@ -2737,6 +2754,13 @@ export async function conciliacionPeriodo(cuenta: CuentaBanco, inicio: string, f
         // Una del panel se puede revertir desde aqui (deshacerLineaVieja con dePanel).
         dePanel: String(l.unique_import_id || "").startsWith("panel-"),
       });
+    }
+  }
+  const idsConciliadas = [...conciliadoEnOdoo.values()].filter((l) => l.conciliada).map((l) => l.stLineId);
+  if (idsConciliadas.length) {
+    const rotas = await desconciliadasEnOdoo(cuenta, [["statement_line_id", "in", idsConciliadas]]);
+    for (const linea of conciliadoEnOdoo.values()) {
+      if (rotas.has(linea.stLineId)) Object.assign(linea, { conciliada: false, desconciliada: true });
     }
   }
   const yaConciliados = new Set([...conciliadoEnOdoo].filter(([, linea]) => linea.conciliada).map(([id]) => id));
@@ -2988,7 +3012,7 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
   } : null);
 
   const ctx = { allowed_company_ids: [cuenta.sede] };
-  const [libros, sinConciliar] = await Promise.all([
+  const [libros, sinConciliar, rotas] = await Promise.all([
     saldoLibros(cuenta, fin),
     callOdooRPCEstricto<number>(
       "account.bank.statement.line",
@@ -2996,6 +3020,8 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
       [[["journal_id", "=", cuenta.id], ["date", ">=", inicio], ["date", "<=", fin], ["is_reconciled", "=", false], ...SOLO_PUBLICADAS]],
       { context: ctx },
     ),
+    // Las que Odoo marca conciliadas pero su cobro/pago se desconcilio alla (`desconciliadasEnOdoo`) tampoco dejan cerrar.
+    desconciliadasEnOdoo(cuenta, [["statement_line_id.journal_id", "=", cuenta.id], ["date", ">=", inicio], ["date", "<=", fin]]),
   ]);
   const cierres = historial.rows.map((r: any) => ({
     sinMovimientos: !!r.sin_movimientos,
@@ -3023,7 +3049,7 @@ export async function cuadreMes(cuenta: CuentaBanco, mes: string) {
     anterior,
     saldoLibros: libros,
     diasSinEstado: dias.filter((d) => !cubierto(d)),
-    lineasSinConciliar: Number(sinConciliar) || 0,
+    lineasSinConciliar: (Number(sinConciliar) || 0) + rotas.size,
     cierre: cierres.find((c: { reabiertoEl: string | null }) => !c.reabiertoEl) ?? null,
     historial: cierres,
     deshechos: deshechos.rows.map((r: any) => ({
