@@ -4,6 +4,7 @@ import { motion } from "framer-motion";
 import { Boxes, Package, PackageX, Search, Download, X, Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { DescargarCatalogoPdf } from "@/components/catalogo/DescargarCatalogoPdf";
 
 const SEDES = [
   { id: "9", label: "Valencia" },
@@ -172,6 +173,14 @@ export default function AdminLeadsCatalogoPage() {
             {exportando ? <Loader2 size={16} className="animate-spin" /> : <Download size={16} />}
             {exportando ? "Exportando..." : "Exportar"}
           </button>
+
+          {/* El catálogo con fotos para el cliente (lib/catalogo): con «Todas las sedes», el de Valencia. */}
+          <DescargarCatalogoPdf
+            categoria={categoria}
+            seleccionados={[]}
+            sede={sede === "10" ? "10" : "9"}
+            deshabilitado={cargando}
+          />
         </div>
       </div>
 

@@ -4,6 +4,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { BookOpen, Loader2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
+const NOMBRE_SEDE: Record<string, string> = { "9": "Valencia", "10": "Caracas" };
+
 /**
  * «Catálogo PDF» de la pantalla Catálogo: el catálogo con fotos para mandarle al cliente
  * (`GET /api/vendedores/catalogo/pdf`, lib/catalogo/catalogoPdf.ts). Toma la categoría y los productos marcados
@@ -13,12 +15,15 @@ export function DescargarCatalogoPdf({
   categoria,
   seleccionados,
   deshabilitado,
+  sede,
 }: {
   /** La categoría elegida en la pantalla ("todas" = todas). */
   categoria: string;
   /** Productos marcados en la pantalla: si hay, el PDF es solo de esos. */
   seleccionados: number[];
   deshabilitado?: boolean;
+  /** Sede del PDF ("9" o "10") para quien la elige en pantalla (Catálogo de AdminLeads); sin ella, la de su usuario. */
+  sede?: string;
 }) {
   const [abierto, setAbierto] = useState(false);
   const [marcas, setMarcas] = useState<string[]>([]);
@@ -35,16 +40,23 @@ export function DescargarCatalogoPdf({
     if (abierto) setCat(categoria !== "todas" ? categoria.split("/").pop()!.trim() : "");
   }, [abierto, categoria]);
 
+  // Otra sede, otras marcas y categorías.
+  useEffect(() => {
+    setMarcas([]);
+    setCategorias([]);
+    setMarca("");
+  }, [sede]);
+
   useEffect(() => {
     if (!abierto || marcas.length) return;
-    fetch("/api/vendedores/catalogo/pdf?filtros=1")
+    fetch(`/api/vendedores/catalogo/pdf?filtros=1${sede ? `&sede=${sede}` : ""}`)
       .then((r) => r.json())
       .then((j) => {
         setMarcas(Array.isArray(j?.marcas) ? j.marcas : []);
         setCategorias(Array.isArray(j?.categorias) ? j.categorias : []);
       })
       .catch(() => {});
-  }, [abierto, marcas.length]);
+  }, [abierto, marcas.length, sede]);
 
   const porSeleccion = seleccionados.length > 0;
   const alcance = porSeleccion
@@ -60,6 +72,7 @@ export function DescargarCatalogoPdf({
     setError(null);
     try {
       const params = new URLSearchParams({ precios: precios ? "1" : "0", cantidades: cantidades ? "1" : "0" });
+      if (sede) params.set("sede", sede);
       if (porSeleccion) params.set("ids", seleccionados.join(","));
       else {
         if (cat) params.set("categoria", cat);
@@ -101,8 +114,8 @@ export function DescargarCatalogoPdf({
         <DialogContent className="sm:max-w-md">
           <DialogTitle>Catálogo en PDF para el cliente</DialogTitle>
           <DialogDescription>
-            Con fotos, código y precio de la lista de tu sede. Solo sale lo disponible en el almacén principal: nada de
-            RMA, uso interno, exhibición ni mal estado.
+            Con fotos, código y precio de la lista {sede ? `de ${NOMBRE_SEDE[sede] ?? "la sede"}` : "de tu sede"}. Solo
+            sale lo disponible en el almacén principal: nada de RMA, uso interno, exhibición ni mal estado.
           </DialogDescription>
 
           <div className="space-y-4 pt-2 text-sm">
