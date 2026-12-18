@@ -665,7 +665,7 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
         "No coincide": m.coincide ? queFalla(m.coincide) : "",
         "Cliente/proveedor": m.pago?.cliente || m.comprobante?.cliente || "",
         Comprobante: m.comprobante?.referencia || "",
-        "En Odoo": m.anulado ? "No va a Odoo (anulado entre sí)" : m.odoo ? (m.odoo.conciliada ? `Conciliado (${m.odoo.asiento}): ${m.odoo.detalle}` : `Pasado sin conciliar (${m.odoo.asiento})`) : m.pago?.conciliado ? "Conciliado" : "No",
+        "En Odoo": m.anulado ? "No va a Odoo (anulado entre sí)" : m.odoo ? (m.odoo.conciliada ? `Conciliado (${m.odoo.asiento}): ${m.odoo.detalle}` : m.odoo.desconciliada ? `Se desconcilió en Odoo (${m.odoo.asiento}): revertir y volver a aprobar` : `Pasado sin conciliar (${m.odoo.asiento})`) : m.pago?.conciliado ? "Conciliado" : "No",
       })),
     },
     {
@@ -1331,12 +1331,13 @@ export default function ConciliacionBancaria({ modo = "admin" }: { modo?: "admin
                                     rel="noreferrer"
                                     className={`text-xs inline-flex items-center gap-1 hover:underline ${m.odoo && !m.odoo.conciliada ? "text-amber-700" : "text-emerald-700"}`}
                                     title={
+                                      (m.odoo?.desconciliada ? "Alguien pasó a borrador el cobro/pago en Odoo y quedó sin conciliar: «Revertir» y volver a aprobar · " : "") +
                                       (m.odoo?.dePanel ? `Aprobado por ${m.odoo.por} el ${dia(m.odoo.el.slice(0, 10))}` : "Ya estaba en Odoo") +
                                       " · abrir en Odoo"
                                     }
                                   >
                                     <CheckCircle2 className="h-4 w-4" />
-                                    {m.odoo && !m.odoo.conciliada ? "En Odoo, falta conciliar allá" : "Conciliado"}
+                                    {m.odoo?.desconciliada ? "Se desconcilió en Odoo" : m.odoo && !m.odoo.conciliada ? "En Odoo, falta conciliar allá" : "Conciliado"}
                                     <ExternalLink className="h-3 w-3" />
                                   </a>
                                 ) : null}
