@@ -1,6 +1,7 @@
 import { query } from "@/lib/db";
 import {
   almacenSede,
+  cachear,
   catalogo,
   costos,
   hoyCaracas,
@@ -8,6 +9,7 @@ import {
   transito,
   unidadesVendidas,
 } from "@/lib/compras/datosOdoo";
+import { rangosDeMeses, ultimosMeses } from "@/lib/compras/ventasMensuales";
 
 /**
  * Datos de entrada de la sugerencia de compra (lo que en el Excel del
@@ -167,4 +169,28 @@ export async function leerSugeridos(
     };
   });
   return { data, warning: cached.warning };
+}
+
+/**
+ * Unidades vendidas de cada producto en cada uno de los últimos 12 meses de
+ * la sede (el mes en curso, hasta hoy), del más viejo al más nuevo, con las
+ * reglas de `unidadesVendidas` (ticket #22: el movimiento de la venta por
+ * SKU). Solo lo pide la pantalla de Sugeridos: las otras que usan
+ * `leerSugeridos` no lo necesitan. Cada mes queda 10 min en memoria.
+ */
+export function ventasMensualesSede(sedeId: number): Promise<{ meses: string[]; porProducto: Map<number, number[]> }> {
+  const hoy = hoyCaracas();
+  return cachear(`sugeridos_ventas_mes|${sedeId}|${hoy}`, async () => {
+    const rangos = rangosDeMeses(ultimosMeses(hoy), hoy);
+    const porMes = await Promise.all(rangos.map((r) => unidadesVendidas(sedeId, r.desde, r.hasta)));
+    const porProducto = new Map<number, number[]>();
+    porMes.forEach((mapa, i) => {
+      for (const [id, u] of mapa) {
+        let fila = porProducto.get(id);
+        if (!fila) porProducto.set(id, (fila = rangos.map(() => 0)));
+        fila[i] = Math.round(u);
+      }
+    });
+    return { meses: rangos.map((r) => r.mes), porProducto };
+  });
 }

@@ -1,5 +1,5 @@
 import { MAIN_WAREHOUSE_BY_COMPANY } from "@/lib/compras/constants";
-import { leerSugeridos } from "@/lib/compras/sugeridosDatos";
+import { leerSugeridos, ventasMensualesSede } from "@/lib/compras/sugeridosDatos";
 import { jwtVerify } from "jose";
 import { NextRequest, NextResponse } from "next/server";
 import { jwtSecretBytes } from "@/lib/secretos";
@@ -12,6 +12,9 @@ const JWT_SECRET = jwtSecretBytes();
  * Devuelve los datos de entrada de la hoja de analisis del comprador, uno por
  * producto vendido en el ultimo ano en la sede: fisico, reservado, transito,
  * ventas 45d/365d, MOQ, costo, y el ETA y la compra manual que cargo Compras.
+ * Ademas `meses` y, por producto, `ventasMes`: las unidades de cada uno de
+ * los ultimos 12 meses (ticket #22). Si esas no se pueden leer, la pantalla
+ * sale igual, sin el movimiento por mes.
  * El calculo (lib/compras/sugeridos.ts) lo hace la pantalla, para que al
  * cambiar un ETA o una compra manual se recalcule al instante.
  */
@@ -32,8 +35,16 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Sede invalida" }, { status: 400 });
     }
 
-    const { data, warning } = await leerSugeridos(sedeId);
-    return NextResponse.json({ success: true, sede: sedeId, data, warning });
+    const [{ data, warning }, mensual] = await Promise.all([
+      leerSugeridos(sedeId),
+      ventasMensualesSede(sedeId).catch((e: any) => {
+        console.error("[Sugeridos] no se pudieron leer las ventas por mes:", e?.message);
+        return null;
+      }),
+    ]);
+    const vacio = mensual ? mensual.meses.map(() => 0) : [];
+    const filas = data.map((f) => ({ ...f, ventasMes: mensual?.porProducto.get(f.id) ?? vacio }));
+    return NextResponse.json({ success: true, sede: sedeId, data: filas, meses: mensual?.meses ?? [], warning });
   } catch (error: any) {
     console.error("❌ Error en API Sugeridos:", error.message);
     return NextResponse.json({ error: "Error interno" }, { status: 500 });
