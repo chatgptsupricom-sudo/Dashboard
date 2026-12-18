@@ -41,8 +41,6 @@
 # RUN adduser --system --uid 1001 nextjs
 
 # COPY --from=builder /app/public ./public
-# Archivos que se sirven solo con sesión (p. ej. el video de inducción del inventario físico).
-COPY --from=builder /app/privado ./privado
 # COPY --from=builder /app/.next ./.next
 # COPY --from=builder /app/node_modules ./node_modules
 # COPY --from=builder /app/package.json ./package.json
@@ -129,6 +127,8 @@ COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/package.json ./package.json
 # ¡IMPORTANTE! Copia el server.js a la imagen final
 COPY --from=builder /app/server.js ./server.js
+# Archivos que se sirven solo con sesión (p. ej. el video de inducción del inventario físico).
+COPY --from=builder /app/privado ./privado
 
 # Crear directorios de uploads con permisos para nextjs
 RUN mkdir -p /app/uploads/custom-views /app/public/uploads/banco-imagenes && chown -R nextjs:nodejs /app/uploads /app/public/uploads
