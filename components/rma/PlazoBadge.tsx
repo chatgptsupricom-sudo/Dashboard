@@ -34,6 +34,7 @@ export function usePlazoTexto() {
   const t = useTranslations("rma");
   return (p: Plazo): string => {
     if (p.porLlegar) return t("plazo_esperando", { dias: p.porLlegar.dias });
+    if (p.listo) return t("plazo_listo", { dia: p.listo.dia });
     if (p.esperaCliente && p.esperaCliente.nivel === p.nivel) {
       return t("plazo_espera_cliente", { dias: p.esperaCliente.dias, limite: PLAZOS.respuesta.limite });
     }

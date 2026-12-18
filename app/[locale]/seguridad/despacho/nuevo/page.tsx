@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
+import { salePorDespacho, seQuedaEnAlmacen } from "@/lib/rma/salida";
 import { ArrowLeft, Loader2, MapPin, Package, Send, Store, Truck, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { GarantiaBadge } from "@/components/seguridad/GarantiaIngreso";
@@ -67,7 +68,6 @@ type Detalle = {
 
 type Firma = { nombre: string; data: string | null };
 
-const TERMINADOS = ["reparado", "nota_credito", "no_procesado"];
 const ESTADO: Record<string, { texto: string; clase: string }> = {
   reparado: { texto: "Reparado", clase: "bg-emerald-100 text-emerald-700 border-emerald-200" },
   nota_credito: { texto: "Nota de crédito", clase: "bg-violet-100 text-violet-700 border-violet-200" },
@@ -171,7 +171,7 @@ export default function NuevoDespachoPage() {
       if (d.productos.length > 1) {
         setSalen(
           d.productos
-            .filter((x) => x.recibido && !x.despachado_at && x.rma_item_id && TERMINADOS.includes(x.status || ""))
+            .filter((x) => x.recibido && !x.despachado_at && x.rma_item_id && salePorDespacho(x.status))
             .map((x) => x.rma_item_id as number),
         );
       }
@@ -427,15 +427,17 @@ export default function NuevoDespachoPage() {
                 </div>
                 {detalle.productos.map((x, idx) => {
                   const id = x.rma_item_id;
-                  const terminado = TERMINADOS.includes(x.status || "");
+                  const terminado = salePorDespacho(x.status);
                   const puede = !!id && x.recibido && !x.despachado_at && terminado;
                   const motivo = !x.recibido
                     ? t("productos_envio.no_llego_etiqueta")
                     : x.despachado_at
                       ? t("productos_envio.ya_salio")
-                      : !terminado
-                        ? tf("producto_en_taller")
-                        : null;
+                      : seQuedaEnAlmacen(x.status)
+                        ? tf("producto_nota_credito")
+                        : !terminado
+                          ? tf("producto_en_taller")
+                          : null;
                   return (
                     <label
                       key={`${id}-${idx}`}
