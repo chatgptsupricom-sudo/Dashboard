@@ -12,7 +12,13 @@ import {
   puedeComo,
   requireRecepcion,
 } from "@/lib/recepcion/servidor";
-import { ErrorRecepcion, guardarOcElegida, packingListRepetido, validarOcYSkus } from "@/lib/recepcion/odoo";
+import {
+  ErrorRecepcion,
+  guardarOcElegida,
+  packingListRepetido,
+  revisarCargaCortada,
+  validarOcYSkus,
+} from "@/lib/recepcion/odoo";
 import { guardarReparto } from "@/lib/recepcion/conteo";
 import { puedeRepartirse } from "@/lib/recepcion/repartoSedes";
 import {
@@ -98,6 +104,8 @@ export async function GET(
   try {
     const r = await obtener(request, params);
     if (r.error) return r.error;
+    // Una carga en Odoo que se corto pasa a error: asi sale el boton de reintentar.
+    await revisarCargaCortada(r.datos!.recepcion);
     return NextResponse.json({ success: true, ...r.datos });
   } catch (e: any) {
     console.error("Error leyendo recepcion:", e);
