@@ -123,6 +123,10 @@ export async function chequeoPrevio(j: Jornada): Promise<ResultadoChequeo> {
   const p = (id: number) => etiquetaProducto(productos.get(id), id);
 
   // Mercancía fuera de Existencia (la Entrada): tiene que quedar vacía.
+  // En Panamá (dic-2026) solo avisa: cortan con mercancía en la Entrada. La
+  // foto lee la Entrada también (está en `raices`) y suma por producto, así
+  // que lo que está ahí se compara con lo que se cuente.
+  const entradaSoloAvisa = j.company_id === 7;
   const fuera = quants.filter((q) => q.location_id !== sede.existencia && q.cantidad > 0);
   if (fuera.length) {
     const porProducto = new Map<string, number>();
@@ -133,9 +137,10 @@ export async function chequeoPrevio(j: Jornada): Promise<ResultadoChequeo> {
     items.push({
       id: "entrada",
       titulo: "Mercancía en la Entrada",
-      nivel: odoo("bloquea"),
-      detalle:
-        "Hay mercancía en Odoo en la Entrada (sin pasar a Existencia). Antes del corte, pásala a Existencia en Odoo (o devuélvela si no está): así la foto y el galpón dicen lo mismo.",
+      nivel: entradaSoloAvisa ? "aviso" : odoo("bloquea"),
+      detalle: entradaSoloAvisa
+        ? "Hay mercancía en Odoo en la Entrada (sin pasar a Existencia). Deja cortar: la foto la incluye y se compara con lo que se cuente, así que cuéntala donde esté. Lo que Odoo tiene en la Entrada y no está en el galpón saldrá como faltante."
+        : "Hay mercancía en Odoo en la Entrada (sin pasar a Existencia). Antes del corte, pásala a Existencia en Odoo (o devuélvela si no está): así la foto y el galpón dicen lo mismo.",
       lista: lista([...porProducto].map(([k, v]) => `${k}: ${fmt(v)}`)),
     });
   } else {
