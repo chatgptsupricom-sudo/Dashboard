@@ -7,9 +7,12 @@ import { Input } from "@/components/ui/input";
 import type { FilaPorLlegar, OrigenLlegada, VentaProducto } from "@/lib/inteligencia-negocio/porLlegar";
 import { Loader2, Receipt, Search, Sparkles, Truck } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { ROL_BI } from "@/lib/auth/inteligenciaNegocio";
+import { useAuthStore } from "@/lib/stores/auth.store";
 import { CalendarioLlegadas } from "./CalendarioLlegadas";
 import type { Columna } from "./reportes/comunes";
 import { NOMBRE_SEDE_ID, TablaReporte } from "./reportes/comunes";
+import { TiemposEntrega } from "./TiemposEntrega";
 
 type Datos = { success: true; data: { empresa: string; filas: FilaPorLlegar[]; avisos: string[] } };
 
@@ -53,7 +56,10 @@ export function PorLlegar() {
   const { datos, cargando, error } = useDatosAdmin<Datos>("/api/inteligencia-negocio/por-llegar", empresa, "");
   const filas = useMemo(() => (datos?.data.filas ?? []).map(aFila), [datos]);
   const [detalle, setDetalle] = useState<Fila | null>(null);
-  const [vista, setVista] = useState<"calendario" | "lista">("calendario");
+  const [vista, setVista] = useState<"calendario" | "lista" | "tiempos">("calendario");
+  // «Tiempos de entrega» es solo del rol Inteligencia de Negocio (a pedido, dic-2026).
+  const rol = useAuthStore((s) => s.user?.role);
+  const esBI = String(rol ?? "").toLowerCase().trim() === ROL_BI;
   const [busqueda, setBusqueda] = useState("");
   const [soloNuevos, setSoloNuevos] = useState(false);
   const hoy = new Date(Date.now() - 4 * 3_600_000).toISOString().slice(0, 10);
@@ -147,7 +153,7 @@ export function PorLlegar() {
             <Aviso key={a}>{a}: la lista de Valencia puede estar incompleta.</Aviso>
           ))}
 
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {vista !== "tiempos" && <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
             <Tarjeta titulo="Productos por llegar" valor={resumen.productos.toLocaleString("en-US")} tono="azul" />
             <Tarjeta titulo="Unidades por llegar" valor={resumen.unidades.toLocaleString("en-US")} />
             <Tarjeta
@@ -162,18 +168,21 @@ export function PorLlegar() {
               detalle="Fecha prevista anterior a hoy"
               tono={resumen.atrasados > 0 ? "ambar" : "neutro"}
             />
-          </div>
+          </div>}
 
           <Pestanas
             opciones={[
               { value: "calendario", label: "Calendario" },
               { value: "lista", label: "Lista", contador: filas.length },
+              ...(esBI ? [{ value: "tiempos" as const, label: "Tiempos de entrega" }] : []),
             ]}
             valor={vista}
             onChange={setVista}
           />
 
-          {vista === "calendario" ? (
+          {vista === "tiempos" && esBI ? (
+            <TiemposEntrega empresa={empresa} />
+          ) : vista === "calendario" ? (
             <div className="space-y-3">
               <div className="flex flex-col sm:flex-row gap-2">
                 <div className="relative flex-1">
@@ -219,12 +228,12 @@ export function PorLlegar() {
             />
           )}
 
-          <Aviso tono="azul">
+          {vista !== "tiempos" && <Aviso tono="azul">
             Por llegar: lo pendiente de recibir de las órdenes de compra de Odoo en el almacén principal de cada sede y, en
             Valencia, los packing list que Compras cargó y todavía no se cerraron (con su fecha estimada). Si un producto está
             en una orden y en un packing list se cuenta una vez. «¿Se ha vendido?» mira las facturas de la sede en Odoo y, antes
             de abril 2026, en Smartbit; sin servicios ni ventas entre empresas del grupo.
-          </Aviso>
+          </Aviso>}
         </>
       )}
 
