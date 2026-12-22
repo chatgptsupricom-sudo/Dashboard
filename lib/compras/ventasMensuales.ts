@@ -4,9 +4,10 @@
  * cada uno de los últimos 12 meses (el mes en curso, hasta hoy, y los 11
  * anteriores), su acumulado y si viene subiendo o bajando.
  *
- * Puro: lo usan la API y la pantalla. Las unidades salen de
- * `unidadesVendidas` de lib/compras/datosOdoo.ts (Odoo desde el corte,
- * Smartbit antes; sin intercompañía; las notas de crédito restan).
+ * Puro: lo usan la API y la pantalla. Las unidades las lee
+ * `ventasMensualesSede` de lib/compras/sugeridosDatos.ts: desde el corte, lo
+ * mismo que el «Análisis de ventas» de Odoo (pedidos confirmados por la fecha
+ * del pedido, con las ventas a otras sedes); antes, lo facturado en Smartbit.
  */
 
 export const MESES_VENTAS = 12;
