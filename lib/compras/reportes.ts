@@ -248,12 +248,14 @@ export interface CategoriaRotacion {
  */
 export function rotacionPorCategoria(sedeId: number): Promise<{ categorias: CategoriaRotacion[]; productos: ProductoRotacion[] }> {
   const hoy = hoyCaracas();
-  return cachear(`rotcat|${sedeId}|${hoy}`, async () => {
+  // Ventas con las otras sedes adentro, como Sugeridos (de ahí sale la ABC).
+  const conIC = { conIntercompania: true };
+  return cachear(`rotcat_v2|${sedeId}|${hoy}`, async () => {
     const [productos, almacen, v45, v365, ultima, costo] = await Promise.all([
       almacenables(),
       almacenSede(sedeId),
-      unidadesVendidas(sedeId, sumarDias(hoy, -44), hoy),
-      unidadesVendidas(sedeId, sumarDias(hoy, -364), hoy),
+      unidadesVendidas(sedeId, sumarDias(hoy, -44), hoy, conIC),
+      unidadesVendidas(sedeId, sumarDias(hoy, -364), hoy, conIC),
       ultimaVenta(sedeId),
       costos(sedeId),
     ]);

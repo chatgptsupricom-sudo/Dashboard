@@ -49,8 +49,12 @@ interface FilaSugerido {
   transito: number;
   ventas45d: number;
   ventas365d: number;
+  /** De `ventas365d`, lo vendido a otras sedes o empresas del grupo. */
+  ventas365dSedes?: number;
   /** Unidades de cada uno de los últimos 12 meses (`meses`), el último en curso. */
   ventasMes?: number[];
+  /** De `ventasMes`, lo vendido a otras sedes. */
+  ventasMesSedes?: number[];
   moq: number;
   costo: number;
   eta: number | null;
@@ -67,6 +71,10 @@ const POR_PAGINA = 25;
 
 const TIPS: Record<string, string> = {
   ABC: "Por valor vendido en el año (ventas 365d × costo): A ≥ $15.000, B ≥ $5.000, C el resto.",
+  "V. 45d":
+    "Unidades facturadas en los últimos 45 días menos notas de crédito, incluidas las ventas a otras sedes (Valencia → Caracas): es mercancía que sale del almacén y hay que reponerla.",
+  "V. 365d":
+    "Unidades facturadas en los últimos 365 días menos notas de crédito, incluidas las ventas a otras sedes. Debajo, cuántas fueron a otras sedes. Antes de abril 2026, lo de Smartbit.",
   Físico: "Unidades en el almacén principal de la sede, incluida la zona de Entrada (recibido que falta ubicar).",
   Res: "Unidades reservadas para pedidos.",
   Tráns: "Unidades de órdenes de compra confirmadas cuya recepción todavía no se validó en Odoo.",
@@ -86,7 +94,7 @@ const TIPS: Record<string, string> = {
     "Compra manual/puntual: reemplaza a la recomendada. 0 = bloquear la compra. Se borra sola al crear la orden de compra (el 0 queda).",
   Comprar: "Lo que se va a pedir: la compra manual si hay, si no la recomendada.",
   "12 meses":
-    "Unidades vendidas en cada uno de los últimos 12 meses (la barra clara es el mes en curso). Tócala para ver el detalle mes a mes con el acumulado y la tendencia.",
+    "Unidades vendidas en cada uno de los últimos 12 meses, como el «Análisis de ventas» de Odoo: cantidad de los pedidos confirmados por la fecha del pedido, incluidas las ventas a otras sedes (la barra clara es el mes en curso). Tócala para ver el detalle mes a mes con el acumulado y la tendencia.",
   Valor: "Comprar × costo unitario.",
 };
 
@@ -345,6 +353,7 @@ export default function SugeridosPage() {
       "Stock Disponible": f.calc.stockDisponible,
       "Ventas 45d": f.ventas45d,
       "Ventas 365d": f.ventas365d,
+      "Ventas 365d a otras sedes": f.ventas365dSedes ?? 0,
       ...ventasPorMesExcel(f),
       "Demanda Diaria": Number(f.calc.demandaDiaria.toFixed(4)),
       "Clasificacion ABC": f.calc.abc,
@@ -569,8 +578,11 @@ export default function SugeridosPage() {
                       <ColumnHeader label={h} tooltip={TIPS[h]} className="justify-center" />
                     </TableHead>
                   ))}
-                  <TableHead className={th}>V. 45d</TableHead>
-                  <TableHead className={th}>V. 365d</TableHead>
+                  {["V. 45d", "V. 365d"].map((h) => (
+                    <TableHead key={h} className={th}>
+                      <ColumnHeader label={h} tooltip={TIPS[h]} className="justify-center" />
+                    </TableHead>
+                  ))}
                   <TableHead className={th}>
                     <ColumnHeader label="12 meses" tooltip={TIPS["12 meses"]} className="justify-center" />
                   </TableHead>
@@ -629,7 +641,14 @@ export default function SugeridosPage() {
                           {fmt(c.stockDisponible)}
                         </TableCell>
                         <TableCell className={num}>{fmt(f.ventas45d)}</TableCell>
-                        <TableCell className={num}>{fmt(f.ventas365d)}</TableCell>
+                        <TableCell className={num}>
+                          {fmt(f.ventas365d)}
+                          {!!f.ventas365dSedes && (
+                            <div className="text-[10px] text-gray-400" title="Vendidas a otras sedes en los últimos 365 días">
+                              {fmt(f.ventas365dSedes)} a sedes
+                            </div>
+                          )}
+                        </TableCell>
                         <TableCell className="px-2">
                           <div className="flex justify-center">
                             <BarrasVentasMes
@@ -767,6 +786,7 @@ export default function SugeridosPage() {
           codigo={detalleVentas.codigo}
           nombre={detalleVentas.name}
           ventas={detalleVentas.ventasMes ?? []}
+          otrasSedes={detalleVentas.ventasMesSedes ?? []}
           meses={meses}
           ventas365d={detalleVentas.ventas365d}
         />

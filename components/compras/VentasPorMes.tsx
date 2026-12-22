@@ -8,7 +8,10 @@ import { useMemo } from "react";
 /**
  * Movimiento de la venta de un SKU en los últimos 12 meses (ticket #22):
  * barritas en la tabla de Sugeridos y, al tocarlas, el detalle mes a mes con
- * el acumulado. El último mes es el en curso (hasta hoy).
+ * el acumulado. El último mes es el en curso (hasta hoy). Los números son los
+ * del «Análisis de ventas» de Odoo (pedidos confirmados por la fecha del
+ * pedido, con las ventas a otras sedes), para que Compras los compare tal
+ * cual; lo que fue a otras sedes sale aparte.
  */
 
 const fmt = (n: number, dec = 0) =>
@@ -51,6 +54,7 @@ export function DetalleVentasMes({
   codigo,
   nombre,
   ventas,
+  otrasSedes,
   meses,
   ventas365d,
 }: {
@@ -59,12 +63,16 @@ export function DetalleVentasMes({
   codigo: string;
   nombre: string;
   ventas: number[];
+  /** De `ventas`, lo vendido a otras sedes. */
+  otrasSedes: number[];
   meses: string[];
   ventas365d: number;
 }) {
   const r = useMemo(() => resumirVentasMes(ventas), [ventas]);
   const max = Math.max(1, ...ventas);
   const ultimo = meses.length - 1;
+  const conSedes = otrasSedes.some((v) => v !== 0);
+  const totalSedes = otrasSedes.reduce((a, b) => a + b, 0);
 
   return (
     <Dialog open={abierto} onOpenChange={(o) => !o && onCerrar()}>
@@ -103,6 +111,7 @@ export function DetalleVentasMes({
               <tr>
                 <th className="px-3 py-2 text-left">Mes</th>
                 <th className="px-3 py-2 text-right">Unidades</th>
+                {conSedes && <th className="px-3 py-2 text-right">A otras sedes</th>}
                 <th className="w-[40%] px-3 py-2" />
                 <th className="px-3 py-2 text-right">Acumulado</th>
               </tr>
@@ -120,6 +129,11 @@ export function DetalleVentasMes({
                     <td className={`px-3 py-1.5 text-right tabular-nums ${ventas[i] < 0 ? "text-red-600" : ""}`}>
                       {fmt(ventas[i])}
                     </td>
+                    {conSedes && (
+                      <td className="px-3 py-1.5 text-right tabular-nums text-gray-500">
+                        {otrasSedes[i] ? fmt(otrasSedes[i]) : "—"}
+                      </td>
+                    )}
                     <td className="px-3 py-1.5">
                       <div className="h-2 rounded-full bg-slate-100">
                         <div
@@ -136,9 +150,11 @@ export function DetalleVentasMes({
         </div>
 
         <p className="text-xs text-gray-500">
-          Unidades netas facturadas en la sede (las notas de crédito restan; sin empresas del grupo; antes de abril 2026,
-          Smartbit). Total de los {meses.length} meses: <b>{fmt(r.total)}</b>. «V. 365d» de la tabla cuenta los últimos 365
-          días ({fmt(ventas365d)}), por eso puede no ser igual.
+          Igual que el «Análisis de ventas» de Odoo: unidades de los pedidos confirmados en la sede, por la fecha del
+          pedido, incluidas las ventas a otras sedes (antes de abril 2026, lo facturado en Smartbit). Total de los{" "}
+          {meses.length} meses: <b>{fmt(r.total)}</b>
+          {conSedes && <>, de ellas <b>{fmt(totalSedes)}</b> a otras sedes</>}. «V. 365d» de la tabla es lo facturado en
+          los últimos 365 días menos notas de crédito ({fmt(ventas365d)}), por eso puede no ser igual.
           {r.mejorMes !== null && " En verde, el mes que más vendió."}
         </p>
       </DialogContent>

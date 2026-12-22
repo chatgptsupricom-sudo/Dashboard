@@ -5,11 +5,15 @@ import {
   catalogo,
   costos,
   hoyCaracas,
+  inicioDiaUtc,
   sumarDias,
   transito,
   unidadesVendidas,
 } from "@/lib/compras/datosOdoo";
 import { rangosDeMeses, ultimosMeses } from "@/lib/compras/ventasMensuales";
+import { partnersIntercompania } from "@/lib/intercompania";
+import { callOdooRPC } from "@/lib/odoo";
+import { CORTE_ODOO } from "@/lib/smartbit";
 
 /**
  * Datos de entrada de la sugerencia de compra (lo que en el Excel del
@@ -18,8 +22,14 @@ import { rangosDeMeses, ultimosMeses } from "@/lib/compras/ventasMensuales";
  * Vive aparte de la ruta porque lo usan varias pantallas: /api/compras/sugeridos,
  * el resumen de /api/compras/dashboard, Mayor rotación y Cobertura, que tienen
  * que dar lo mismo. El calculo en si esta en lib/compras/sugeridos.ts; las
- * lecturas de Odoo (ventas sin COGS ni intercompañia, stock con la Entrada,
- * transito real) en lib/compras/datosOdoo.ts.
+ * lecturas de Odoo (ventas sin COGS, stock con la Entrada, transito real) en
+ * lib/compras/datosOdoo.ts.
+ *
+ * Las ventas a las otras sedes y empresas del grupo (Valencia → Caracas)
+ * cuentan como demanda (ticket #22, dic-2026): salen del almacen de la sede y
+ * hay que reponerlas. En Valencia son ~42 % de las unidades; antes se dejaban
+ * fuera y la compra recomendada salia corta. `ventas365dSedes` dice cuanto de
+ * lo vendido en el año fue a otras sedes.
  *
  * Lo de Odoo se cachea 10 minutos; los ajustes del comprador (ETA y compra
  * manual) se leen siempre, para que lo que acaba de cargar no se pierda.
@@ -46,6 +56,8 @@ type FilaOdoo = {
   transito: number;
   ventas45d: number;
   ventas365d: number;
+  /** De `ventas365d`, lo que se le vendió a otras sedes o empresas del grupo. */
+  ventas365dSedes: number;
   moq: number;
   costo: number;
 };
@@ -56,8 +68,10 @@ async function leerDeOdoo(sedeId: number): Promise<{ data: FilaOdoo[]; warning?:
   // si no el año quedaba con la mitad de la venta y la demanda anual y la
   // clase ABC salian a la mitad.
   const hoy = hoyCaracas();
-  const [v45, v365, ajustes, cat] = await Promise.all([
-    unidadesVendidas(sedeId, sumarDias(hoy, -44), hoy),
+  const conIC = { conIntercompania: true };
+  const [v45, v365, v365Clientes, ajustes, cat] = await Promise.all([
+    unidadesVendidas(sedeId, sumarDias(hoy, -44), hoy, conIC),
+    unidadesVendidas(sedeId, sumarDias(hoy, -364), hoy, conIC),
     unidadesVendidas(sedeId, sumarDias(hoy, -364), hoy),
     leerAjustes(sedeId),
     catalogo(),
@@ -99,6 +113,7 @@ async function leerDeOdoo(sedeId: number): Promise<{ data: FilaOdoo[]; warning?:
       transito: Math.round(porLlegar.get(id) ?? 0),
       ventas45d: Math.max(0, Math.round(v45.get(id) ?? 0)),
       ventas365d: Math.max(0, Math.round(v365.get(id) ?? 0)),
+      ventas365dSedes: Math.max(0, Math.round((v365.get(id) ?? 0) - (v365Clientes.get(id) ?? 0))),
       // Sin MOQ cargado se usa 1, como la hoja (IFERROR(...;1)).
       moq: moq > 0 ? moq : 1,
       costo: costo.get(id) ?? 0,
@@ -149,7 +164,7 @@ async function leerAjustes(sedeId: number): Promise<Map<number, Ajuste>> {
 export async function leerSugeridos(
   sedeId: number,
 ): Promise<{ data: FilaSugerido[]; warning?: string }> {
-  const cacheKey = `sugeridos_excel_v4_sede${sedeId}`;
+  const cacheKey = `sugeridos_excel_v5_sede${sedeId}`;
   let cached = odooCache.get(cacheKey);
   if (!cached || Date.now() - cached.ts >= CACHE_TTL) {
     const leido = await leerDeOdoo(sedeId);
@@ -171,26 +186,79 @@ export async function leerSugeridos(
   return { data, warning: cached.warning };
 }
 
+/** Unidades por producto y mes: el total y, de eso, lo que fue a otras sedes. */
+export type VentasMensuales = {
+  meses: string[];
+  porProducto: Map<number, { total: number[]; otrasSedes: number[] }>;
+};
+
 /**
  * Unidades vendidas de cada producto en cada uno de los últimos 12 meses de
- * la sede (el mes en curso, hasta hoy), del más viejo al más nuevo, con las
- * reglas de `unidadesVendidas` (ticket #22: el movimiento de la venta por
- * SKU). Solo lo pide la pantalla de Sugeridos: las otras que usan
- * `leerSugeridos` no lo necesitan. Cada mes queda 10 min en memoria.
+ * la sede (el mes en curso, hasta hoy), del más viejo al más nuevo (ticket
+ * #22: el movimiento de la venta por SKU). Desde el corte es lo mismo que el
+ * «Análisis de ventas» de Odoo con que lo compara Compras: cantidad pedida de
+ * los pedidos confirmados (`sale.report`, estado venta o bloqueado), por la
+ * fecha del pedido en hora de Caracas, con las ventas a otras sedes adentro
+ * (y aparte, para verlas). Antes del corte, lo facturado en Smartbit.
+ * Solo lo pide la pantalla de Sugeridos; queda 10 min en memoria.
  */
-export function ventasMensualesSede(sedeId: number): Promise<{ meses: string[]; porProducto: Map<number, number[]> }> {
+export function ventasMensualesSede(sedeId: number): Promise<VentasMensuales> {
   const hoy = hoyCaracas();
-  return cachear(`sugeridos_ventas_mes|${sedeId}|${hoy}`, async () => {
+  return cachear(`sugeridos_ventas_mes_v2|${sedeId}|${hoy}`, async () => {
     const rangos = rangosDeMeses(ultimosMeses(hoy), hoy);
-    const porMes = await Promise.all(rangos.map((r) => unidadesVendidas(sedeId, r.desde, r.hasta)));
-    const porProducto = new Map<number, number[]>();
-    porMes.forEach((mapa, i) => {
-      for (const [id, u] of mapa) {
-        let fila = porProducto.get(id);
-        if (!fila) porProducto.set(id, (fila = rangos.map(() => 0)));
-        fila[i] = Math.round(u);
-      }
+    const ic = [...(await partnersIntercompania()).keys()];
+    const porMes = await Promise.all(
+      rangos.map((r) => (r.desde >= CORTE_ODOO ? pedidosDelMes(sedeId, r.desde, r.hasta, ic) : facturadoDelMes(sedeId, r.desde, r.hasta))),
+    );
+    const porProducto: VentasMensuales["porProducto"] = new Map();
+    const fila = (id: number) => {
+      let f = porProducto.get(id);
+      if (!f) porProducto.set(id, (f = { total: rangos.map(() => 0), otrasSedes: rangos.map(() => 0) }));
+      return f;
+    };
+    porMes.forEach(({ total, otrasSedes }, i) => {
+      for (const [id, u] of total) fila(id).total[i] = Math.round(u);
+      for (const [id, u] of otrasSedes) fila(id).otrasSedes[i] = Math.round(u);
     });
     return { meses: rangos.map((r) => r.mes), porProducto };
   });
+}
+
+type DelMes = { total: Map<number, number>; otrasSedes: Map<number, number> };
+
+/** Pedidos confirmados del mes (como el Análisis de ventas de Odoo). */
+async function pedidosDelMes(sedeId: number, desde: string, hasta: string, ic: number[]): Promise<DelMes> {
+  const base = [
+    ["state", "in", ["sale", "done"]],
+    ["company_id", "=", sedeId],
+    ["product_id", "!=", false],
+    ["date", ">=", inicioDiaUtc(desde)],
+    ["date", "<", inicioDiaUtc(sumarDias(hasta, 1))],
+  ];
+  const leer = async (dominio: any[]) => {
+    const r = await callOdooRPC<any[]>("sale.report", "read_group", [dominio, ["product_uom_qty:sum"], ["product_id"]], { lazy: false });
+    if (!Array.isArray(r)) throw new Error("Odoo no respondió el análisis de ventas");
+    const m = new Map<number, number>();
+    for (const g of r) if (g.product_id?.[0]) m.set(g.product_id[0], Number(g.product_uom_qty) || 0);
+    return m;
+  };
+  const [total, otrasSedes] = await Promise.all([
+    leer(base),
+    ic.length ? leer([...base, ["partner_id.commercial_partner_id", "in", ic]]) : Promise.resolve(new Map<number, number>()),
+  ]);
+  return { total, otrasSedes };
+}
+
+/** Antes del corte: lo facturado en Smartbit, con y sin las otras sedes. */
+async function facturadoDelMes(sedeId: number, desde: string, hasta: string): Promise<DelMes> {
+  const [total, clientes] = await Promise.all([
+    unidadesVendidas(sedeId, desde, hasta, { conIntercompania: true }),
+    unidadesVendidas(sedeId, desde, hasta),
+  ]);
+  const otrasSedes = new Map<number, number>();
+  for (const [id, u] of total) {
+    const d = u - (clientes.get(id) ?? 0);
+    if (d) otrasSedes.set(id, d);
+  }
+  return { total, otrasSedes };
 }
