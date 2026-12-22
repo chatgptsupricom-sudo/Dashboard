@@ -120,6 +120,7 @@ export const rolePermissions: RolePermissions = {
       "clientes_marketing",
       "organigrama", // Organigrama y actividades de cada cargo (también rol Procesos)
       "flujogramas", // Flujogramas de procesos (también rol Procesos)
+      "manuales", // Manuales y tutoriales de cada rol (también los escribe, como Procesos)
       "gerencia_marca", // Lo que ve cada Gerente de Marca y a quién se le asigna cada marca
       "seleccion_personal", // Matriz de selección de personal (también RRHH)
       "solicitudes_personal", // Aprueba las solicitudes de personal de los gerentes

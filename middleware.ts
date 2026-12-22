@@ -474,8 +474,8 @@ export default async function middleware(request: NextRequest) {
       }
 
       // 10b. Manuales: cualquier rol lee los manuales y tutoriales publicados
-      // para él (lo filtra /api/manuales); crear y editar, solo Procesos.
-      if (/\/manuales\/(nuevo|[^/]+\/editar)(\/|$)/.test(pathname) && !isProcesos) {
+      // para él (lo filtra /api/manuales); crear y editar, Procesos y el SuperAdmin.
+      if (/\/manuales\/(nuevo|[^/]+\/editar)(\/|$)/.test(pathname) && !isProcesos && !isSuperAdmin) {
         return NextResponse.redirect(new URL(`/${locale}/dashboard`, request.url));
       }
 
