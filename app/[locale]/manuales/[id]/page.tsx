@@ -3,7 +3,7 @@
 import { VistaManual } from "@/components/manuales/VistaManual";
 import { VistaTutorial } from "@/components/manuales/VistaTutorial";
 import type { Manual } from "@/lib/manuales/datos";
-import { esProcesos } from "@/lib/manuales/permisos";
+import { editaManuales } from "@/lib/manuales/permisos";
 import { useAuthStore } from "@/lib/stores/auth.store";
 import { ArrowLeft, Loader2, Pencil, Printer } from "lucide-react";
 import Link from "next/link";
@@ -13,7 +13,7 @@ import { useEffect, useState } from "react";
 export default function ManualPage() {
   const { locale, id } = useParams<{ locale: string; id: string }>();
   const { user } = useAuthStore();
-  const puedeEditar = esProcesos(user?.role);
+  const puedeEditar = editaManuales(user?.role);
   const [manual, setManual] = useState<Manual | null>(null);
   const [error, setError] = useState<string | null>(null);
 
