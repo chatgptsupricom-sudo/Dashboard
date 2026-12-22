@@ -20,7 +20,9 @@ import { SQL_SIN_INTERCOMPANIA, desdeOdoo, rangoSmartbit, ultimaVentaSmartbit } 
  * - Las notas de crédito traen la cantidad en positivo: restan.
  * - Sin intercompañía (`lib/intercompania`, la misma detección del Stoplight
  *   y Metas por marca: nombre, RIF y contactos hijos) ni productos de tipo
- *   servicio (Saldo Inicial, fletes, servicio técnico).
+ *   servicio (Saldo Inicial, fletes, servicio técnico). Salvo Sugeridos, que
+ *   cuenta la intercompañía como demanda (`conIntercompania`, ticket #22):
+ *   lo que Valencia le vende a Caracas sale de su almacén y hay que reponerlo.
  * - Antes del corte (`CORTE_ODOO`) la venta real está en Smartbit
  *   (`ventas_smartbit`): las ventanas que lo cruzan suman las dos fuentes.
  * - Stock = almacén principal de la sede entero, con la ubicación de Entrada
@@ -189,8 +191,13 @@ export async function idsPorCodigo(): Promise<Map<string, number>> {
 
 const TIPOS_VENTA = ["out_invoice", "out_receipt"];
 
-/** Líneas de producto vendidas a clientes en una sede (sin fechas). */
-export async function dominioVentas(companyId: number, conNotasCredito = true): Promise<any[]> {
+/**
+ * Líneas de producto vendidas a clientes en una sede (sin fechas). Con
+ * `conIntercompania` cuentan también las ventas a las empresas del grupo
+ * (Valencia → Caracas): es mercancía que sale de la sede y que hay que
+ * reponer, así que la demanda de Sugeridos las suma (ticket #22, dic-2026).
+ */
+export async function dominioVentas(companyId: number, conNotasCredito = true, conIntercompania = false): Promise<any[]> {
   return [
     ["move_type", "in", conNotasCredito ? [...TIPOS_VENTA, "out_refund"] : TIPOS_VENTA],
     ["parent_state", "=", "posted"],
@@ -198,20 +205,26 @@ export async function dominioVentas(companyId: number, conNotasCredito = true): 
     ["company_id", "=", companyId],
     ["product_id", "!=", false],
     ["product_id.type", "!=", "service"],
-    await sinIntercompania("move_id.commercial_partner_id"),
+    ...(conIntercompania ? [] : [await sinIntercompania("move_id.commercial_partner_id")]),
   ];
 }
+
+/** Opciones de las unidades vendidas. */
+export type OpcionesVentas = {
+  /** Contar también las ventas a las empresas del grupo (otras sedes, LLC). */
+  conIntercompania?: boolean;
+};
 
 export const signoDocumento = (moveType: string) => (moveType === "out_refund" ? -1 : 1);
 
 /** Unidades netas por producto en Odoo, por fecha de factura, solo desde el corte. */
-async function unidadesOdoo(companyId: number, desde: string, hasta: string): Promise<Map<number, number>> {
+async function unidadesOdoo(companyId: number, desde: string, hasta: string, conIntercompania: boolean): Promise<Map<number, number>> {
   const mapa = new Map<number, number>();
   const ini = desdeOdoo(desde);
   if (ini > hasta) return mapa;
   const grupos = await agrupar(
     "account.move.line",
-    [...(await dominioVentas(companyId)), ["invoice_date", ">=", ini], ["invoice_date", "<=", hasta]],
+    [...(await dominioVentas(companyId, true, conIntercompania)), ["invoice_date", ">=", ini], ["invoice_date", "<=", hasta]],
     ["quantity:sum"],
     ["product_id", "move_type"],
   );
@@ -234,14 +247,14 @@ export async function leerSmartbit(sql: string, params: any[]): Promise<any[]> {
 }
 
 /** Unidades netas por código en Smartbit dentro de [desde, hasta] (solo antes del corte). */
-async function unidadesSmartbit(companyId: number, desde: string, hasta: string): Promise<Map<string, number>> {
+async function unidadesSmartbit(companyId: number, desde: string, hasta: string, conIntercompania: boolean): Promise<Map<string, number>> {
   const rango = rangoSmartbit(desde, hasta);
   if (!rango) return new Map();
   const filas = await leerSmartbit(
     `SELECT UPPER(TRIM(codigo_articulo)) AS codigo, SUM(unidades) AS unidades
        FROM ventas_smartbit
       WHERE company_id = ? AND fecha BETWEEN ? AND ? AND codigo_articulo IS NOT NULL
-        AND ${SQL_SIN_INTERCOMPANIA}
+        ${conIntercompania ? "" : `AND ${SQL_SIN_INTERCOMPANIA}`}
       GROUP BY UPPER(TRIM(codigo_articulo))`,
     [companyId, rango[0], rango[1]],
   );
@@ -254,11 +267,17 @@ async function unidadesSmartbit(companyId: number, desde: string, hasta: string)
  * un producto activo en Odoo queda fuera (no hay dónde mostrarlo).
  * El mapa devuelto es compartido: no modificarlo.
  */
-export function unidadesVendidas(companyId: number, desde: string, hasta: string): Promise<Map<number, number>> {
-  return cachear(`ventas|${companyId}|${desde}|${hasta}`, async () => {
+export function unidadesVendidas(
+  companyId: number,
+  desde: string,
+  hasta: string,
+  opciones: OpcionesVentas = {},
+): Promise<Map<number, number>> {
+  const conIC = !!opciones.conIntercompania;
+  return cachear(`ventas|${companyId}|${desde}|${hasta}${conIC ? "|ic" : ""}`, async () => {
     const [odoo, smartbit, codigos] = await Promise.all([
-      unidadesOdoo(companyId, desde, hasta),
-      unidadesSmartbit(companyId, desde, hasta),
+      unidadesOdoo(companyId, desde, hasta, conIC),
+      unidadesSmartbit(companyId, desde, hasta, conIC),
       idsPorCodigo(),
     ]);
     for (const [codigo, unidades] of smartbit) {

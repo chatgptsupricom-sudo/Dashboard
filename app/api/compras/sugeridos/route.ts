@@ -12,9 +12,10 @@ const JWT_SECRET = jwtSecretBytes();
  * Devuelve los datos de entrada de la hoja de analisis del comprador, uno por
  * producto vendido en el ultimo ano en la sede: fisico, reservado, transito,
  * ventas 45d/365d, MOQ, costo, y el ETA y la compra manual que cargo Compras.
- * Ademas `meses` y, por producto, `ventasMes`: las unidades de cada uno de
- * los ultimos 12 meses (ticket #22). Si esas no se pueden leer, la pantalla
- * sale igual, sin el movimiento por mes.
+ * Ademas `meses` y, por producto, `ventasMes` (unidades de cada uno de los
+ * ultimos 12 meses, como el Analisis de ventas de Odoo) y `ventasMesSedes`
+ * (de esas, las vendidas a otras sedes) (ticket #22). Si no se pueden leer,
+ * la pantalla sale igual, sin el movimiento por mes.
  * El calculo (lib/compras/sugeridos.ts) lo hace la pantalla, para que al
  * cambiar un ETA o una compra manual se recalcule al instante.
  */
@@ -43,7 +44,10 @@ export async function GET(request: NextRequest) {
       }),
     ]);
     const vacio = mensual ? mensual.meses.map(() => 0) : [];
-    const filas = data.map((f) => ({ ...f, ventasMes: mensual?.porProducto.get(f.id) ?? vacio }));
+    const filas = data.map((f) => {
+      const m = mensual?.porProducto.get(f.id);
+      return { ...f, ventasMes: m?.total ?? vacio, ventasMesSedes: m?.otrasSedes ?? vacio };
+    });
     return NextResponse.json({ success: true, sede: sedeId, data: filas, meses: mensual?.meses ?? [], warning });
   } catch (error: any) {
     console.error("❌ Error en API Sugeridos:", error.message);
